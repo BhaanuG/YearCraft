@@ -188,10 +188,16 @@ pub fn HealthPage() -> impl IntoView {
                 <ActivityRing percent=sleep_pct color="#9a6b2f" label=Signal::derive(move || format!("{}h", sleep_hrs.get()))/>
                 <div>
                     <h3>"Sleep"</h3>
-                    <div class="yc-row yc-mt-1">
+                    <form
+                        class="yc-row yc-mt-1"
+                        on:submit=move |ev: leptos::ev::SubmitEvent| {
+                            ev.prevent_default();
+                            persist(water.get(), steps.get(), sleep_hrs.get(), sleep_quality.get());
+                        }
+                    >
                         <input type="text" class="yc-input" style="width:68px;padding:4px 8px" prop:value=sleep_hrs on:input=move |ev| set_sleep_hrs.set(event_target_value(&ev))/>
-                        <button type="button" class="yc-btn yc-btn-sm" on:click=move |_| persist(water.get(), steps.get(), sleep_hrs.get(), sleep_quality.get())>"Save"</button>
-                    </div>
+                        <button type="submit" class="yc-btn yc-btn-sm">"Save"</button>
+                    </form>
                 </div>
             </Card>
         </div>

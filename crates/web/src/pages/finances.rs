@@ -152,29 +152,6 @@ pub fn FinancesPage() -> impl IntoView {
         });
     };
 
-    let save_target = move |_| {
-        if auth.user_id.get().is_none() {
-            auth.auth_modal_open.set(true);
-            return;
-        }
-        let Ok(target) = Decimal::from_str_exact(target_str.get().trim()) else {
-            auth.show_toast("Please enter a valid savings target.");
-            return;
-        };
-        api::spawn(async move {
-            let body = UpsertSavingsBody {
-                title: Some("2027 Savings".into()),
-                target_amount: target.round_dp(2),
-            };
-            match api::send_json::<_, SavingsGoal>("PUT", "/api/finances/savings-goals", &body)
-                .await
-            {
-                Ok(_) => auth.show_toast("Savings target updated."),
-                Err(e) => auth.show_toast(e),
-            }
-        });
-    };
-
     view! {
         <header class="yc-page-head">
             <div>
@@ -256,10 +233,33 @@ pub fn FinancesPage() -> impl IntoView {
                 <div style="display:flex;justify-content:center;padding:16px 0 10px">
                     <SavingsJarIllustration percent=fill_pct/>
                 </div>
-                <div class="yc-inline-form">
+                <form
+                    class="yc-inline-form"
+                    on:submit=move |ev: leptos::ev::SubmitEvent| {
+                        ev.prevent_default();
+                        if auth.user_id.get().is_none() {
+                            auth.auth_modal_open.set(true);
+                            return;
+                        }
+                        let Ok(target) = Decimal::from_str_exact(target_str.get().trim()) else {
+                            auth.show_toast("Please enter a valid savings target.");
+                            return;
+                        };
+                        api::spawn(async move {
+                            let body = UpsertSavingsBody {
+                                title: Some("2027 Savings".into()),
+                                target_amount: target.round_dp(2),
+                            };
+                            match api::send_json::<_, SavingsGoal>("PUT", "/api/finances/savings-goals", &body).await {
+                                Ok(_) => auth.show_toast("Savings target updated."),
+                                Err(e) => auth.show_toast(e),
+                            }
+                        });
+                    }
+                >
                     <input type="text" class="yc-input" placeholder="Target amount" prop:value=target_str on:input=move |ev| set_target_str.set(event_target_value(&ev))/>
-                    <button type="button" class="yc-btn yc-btn-sm yc-btn-primary" on:click=save_target>"Set goal"</button>
-                </div>
+                    <button type="submit" class="yc-btn yc-btn-sm yc-btn-primary">"Set goal"</button>
+                </form>
             </Card>
         </div>
     }

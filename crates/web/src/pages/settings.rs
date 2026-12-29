@@ -80,12 +80,50 @@ pub fn SettingsPage() -> impl IntoView {
                     <div id="profile">
                         <h2>"Profile"</h2>
                         <p class="yc-subtle yc-mt-1">"How YearCraft greets you each morning."</p>
-                        <div class="yc-stack yc-mt-2" style="max-width:420px">
+                        <form
+                            class="yc-stack yc-mt-2"
+                            style="max-width:420px"
+                            on:submit=move |ev: leptos::ev::SubmitEvent| {
+                                ev.prevent_default();
+                                if auth.user_id.get().is_none() {
+                                    auth.auth_modal_open.set(true);
+                                    return;
+                                }
+                                let body = UpdatePrefsBody {
+                                    display_name: auth.display_name.get(),
+                                    year_word: auth.year_word.get(),
+                                    primary_color: auth.primary_color.get(),
+                                    secondary_color: auth.secondary_color.get(),
+                                    theme_mode: auth.theme_mode.get(),
+                                    scene_preference: Some("auto".into()),
+                                    reduced_motion: auth.reduced_motion.get(),
+                                    onboarding_completed: Some(true),
+                                };
+                                api::spawn(async move {
+                                    match api::send_json::<_, yearcraft_shared::UserPreferences>(
+                                        "PUT",
+                                        "/api/preferences",
+                                        &body,
+                                    )
+                                    .await
+                                    {
+                                        Ok(prefs) => {
+                                            auth.apply_prefs(prefs);
+                                            auth.show_toast("Preferences saved.");
+                                        }
+                                        Err(e) => auth.show_toast(e),
+                                    }
+                                });
+                            }
+                        >
                             <label class="yc-eyebrow">"Display name"</label>
                             <input type="text" class="yc-input" placeholder="Your name" prop:value=move || auth.display_name.get() on:input=move |ev| auth.display_name.set(event_target_value(&ev))/>
                             <label class="yc-eyebrow yc-mt-1">"Personal word for 2027"</label>
                             <input type="text" class="yc-input" placeholder="e.g. Steady, Curious, Build" prop:value=move || auth.year_word.get() on:input=move |ev| auth.year_word.set(event_target_value(&ev))/>
-                        </div>
+                            <div class="yc-row yc-mt-1">
+                                <button type="submit" class="yc-btn yc-btn-sm yc-btn-primary">"Save profile"</button>
+                            </div>
+                        </form>
                     </div>
                 </Card>
 
