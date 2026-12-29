@@ -69,9 +69,17 @@ pub fn Sidebar() -> impl IntoView {
         });
     };
 
+    let make_href = move |base: &'static str| {
+        if auth.user_id.get().is_some() {
+            format!("{base}/{}/2027", auth.username_slug())
+        } else {
+            base.to_string()
+        }
+    };
+
     view! {
         <aside class="yc-sidebar" aria-label="Primary navigation">
-            <a href="/" class="yc-brand">
+            <a href=move || make_href("/Home") class="yc-brand">
                 <span class="yc-brand-mark" aria-hidden="true">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M3 19l6-10 4 6 3-5 5 9"/>
@@ -84,7 +92,7 @@ pub fn Sidebar() -> impl IntoView {
             <div class="yc-nav-group">
                 <div class="yc-nav-group-label">"Daily"</div>
                 {daily.into_iter().map(|(href, label, icon)| view! {
-                    <A href=href attr:class="yc-nav-link">
+                    <A href=move || make_href(href) attr:class="yc-nav-link">
                         {nav_icon(icon)}
                         <span>{label}</span>
                     </A>
@@ -94,7 +102,7 @@ pub fn Sidebar() -> impl IntoView {
             <div class="yc-nav-group">
                 <div class="yc-nav-group-label">"Growth"</div>
                 {growth.into_iter().map(|(href, label, icon)| view! {
-                    <A href=href attr:class="yc-nav-link">
+                    <A href=move || make_href(href) attr:class="yc-nav-link">
                         {nav_icon(icon)}
                         <span>{label}</span>
                     </A>
@@ -104,7 +112,7 @@ pub fn Sidebar() -> impl IntoView {
             <div class="yc-nav-group">
                 <div class="yc-nav-group-label">"Life & Studio"</div>
                 {studio.into_iter().map(|(href, label, icon)| view! {
-                    <A href=href attr:class="yc-nav-link">
+                    <A href=move || make_href(href) attr:class="yc-nav-link">
                         {nav_icon(icon)}
                         <span>{label}</span>
                     </A>
@@ -112,7 +120,7 @@ pub fn Sidebar() -> impl IntoView {
             </div>
 
             <div class="yc-sidebar-bottom">
-                <A href="/Settings" attr:class="yc-nav-link">
+                <A href=move || make_href("/Settings") attr:class="yc-nav-link">
                     {nav_icon("settings")}
                     <span>"Settings"</span>
                 </A>

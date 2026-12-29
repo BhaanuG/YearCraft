@@ -38,7 +38,8 @@ pub fn SignUpPage() -> impl IntoView {
                         auth.user_id.set(Some(uid));
                         auth.apply_prefs(me.preferences);
                         auth.show_toast("Your personal workspace is ready.");
-                        nav(&format!("/U/{uid}/Today"), Default::default());
+                        let slug = auth.username_slug();
+                        nav(&format!("/Today/{slug}/2027"), Default::default());
                     } else {
                         nav("/", Default::default());
                     }

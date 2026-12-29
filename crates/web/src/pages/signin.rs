@@ -76,7 +76,8 @@ pub fn SignInPage() -> impl IntoView {
                         auth.user_id.set(Some(uid));
                         auth.apply_prefs(me.preferences);
                         auth.show_toast("Welcome back to YearCraft.");
-                        nav(&format!("/U/{uid}/Today"), Default::default());
+                        let slug = auth.username_slug();
+                        nav(&format!("/Today/{slug}/2027"), Default::default());
                     } else {
                         nav("/", Default::default());
                     }

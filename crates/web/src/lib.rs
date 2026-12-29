@@ -73,6 +73,39 @@ impl AuthState {
     pub fn show_toast(&self, msg: impl Into<String>) {
         self.toast.set(Some(msg.into()));
     }
+
+    /// Clean URL-safe Title-Case username slug for signed-in routes (`/PageName/{username}/2027`).
+    pub fn username_slug(&self) -> String {
+        let raw = self.display_name.get();
+        let cleaned: String = raw
+            .trim()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect();
+        let collapsed: Vec<&str> = cleaned.split('-').filter(|s| !s.is_empty()).collect();
+        if collapsed.is_empty() {
+            return self
+                .user_id
+                .get()
+                .map(|id| id.to_string().chars().take(8).collect())
+                .unwrap_or_else(|| "User".to_string());
+        }
+        collapsed
+            .into_iter()
+            .map(|word| {
+                let mut ch = word.chars();
+                match ch.next() {
+                    Some(first) => {
+                        let mut out = first.to_uppercase().to_string();
+                        out.push_str(&ch.as_str().to_lowercase());
+                        out
+                    }
+                    None => String::new(),
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("-")
+    }
 }
 
 impl Default for AuthState {
@@ -195,6 +228,19 @@ pub fn App() -> impl IntoView {
                             <Route path=(StaticSegment("Settings"), StaticSegment("Profile")) view=SettingsPage/>
                             <Route path=(StaticSegment("Settings"), StaticSegment("Appearance")) view=SettingsPage/>
                             <Route path=(StaticSegment("Settings"), StaticSegment("Security")) view=SettingsPage/>
+
+                            // Signed-in per-user routes: /PageName/:username/:section (e.g. /Today/Bhaanu/2027)
+                            <Route path=(StaticSegment("Today"), ParamSegment("username"), ParamSegment("section")) view=TodayPage/>
+                            <Route path=(StaticSegment("Home"), ParamSegment("username"), ParamSegment("section")) view=TodayPage/>
+                            <Route path=(StaticSegment("Calendar"), ParamSegment("username"), ParamSegment("section")) view=CalendarPage/>
+                            <Route path=(StaticSegment("Health"), ParamSegment("username"), ParamSegment("section")) view=HealthPage/>
+                            <Route path=(StaticSegment("Goals"), ParamSegment("username"), ParamSegment("section")) view=GoalsPage/>
+                            <Route path=(StaticSegment("Finances"), ParamSegment("username"), ParamSegment("section")) view=FinancesPage/>
+                            <Route path=(StaticSegment("Content"), ParamSegment("username"), ParamSegment("section")) view=ContentPage/>
+                            <Route path=(StaticSegment("Vision-Board"), ParamSegment("username"), ParamSegment("section")) view=VisionBoardPage/>
+                            <Route path=(StaticSegment("Year-In-Dots"), ParamSegment("username"), ParamSegment("section")) view=YearInDotsPage/>
+                            <Route path=(StaticSegment("Monthly-Reset"), ParamSegment("username"), ParamSegment("section")) view=MonthlyResetPage/>
+                            <Route path=(StaticSegment("Settings"), ParamSegment("username"), ParamSegment("section")) view=SettingsPage/>
 
                             // User-scoped Title-Case routes
                             <Route path=(StaticSegment("U"), ParamSegment("user_id"), StaticSegment("Today")) view=TodayPage/>
