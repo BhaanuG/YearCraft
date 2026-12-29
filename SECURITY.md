@@ -1,14 +1,15 @@
-# Security Policy
+# YearCraft — Security & Privacy Policy
 
-## Supported Versions
-YearCraft is currently under active initial development on the `main` branch.
+## Controls Implemented
+- **Passwords:** Argon2id hashing (`argon2` crate) with per-password random salt.
+- **Sessions:** Cryptographically random session tokens; only SHA-256 hashes are stored in `user_sessions`. Cookies use `HttpOnly; SameSite=Lax` (plus `Secure` in production).
+- **Authorization:** Server-side `require_user()` + `user_id` scoping on every private endpoint and SQL query.
+- **CSRF & Headers:** Origin validation middleware, CSP, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, auth rate limiter.
+- **Input & Export Safety:** Validation in `crates/shared/src/validation.rs`, URL scheme checks for Vision Board images, CSV formula-injection neutralization (`csv_escape`).
+- **Location Privacy:** Browser geolocation is optional, one-shot (never `watchPosition`), rounded to `0.1°` (~11 km), and never written to logs or location history.
+- **Account Lifecycle:** Full JSON data export (`GET /api/account/export`) and permanent cascaded account deletion (`DELETE /api/account`).
+- **Secrets:** `.env`, PDFs, dumps, and binaries are excluded via `.gitignore`. Never commit secrets or mock OAuth logins.
 
-## Security Architecture
-- **Authentication:** Argon2id password hashing with per-user cryptographic salts.
-- **Sessions:** Cryptographically random session tokens stored hashed in PostgreSQL, delivered via `HttpOnly`, `SameSite=Lax` (`Secure` in production) cookies.
-- **Authorization:** Strict server-side user-level isolation on all API endpoints and database queries.
-- **Data Integrity:** Parameterized SQLx queries, strict input validation, and exact `Decimal` arithmetic for financial records.
-- **Transport & Headers:** Content Security Policy (CSP), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and restricted CORS.
-
-## Reporting a Vulnerability
-Please report security vulnerabilities privately to the repository maintainer rather than opening a public issue.
+## Open Security / Infra Actions
+- Production least-privilege DB role (`docs/sql/least_privilege_role.sql`) and `neondb_owner` credential rotation before public launch.
+- Optional TOTP MFA, transactional email verification, and password recovery once SMTP/Resend credentials are configured.

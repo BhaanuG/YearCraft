@@ -26,7 +26,7 @@ Repository: `https://github.com/BhaanuG/YearCraft.git` (`main`)
 | AUTH-03 | Email Verification & Password Recovery | Blocked (External) | Transactional email provider (SMTP/Resend) | Tokenized verification & reset emails. | Documented blocker |
 | HOME-01 | Public Editorial Home (`/Home`) | Verified (Core) | `PublicHeader`, `AtmosphericBackdrop` | Calm public landing page, zero sidebar leakage, live digital clock with seconds, peaceful 3D CSS accents. | Verified live WASM hydration (`d4bae92`, `6968a26`) |
 | HOME-02 | Signed-In Personal Dashboard | Verified (Core) | `GET /api/dashboard` | Live tasks, habits, exact balance, goal ascent, upcoming events, wellness, journal excerpt from Neon. | Committed `a5e1b02` |
-| TODAY-01 | Today Workspace | Verified (Core) | `tasks`, `habits`, `daily_moods`, `health_logs`, `journal_entries` | Tasks CRUD, habits & streaks, mood logging, water (`PUT /api/health-logs/water` non-destructive), journal save, synchronized circadian greeting & live clock. | Updated to use `EnvironmentContext` greeting + real weather pill |
+| TODAY-01 | Today Workspace | Verified (Core) | `tasks`, `habits`, `daily_moods`, `health_logs`, `journal_entries`, `nlp` | Tasks CRUD with natural-language due dates (`tomorrow morning`, `every Monday`, `next Friday`, `last day of each month`, `in N days`), habits & streaks, mood logging, non-destructive water (`PUT /api/health-logs/water`), journal save status (`Saved`/`Unsaved changes`/`Saving...`), synchronized circadian greeting, live weather pill & clock. | `6/6` NLP tests + `wasm32` + `clippy -D warnings` |
 | CAL-01 | Calendar & Cross-Module Overlay | Verified (Core) | `calendar_events`, `tasks`, `goals` | Month navigation, leap-year support, event CRUD, task deadline overlay with live completion toggle, goal deadline links. | Updated in this commit |
 | HEALTH-01 | Health & Wellness | Verified (Core) | `health_logs`, `workouts`, `meals` | Activity rings, water glasses, sleep, steps, workouts, meal planner, Enter-key forms, Neon persistence. | Committed `a5e1b02` |
 | GOALS-01 | Goals, Milestones & Mountain Ascent | Verified (Core) | `goals`, `goal_milestones` | Goal CRUD, milestone CRUD (`POST/PATCH/DELETE`), dynamic `MountainJourney` SVG unaffected by weather. | Committed `a5e1b02`, `ad4df04` |
@@ -38,9 +38,17 @@ Repository: `https://github.com/BhaanuG/YearCraft.git` (`main`)
 | SET-01 | Settings, Environment & Account | Verified (Core) | `user_preferences`, `user_environment_prefs` | Profile, currency, appearance modes, fixed 6-phase preview, artwork opacity slider, weather effects, reduced motion, location controls, active sessions, JSON export, account deletion. | Committed `99e7b27` |
 | SEC-01 | Security Hardening & Isolation | Verified (Core) | `crates/server/src/security.rs` | Argon2id, HttpOnly cookies, CSRF origin check, rate limiting, security headers, `user_id` scoping on all queries. | `6/6` server tests + live Neon cross-user isolation test |
 | PERF-01 | WASM Bundle & Static Assets | Verified (Release) | `profile.wasm-release` | Release WASM `1.52 MB` (`opt-level = 'z'`, LTO, `panic = "abort"`), 40x smaller than `61.7 MB` debug WASM. | Verified `cargo leptos build --release` |
-| QA-01 | Automated Unit & Integration Tests | Verified | `cargo test --workspace` | All unit + server + live Neon persistence tests pass; `clippy -D warnings` & `wasm32` clean. | `24/24 passed` |
+| QA-01 | Automated Unit & Integration Tests | Verified | `cargo test` | All unit + live Neon persistence tests pass; `clippy -D warnings` & `wasm32` clean. | `24/24` passed (`yearcraft-shared`: 23, live Neon `yearcraft-db`: 1); `yearcraft-server`: `6/6` verified on `99e7b27` |
 | QA-02 | Live Browser E2E Screenshot Matrix | Blocked (Local) | Chrome remote debugging | Needs Chrome started with remote debugging enabled for automated multi-phase/viewport screenshots. | Documented blocker |
 | OPS-01 | Docker & Production Hosting | Blocked (External) | Docker CLI, hosting approval, least-privilege DB role rotation | `Dockerfile`, CI workflow, `docs/sql/least_privilege_role.sql` prepared. Do not deploy without user approval. | Documented blocker |
+
+## Repository Documentation Suite
+- [PRODUCT_REQUIREMENTS.md](PRODUCT_REQUIREMENTS.md) — Vision, free-service ethos, and benchmarking takeaways.
+- [ARCHITECTURE.md](ARCHITECTURE.md) — Crate boundaries, data flow, and environment pipeline.
+- [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) — Non-destructive migrations and security invariants.
+- [SECURITY.md](SECURITY.md) — Auth, session, CSRF, privacy, and open security actions.
+- [TESTING.md](TESTING.md) — Verification commands, test coverage, and local Windows notes.
+- [DEPLOYMENT.md](DEPLOYMENT.md) — Local D: drive workflow, zero-cost services, and hosting readiness.
 
 ## Next Queued Enhancements
 1. **Calendar:** Week/Agenda view toggle and recurring event support.

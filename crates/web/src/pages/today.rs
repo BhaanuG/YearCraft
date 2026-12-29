@@ -23,6 +23,7 @@ pub fn TodayPage() -> impl IntoView {
     let (selected_mood, set_selected_mood) = signal(Option::<MoodLevel>::None);
     let (water, set_water) = signal(0i16);
     let (journal, set_journal) = signal(String::new());
+    let (journal_status, set_journal_status) = signal("Saved");
     let (saving_journal, set_saving_journal) = signal(false);
 
     // Live digital clock with seconds (tabular numerals, updates every second in browser).
@@ -113,17 +114,24 @@ pub fn TodayPage() -> impl IntoView {
         if text.is_empty() {
             return;
         }
+        let parsed = yearcraft_shared::nlp::parse_task_input(&text, today);
+        let due = parsed.due_date.unwrap_or(today);
+        let parsed_explicit = parsed.due_date.is_some();
+        let clean_title = parsed.clean_title;
         api::spawn(async move {
             let body = CreateTaskRequest {
-                title: text,
-                notes: None,
+                title: clean_title,
+                notes: parsed.recurrence.map(|r| format!("Repeats: {r}")),
                 priority: Some(1),
-                due_date: Some(today),
+                due_date: Some(due),
             };
             match api::send_json::<_, TaskItem>("POST", "/api/tasks", &body).await {
                 Ok(t) => {
                     set_tasks.update(|l| l.insert(0, t));
                     set_task_input.set(String::new());
+                    if parsed_explicit {
+                        auth.show_toast(format!("Scheduled for {due}."));
+                    }
                 }
                 Err(e) => auth.show_toast(e),
             }
@@ -213,6 +221,7 @@ pub fn TodayPage() -> impl IntoView {
         }
         let content = journal.get();
         set_saving_journal.set(true);
+        set_journal_status.set("Saving...");
         api::spawn(async move {
             let body = UpsertJournalRequest {
                 entry_date: today,
@@ -220,8 +229,14 @@ pub fn TodayPage() -> impl IntoView {
                 content,
             };
             match api::send_json::<_, JournalEntry>("PUT", "/api/journal", &body).await {
-                Ok(_) => auth.show_toast("Journal saved."),
-                Err(e) => auth.show_toast(e),
+                Ok(_) => {
+                    set_journal_status.set("Saved");
+                    auth.show_toast("Journal saved.");
+                }
+                Err(e) => {
+                    set_journal_status.set("Save failed");
+                    auth.show_toast(e);
+                }
             }
             set_saving_journal.set(false);
         });
@@ -258,7 +273,7 @@ pub fn TodayPage() -> impl IntoView {
                         <span class="yc-subtle yc-num">{move || format!("{} items", tasks.get().len())}</span>
                     </div>
                     <form class="yc-inline-form" on:submit=add_task>
-                        <input type="text" class="yc-input" placeholder="What deserves your focus today?" prop:value=task_input on:input=move |ev| set_task_input.set(event_target_value(&ev))/>
+                        <input type="text" class="yc-input" placeholder="Add a task (e.g. 'Call mom tomorrow' or 'Pay rent last day of month')..." prop:value=task_input on:input=move |ev| set_task_input.set(event_target_value(&ev))/>
                         <button type="submit" class="yc-btn yc-btn-primary">"Add task"</button>
                     </form>
                     <div class="yc-mt-2">
@@ -309,16 +324,22 @@ pub fn TodayPage() -> impl IntoView {
                 <Card>
                     <div class="yc-card-head">
                         <h2>"Daily Journal"</h2>
-                        <button type="button" class="yc-btn yc-btn-sm yc-btn-primary" disabled=saving_journal on:click=save_journal>
-                            {move || if saving_journal.get() { "Saving..." } else { "Save entry" }}
-                        </button>
+                        <div class="yc-row">
+                            <span class="yc-subtle">{move || journal_status.get()}</span>
+                            <button type="button" class="yc-btn yc-btn-sm yc-btn-primary" disabled=saving_journal on:click=save_journal>
+                                {move || if saving_journal.get() { "Saving..." } else { "Save entry" }}
+                            </button>
+                        </div>
                     </div>
                     <textarea
                         class="yc-textarea yc-textarea-editorial"
                         rows="5"
                         placeholder="Write a few honest lines about today — a win, a thought, or what you're grateful for."
                         prop:value=journal
-                        on:input=move |ev| set_journal.set(event_target_value(&ev))
+                        on:input=move |ev| {
+                            set_journal.set(event_target_value(&ev));
+                            set_journal_status.set("Unsaved changes");
+                        }
                     ></textarea>
                 </Card>
             </div>

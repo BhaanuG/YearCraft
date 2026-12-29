@@ -2,6 +2,7 @@
 
 pub mod calc;
 pub mod environment;
+pub mod nlp;
 pub mod validation;
 
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
