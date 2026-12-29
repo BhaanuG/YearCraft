@@ -1363,6 +1363,50 @@ h3 {
   border: 1px solid var(--yc-border);
 }
 
+/* Public Shell (signed-out visitors never see the internal workspace sidebar) */
+.yc-public-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--yc-bg);
+}
+
+.yc-public-nav {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: var(--yc-surface);
+  border-bottom: 1px solid var(--yc-border);
+}
+
+.yc-public-nav-inner {
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 14px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.yc-public-main {
+  flex: 1;
+  width: 100%;
+  padding: 36px 24px 64px;
+}
+
+.yc-public-footer {
+  border-top: 1px solid var(--yc-border);
+  background: var(--yc-surface);
+}
+
+.yc-auth-gate {
+  max-width: 480px;
+  margin: 56px auto;
+}
+
 /* Reduced Motion */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

@@ -18,6 +18,52 @@ pub fn Card(#[prop(optional, into)] class: String, children: Children) -> impl I
     view! { <section class=cls>{children()}</section> }
 }
 
+/// Clean top navigation bar shown ONLY on public (signed-out) pages (/Home, /Sign-In, /Sign-Up).
+#[component]
+pub fn PublicHeader() -> impl IntoView {
+    view! {
+        <header class="yc-public-nav">
+            <div class="yc-public-nav-inner">
+                <a href="/Home" class="yc-brand" style="padding:0">
+                    <span class="yc-brand-mark" aria-hidden="true">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M3 19l6-10 4 6 3-5 5 9"/>
+                        </svg>
+                    </span>
+                    <span class="yc-brand-name">"YearCraft"</span>
+                    <span class="yc-brand-year">"2027"</span>
+                </a>
+                <nav class="yc-row" aria-label="Public navigation">
+                    <a href="/Home" class="yc-btn yc-btn-sm yc-btn-ghost">"Home"</a>
+                    <a href="/Sign-In" class="yc-btn yc-btn-sm">"Sign in"</a>
+                    <a href="/Sign-Up" class="yc-btn yc-btn-sm yc-btn-primary">"Create account"</a>
+                </nav>
+            </div>
+        </header>
+    }
+}
+
+/// Gate shown when a signed-out visitor attempts to open a private planner route.
+#[component]
+pub fn AuthGate() -> impl IntoView {
+    view! {
+        <div class="yc-auth-gate">
+            <Card>
+                <div class="yc-eyebrow">"Private Workspace"</div>
+                <h1 class="yc-mt-1">"Sign in to access YearCraft"</h1>
+                <p class="yc-muted yc-mt-2" style="line-height:1.65">
+                    "Your tasks, habits, health logs, goals, finances, journal, and vision board are private. Sign in or create an account to open your personal workspace."
+                </p>
+                <div class="yc-row yc-mt-3">
+                    <a href="/Sign-In" class="yc-btn yc-btn-primary">"Sign in"</a>
+                    <a href="/Sign-Up" class="yc-btn">"Create account"</a>
+                    <a href="/Home" class="yc-btn yc-btn-ghost">"← Back to Home"</a>
+                </div>
+            </Card>
+        </div>
+    }
+}
+
 fn nav_icon(name: &'static str) -> impl IntoView {
     let path = match name {
         "home" => "M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1v-9.5z",

@@ -146,7 +146,6 @@ pub fn HomePage() -> impl IntoView {
                         fallback=move || view! {
                             <a href="/Sign-Up" class="yc-btn yc-btn-primary">"Create free account"</a>
                             <a href="/Sign-In" class="yc-btn">"Sign in"</a>
-                            <a href="/Today" class="yc-btn yc-btn-ghost">"Preview Today →"</a>
                         }
                     >
                         <a href=move || route_for("/Today") class="yc-btn yc-btn-primary">"Open Today →"</a>
