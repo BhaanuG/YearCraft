@@ -1104,14 +1104,14 @@ pub fn SettingsPage() -> impl IntoView {
                     <input type="text" class="yc-input" placeholder="Your name" prop:value=display_name on:input=move |ev| set_display_name.set(event_target_value(&ev))/>
                     <label class="yc-eyebrow yc-spacer-top">"Word for 2027"</label>
                     <input type="text" class="yc-input" placeholder="e.g. Bloom" prop:value=year_word on:input=move |ev| set_year_word.set(event_target_value(&ev))/>
-                    <div class="yc-grid-2 yc-spacer-top">
+                    <div class="yc-color-pair yc-spacer-top">
                         <div>
                             <label class="yc-eyebrow">"Primary Color"</label>
-                            <input type="color" class="yc-input" style="height:42px;padding:4px" prop:value=color_1 on:input=move |ev| set_color_1.set(event_target_value(&ev))/>
+                            <input type="color" class="yc-input" prop:value=color_1 on:input=move |ev| set_color_1.set(event_target_value(&ev))/>
                         </div>
                         <div>
                             <label class="yc-eyebrow">"Secondary Color"</label>
-                            <input type="color" class="yc-input" style="height:42px;padding:4px" prop:value=color_2 on:input=move |ev| set_color_2.set(event_target_value(&ev))/>
+                            <input type="color" class="yc-input" prop:value=color_2 on:input=move |ev| set_color_2.set(event_target_value(&ev))/>
                         </div>
                     </div>
                     <div class="yc-mood-row">
