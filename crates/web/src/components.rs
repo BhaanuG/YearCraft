@@ -34,7 +34,6 @@ pub fn PublicHeader() -> impl IntoView {
                     <span class="yc-brand-year">"2027"</span>
                 </a>
                 <nav class="yc-row" aria-label="Public navigation">
-                    <a href="/Home" class="yc-btn yc-btn-sm yc-btn-ghost">"Home"</a>
                     <a href="/Sign-In" class="yc-btn yc-btn-sm">"Sign in"</a>
                     <a href="/Sign-Up" class="yc-btn yc-btn-sm yc-btn-primary">"Create account"</a>
                 </nav>
