@@ -121,31 +121,59 @@ pub(crate) fn today_naive() -> NaiveDate {
     Local::now().date_naive()
 }
 
+/// Accurate greeting synchronized with the centralized circadian environment engine.
+/// Never returns "Good evening" at midnight or "Good morning" during the night.
 pub(crate) fn time_greeting() -> &'static str {
-    let hour = Local::now()
-        .format("%H")
-        .to_string()
-        .parse::<u32>()
-        .unwrap_or(9);
-    match hour {
-        5..=11 => "Good morning",
-        12..=17 => "Good afternoon",
-        _ => "Good evening",
+    if let Some(env_ctx) = use_context::<crate::environment::EnvironmentContext>() {
+        env_ctx.state.get_untracked().phase.greeting()
+    } else {
+        use chrono::Timelike;
+        let now = Local::now();
+        let min = (now.hour() * 60 + now.minute()) as f32;
+        yearcraft_shared::environment::resolve_environment(min, None, None)
+            .phase
+            .greeting()
     }
 }
-/// Refined editorial topographical mountain journey (SVG ink-and-paper illustration).
+
+/// Signature living Mountain Journey SVG driven by BOTH real circadian phase AND real goal progress.
 #[component]
 pub fn MountainJourney(
     progress: Signal<u8>,
     #[prop(default = false)] compact: bool,
 ) -> impl IntoView {
+    let env_ctx = use_context::<crate::environment::EnvironmentContext>();
     let climber_pos = move || {
         let p = progress.get().min(100) as f32 / 100.0;
         let x = 84.0 + p * 316.0;
         let y = 148.0 - p * 104.0;
         (x, y)
     };
-    let h = if compact { "108" } else { "190" };
+    let pal = move || {
+        env_ctx.map(|c| c.state.get().palette).unwrap_or_else(|| {
+            yearcraft_shared::environment::resolve_environment(510.0, None, None).palette
+        })
+    };
+    let sun_cx = move || pal().celestial_x * 8.0;
+    let sun_cy = move || pal().celestial_y * 1.8;
+    let h = if compact { "116" } else { "196" };
+
+    let stars: [(f32, f32, f32); 14] = [
+        (72.0, 26.0, 1.3),
+        (140.0, 44.0, 1.0),
+        (210.0, 20.0, 1.5),
+        (290.0, 38.0, 1.1),
+        (356.0, 16.0, 1.2),
+        (468.0, 24.0, 1.4),
+        (534.0, 42.0, 1.0),
+        (590.0, 18.0, 1.2),
+        (652.0, 34.0, 1.6),
+        (718.0, 22.0, 1.1),
+        (760.0, 48.0, 1.3),
+        (108.0, 62.0, 0.9),
+        (430.0, 52.0, 0.9),
+        (680.0, 60.0, 1.0),
+    ];
 
     view! {
         <svg
@@ -155,38 +183,47 @@ pub fn MountainJourney(
             height=h
             preserveAspectRatio="xMidYMax slice"
             role="img"
-            aria-label="Annual goal ascent progress"
+            aria-label="Living mountain landscape reflecting time of day and goal ascent"
         >
             <defs>
-                <linearGradient id="ycPaperSky" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stop-color="#eceae2"/>
-                    <stop offset="100%" stop-color="#f7f6f2"/>
+                <linearGradient id="ycLivingSky" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color=move || pal().sky_top/>
+                    <stop offset="100%" stop-color=move || pal().sky_bottom/>
                 </linearGradient>
-                <linearGradient id="ycRidgeFar" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stop-color="#c9c6b9"/>
-                    <stop offset="100%" stop-color="#e7e4da"/>
-                </linearGradient>
-                <linearGradient id="ycRidgeMain" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stop-color="#3e6b54"/>
-                    <stop offset="100%" stop-color="#264a38"/>
-                </linearGradient>
-                <linearGradient id="ycRidgeMist" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stop-color="#6c8f7b" stop-opacity="0.72"/>
-                    <stop offset="100%" stop-color="#d5ded8" stop-opacity="0.25"/>
-                </linearGradient>
+                <radialGradient id="ycHorizonGlow" cx="50%" cy="100%" r="70%">
+                    <stop offset="0%" stop-color=move || pal().horizon_glow stop-opacity="0.65"/>
+                    <stop offset="100%" stop-color=move || pal().horizon_glow stop-opacity="0"/>
+                </radialGradient>
             </defs>
-            <rect width="800" height="180" fill="url(#ycPaperSky)"/>
-            // Quiet sun disc
-            <circle cx="645" cy="52" r="24" fill="#d9a566" fill-opacity="0.28"/>
-            <circle cx="645" cy="52" r="14" fill="#d9a566" fill-opacity="0.48"/>
+            // Dynamic sky + horizon glow
+            <rect width="800" height="180" fill="url(#ycLivingSky)"/>
+            <rect width="800" height="180" fill="url(#ycHorizonGlow)"/>
+
+            // Subtle stars (fade in smoothly during dusk & night)
+            <g opacity=move || pal().star_opacity>
+                {stars.into_iter().map(|(x, y, r)| view! {
+                    <circle cx=x cy=y r=r fill="#f7f6f2" fill-opacity="0.88"/>
+                }).collect_view()}
+            </g>
+
+            // Dynamic sun or moon moving along the solar arc
+            <circle cx=sun_cx cy=sun_cy r="26" fill=move || pal().sun_color fill-opacity="0.24"/>
+            <circle cx=sun_cx cy=sun_cy r="14" fill=move || pal().sun_color fill-opacity="0.88"/>
+
             // Distant contour ridge
-            <path d="M0,180 L0,126 Q110,92 215,120 T470,96 T710,118 L800,104 L800,180 Z" fill="url(#ycRidgeFar)"/>
+            <path d="M0,180 L0,126 Q110,92 215,120 T470,96 T710,118 L800,104 L800,180 Z" fill=move || pal().mountain_far/>
+
+            // Valley mist band (prominent during Dawn & Morning)
+            <ellipse cx="260" cy="138" rx="220" ry="22" fill="#f7f6f2" opacity=move || pal().mist_opacity * 0.45/>
+            <ellipse cx="590" cy="144" rx="200" ry="18" fill="#f7f6f2" opacity=move || pal().mist_opacity * 0.38/>
+
             // Mid ridge
-            <path d="M0,180 L140,116 L270,136 L400,44 L540,124 L670,96 L800,138 L800,180 Z" fill="url(#ycRidgeMist)"/>
-            // Main peak
-            <polygon points="56,180 400,42 720,180" fill="url(#ycRidgeMain)"/>
-            // Shaded eastern face
-            <polygon points="400,42 720,180 432,180" fill="#1b3428" fill-opacity="0.32"/>
+            <path d="M0,180 L140,116 L270,136 L400,44 L540,124 L670,96 L800,138 L800,180 Z" fill=move || pal().mountain_mid fill-opacity="0.82"/>
+
+            // Main peak + shaded eastern face
+            <polygon points="56,180 400,42 720,180" fill=move || pal().mountain_near/>
+            <polygon points="400,42 720,180 432,180" fill=move || pal().mountain_shade fill-opacity="0.48"/>
+
             // Crisp snow cap
             <polygon points="354,61 400,42 448,63 422,70 400,58 378,70" fill="#f7f6f2" fill-opacity="0.92"/>
             // Contour lines for editorial texture

@@ -30,7 +30,7 @@ pub fn SettingsPage() -> impl IntoView {
             primary_color: auth.primary_color.get(),
             secondary_color: auth.secondary_color.get(),
             theme_mode: auth.theme_mode.get(),
-            scene_preference: Some("auto".into()),
+            scene_preference: Some(auth.scene_preference.get()),
             reduced_motion: auth.reduced_motion.get(),
             onboarding_completed: Some(true),
         };
@@ -95,7 +95,7 @@ pub fn SettingsPage() -> impl IntoView {
                                     primary_color: auth.primary_color.get(),
                                     secondary_color: auth.secondary_color.get(),
                                     theme_mode: auth.theme_mode.get(),
-                                    scene_preference: Some("auto".into()),
+                                    scene_preference: Some(auth.scene_preference.get()),
                                     reduced_motion: auth.reduced_motion.get(),
                                     onboarding_completed: Some(true),
                                 };
@@ -129,14 +129,47 @@ pub fn SettingsPage() -> impl IntoView {
 
                 <Card>
                     <div id="appearance">
-                        <h2>"Appearance & Accent"</h2>
-                        <p class="yc-subtle yc-mt-1">"Warm paper light mode or calm obsidian dark mode."</p>
+                        <h2>"Appearance & Living Environment"</h2>
+                        <p class="yc-subtle yc-mt-1">"Follow the natural day-night cycle automatically, lock light or dark mode, or preview any of the six scenes."</p>
                         <div class="yc-row yc-mt-2">
-                            <div class="yc-seg">
-                                <button type="button" class=move || if auth.theme_mode.get() == "light" { "yc-seg-btn active" } else { "yc-seg-btn" } on:click=move |_| auth.theme_mode.set("light".into())>"Light paper"</button>
-                                <button type="button" class=move || if auth.theme_mode.get() == "dark" { "yc-seg-btn active" } else { "yc-seg-btn" } on:click=move |_| auth.theme_mode.set("dark".into())>"Dark obsidian"</button>
+                            <div class="yc-seg yc-seg-wrap">
+                                <button
+                                    type="button"
+                                    class=move || if auth.theme_mode.get() == "system" && auth.scene_preference.get() == "auto" { "yc-seg-btn active" } else { "yc-seg-btn" }
+                                    on:click=move |_| { auth.theme_mode.set("system".into()); auth.scene_preference.set("auto".into()); }
+                                >"Automatic"</button>
+                                <button
+                                    type="button"
+                                    class=move || if auth.theme_mode.get() == "light" && auth.scene_preference.get() == "auto" { "yc-seg-btn active" } else { "yc-seg-btn" }
+                                    on:click=move |_| { auth.theme_mode.set("light".into()); auth.scene_preference.set("auto".into()); }
+                                >"Always Light"</button>
+                                <button
+                                    type="button"
+                                    class=move || if auth.theme_mode.get() == "dark" && auth.scene_preference.get() == "auto" { "yc-seg-btn active" } else { "yc-seg-btn" }
+                                    on:click=move |_| { auth.theme_mode.set("dark".into()); auth.scene_preference.set("auto".into()); }
+                                >"Always Dark"</button>
                             </div>
                         </div>
+
+                        <div class="yc-eyebrow yc-mt-3">"Live 6-phase scene preview"</div>
+                        <div class="yc-phase-grid yc-mt-1">
+                            {yearcraft_shared::environment::EnvironmentPhase::ALL.into_iter().map(|phase| {
+                                let p_str = phase.as_str();
+                                let pal = yearcraft_shared::environment::resolve_environment(phase.anchor_minute(), None, Some(phase)).palette;
+                                let bg_style = format!("background:linear-gradient(180deg, {} 0%, {} 100%)", pal.sky_top, pal.sky_bottom);
+                                view! {
+                                    <button
+                                        type="button"
+                                        class=move || if auth.scene_preference.get() == p_str { "yc-phase-card active" } else { "yc-phase-card" }
+                                        on:click=move |_| auth.scene_preference.set(p_str.to_string())
+                                    >
+                                        <span class="yc-phase-swatch" style=bg_style></span>
+                                        <span class="yc-phase-label">{phase.label()}</span>
+                                    </button>
+                                }
+                            }).collect_view()}
+                        </div>
+
                         <div class="yc-eyebrow yc-mt-3">"Accent color"</div>
                         <div class="yc-swatch-row yc-mt-1">
                             {accents.into_iter().map(|(label, hex)| view! {

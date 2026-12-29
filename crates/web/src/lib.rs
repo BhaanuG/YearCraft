@@ -2,6 +2,7 @@
 
 pub mod api;
 pub mod components;
+pub mod environment;
 pub mod pages;
 
 use components::{AuthGate, AuthModal, Card, PublicHeader, Sidebar};
@@ -29,6 +30,7 @@ pub struct AuthState {
     pub primary_color: RwSignal<String>,
     pub secondary_color: RwSignal<String>,
     pub theme_mode: RwSignal<String>,
+    pub scene_preference: RwSignal<String>,
     pub reduced_motion: RwSignal<bool>,
     pub auth_checked: RwSignal<bool>,
     pub auth_modal_open: RwSignal<bool>,
@@ -43,7 +45,8 @@ impl AuthState {
             year_word: RwSignal::new("Bloom".to_string()),
             primary_color: RwSignal::new("#e0c3fc".to_string()),
             secondary_color: RwSignal::new("#8ec5fc".to_string()),
-            theme_mode: RwSignal::new("light".to_string()),
+            theme_mode: RwSignal::new("system".to_string()),
+            scene_preference: RwSignal::new("auto".to_string()),
             reduced_motion: RwSignal::new(false),
             auth_checked: RwSignal::new(false),
             auth_modal_open: RwSignal::new(false),
@@ -61,6 +64,12 @@ impl AuthState {
         self.primary_color.set(prefs.primary_color);
         self.secondary_color.set(prefs.secondary_color);
         self.theme_mode.set(prefs.theme_mode);
+        self.scene_preference
+            .set(if prefs.scene_preference.trim().is_empty() {
+                "auto".to_string()
+            } else {
+                prefs.scene_preference
+            });
         self.reduced_motion.set(prefs.reduced_motion);
         api::apply_theme_to_dom(
             &self.theme_mode.get_untracked(),
@@ -150,7 +159,31 @@ pub fn shell(options: LeptosOptions) -> impl IntoView {
 pub fn App() -> impl IntoView {
     provide_meta_context();
     let auth = AuthState::new();
+    let env_ctx = environment::EnvironmentContext::new();
     provide_context(auth);
+    provide_context(env_ctx);
+
+    // Keep circadian environment smoothly synchronized (recomputes every 30s without refresh).
+    #[cfg(feature = "hydrate")]
+    Effect::new(move |_| {
+        let pref = auth.scene_preference.get();
+        let mode = auth.theme_mode.get();
+        env_ctx.scene_preference.set(pref.clone());
+        env_ctx.recompute(&pref, &mode);
+    });
+
+    #[cfg(feature = "hydrate")]
+    Effect::new(move |_| {
+        set_interval(
+            move || {
+                env_ctx.recompute(
+                    &auth.scene_preference.get_untracked(),
+                    &auth.theme_mode.get_untracked(),
+                );
+            },
+            std::time::Duration::from_secs(30),
+        );
+    });
 
     // Check active HttpOnly session on client load.
     #[cfg(feature = "hydrate")]

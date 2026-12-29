@@ -1,6 +1,7 @@
 //! Shared domain models, DTOs, validation, and pure calculations for YearCraft.
 
 pub mod calc;
+pub mod environment;
 pub mod validation;
 
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
