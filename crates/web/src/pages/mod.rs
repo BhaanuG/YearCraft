@@ -121,21 +121,6 @@ pub(crate) fn today_naive() -> NaiveDate {
     Local::now().date_naive()
 }
 
-/// Accurate greeting synchronized with the centralized circadian environment engine.
-/// Never returns "Good evening" at midnight or "Good morning" during the night.
-pub(crate) fn time_greeting() -> &'static str {
-    if let Some(env_ctx) = use_context::<crate::environment::EnvironmentContext>() {
-        env_ctx.state.get_untracked().phase.greeting()
-    } else {
-        use chrono::Timelike;
-        let now = Local::now();
-        let min = (now.hour() * 60 + now.minute()) as f32;
-        yearcraft_shared::environment::resolve_environment(min, None, None)
-            .phase
-            .greeting()
-    }
-}
-
 /// Signature living Mountain Journey SVG driven by BOTH real circadian phase AND real goal progress.
 #[component]
 pub fn MountainJourney(

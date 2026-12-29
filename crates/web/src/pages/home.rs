@@ -2,10 +2,14 @@
 //! - Signed OUT: calm, human editorial landing page with peaceful floating 3D background (no infra jargon).
 //! - Signed IN: real data-backed Personal Dashboard aggregating Neon PostgreSQL via `/api/dashboard`.
 
-use super::{time_greeting, today_naive, MountainJourney};
-use crate::{api, components::Card, AuthState};
+use super::{today_naive, MountainJourney};
+use crate::{api, components::Card, environment::EnvironmentContext, AuthState};
 use leptos::prelude::*;
-use yearcraft_shared::{format_money, DashboardSnapshot};
+use yearcraft_shared::{
+    format_money,
+    intelligence::{Recommendation, RecommendationAction},
+    CreateTaskRequest, DashboardSnapshot, TaskItem,
+};
 
 /// Calm, GPU-composited 3D floating geometric sculptures (pure CSS 3D transforms).
 #[component]
@@ -43,6 +47,7 @@ fn AmbientScene3D() -> impl IntoView {
 #[component]
 pub fn HomePage() -> impl IntoView {
     let auth = expect_context::<AuthState>();
+    let env_ctx = expect_context::<EnvironmentContext>();
     let today = today_naive();
     let date_label = today.format("%A, %d %B %Y").to_string();
     let date_label_dash = date_label.clone();
@@ -76,6 +81,7 @@ pub fn HomePage() -> impl IntoView {
     }
 
     let (snapshot, set_snapshot) = signal(Option::<DashboardSnapshot>::None);
+    let (recommendations, set_recommendations) = signal(Vec::<Recommendation>::new());
     Effect::new(move |_| {
         if auth.user_id.get().is_some() {
             api::spawn(async move {
@@ -85,11 +91,37 @@ pub fn HomePage() -> impl IntoView {
                 {
                     set_snapshot.set(Some(snap));
                 }
+                if let Ok(recs) =
+                    api::get_json::<Vec<Recommendation>>("/api/intelligence/recommendations").await
+                {
+                    set_recommendations.set(recs);
+                }
             });
         } else {
             set_snapshot.set(None);
+            set_recommendations.set(Vec::new());
         }
     });
+
+    let send_rec_feedback = move |key: String, status: &'static str| {
+        #[derive(serde::Serialize)]
+        struct FeedbackBody {
+            rec_key: String,
+            status: &'static str,
+        }
+        set_recommendations.update(|l| l.retain(|r| r.key != key));
+        api::spawn(async move {
+            let _ = api::send_json::<_, serde_json::Value>(
+                "PUT",
+                "/api/intelligence/feedback",
+                &FeedbackBody {
+                    rec_key: key,
+                    status,
+                },
+            )
+            .await;
+        });
+    };
 
     let route_for = move |base: &'static str| {
         if auth.user_id.get().is_some() {
@@ -175,11 +207,12 @@ pub fn HomePage() -> impl IntoView {
                 <div>
                     <div class="yc-eyebrow">{date_label_dash.clone()}</div>
                     <h1>{move || {
+                        let greet = env_ctx.state.get().phase.greeting();
                         let name = auth.display_name.get();
                         if name.trim().is_empty() {
-                            format!("{}.", time_greeting())
+                            format!("{greet}.")
                         } else {
-                            format!("{}, {}.", time_greeting(), name.trim())
+                            format!("{greet}, {}.", name.trim())
                         }
                     }}</h1>
                 </div>
@@ -275,6 +308,74 @@ pub fn HomePage() -> impl IntoView {
                                 </Card>
                             </div>
                         </div>
+
+                        <Show when=move || !recommendations.get().is_empty()>
+                            <Card>
+                                <div class="yc-card-head">
+                                    <div>
+                                        <div class="yc-eyebrow">"Personal Intelligence"</div>
+                                        <h2>"Insights & Next Steps"</h2>
+                                    </div>
+                                    <span class="yc-subtle yc-num">{move || format!("{} active", recommendations.get().len())}</span>
+                                </div>
+                                <div class="yc-stack" style="gap:12px">
+                                    <For each=move || recommendations.get() key=|r| r.key.clone() let:rec>
+                                        <div class="yc-home-step">
+                                            <div class="yc-row-between">
+                                                <div class="yc-row">
+                                                    <span class="yc-badge yc-badge-accent">{rec.category.label()}</span>
+                                                    <span class="yc-badge">{rec.urgency.label()}</span>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    class="yc-btn yc-btn-sm yc-btn-ghost"
+                                                    on:click={
+                                                        let key = rec.key.clone();
+                                                        move |_| send_rec_feedback(key.clone(), "dismissed")
+                                                    }
+                                                >"Dismiss"</button>
+                                            </div>
+                                            <h3 class="yc-mt-1">{rec.title.clone()}</h3>
+                                            <p class="yc-muted yc-mt-1">{rec.observation.clone()}</p>
+                                            <p class="yc-subtle yc-mt-1">{format!("{} · {}", rec.supporting_data, rec.assumptions)}</p>
+                                            <div class="yc-row yc-mt-2">
+                                                {match rec.action.clone() {
+                                                    RecommendationAction::CreateTask { title, due_date } => {
+                                                        let key = rec.key.clone();
+                                                        let label = rec.suggested_action_label.clone();
+                                                        view! {
+                                                            <button
+                                                                type="button"
+                                                                class="yc-btn yc-btn-sm yc-btn-primary"
+                                                                on:click=move |_| {
+                                                                    let t = title.clone();
+                                                                    let k = key.clone();
+                                                                    api::spawn(async move {
+                                                                        let body = CreateTaskRequest {
+                                                                            title: t,
+                                                                            notes: Some("Created from YearCraft Insights".into()),
+                                                                            priority: Some(1),
+                                                                            due_date,
+                                                                        };
+                                                                        if api::send_json::<_, TaskItem>("POST", "/api/tasks", &body).await.is_ok() {
+                                                                            send_rec_feedback(k, "accepted");
+                                                                            auth.show_toast("Task added from recommendation.");
+                                                                        }
+                                                                    });
+                                                                }
+                                                            >{label}</button>
+                                                        }.into_any()
+                                                    }
+                                                    RecommendationAction::OpenModule { href, label } => view! {
+                                                        <a href=href class="yc-btn yc-btn-sm">{label}</a>
+                                                    }.into_any(),
+                                                }}
+                                            </div>
+                                        </div>
+                                    </For>
+                                </div>
+                            </Card>
+                        </Show>
                     }.into_any()
                 }
             }}

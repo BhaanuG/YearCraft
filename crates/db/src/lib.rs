@@ -2146,3 +2146,73 @@ pub async fn upsert_environment_prefs(
         reduced_motion: r.get("reduced_motion"),
     })
 }
+
+/// Fetch per-user Personal Intelligence consent flags (defaults all enabled).
+pub async fn get_intelligence_prefs(
+    pool: &PgPool,
+    user_id: Uuid,
+) -> Result<yearcraft_shared::intelligence::IntelligencePreferences, sqlx::Error> {
+    let row = sqlx::query(
+        r#"
+        SELECT enabled, finance_enabled, goals_enabled, scheduling_enabled,
+               habits_enabled, wellness_enabled
+        FROM intelligence_prefs
+        WHERE user_id = $1
+        "#,
+    )
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await?;
+
+    Ok(match row {
+        Some(r) => yearcraft_shared::intelligence::IntelligencePreferences {
+            enabled: r.get("enabled"),
+            finance_enabled: r.get("finance_enabled"),
+            goals_enabled: r.get("goals_enabled"),
+            scheduling_enabled: r.get("scheduling_enabled"),
+            habits_enabled: r.get("habits_enabled"),
+            wellness_enabled: r.get("wellness_enabled"),
+        },
+        None => yearcraft_shared::intelligence::IntelligencePreferences::default(),
+    })
+}
+
+/// Fetch recommendation keys already accepted or dismissed by `user_id`.
+pub async fn list_hidden_rec_keys(
+    pool: &PgPool,
+    user_id: Uuid,
+) -> Result<Vec<String>, sqlx::Error> {
+    let rows = sqlx::query(
+        r#"
+        SELECT rec_key FROM recommendation_feedback
+        WHERE user_id = $1 AND status IN ('accepted', 'dismissed', 'snoozed')
+        "#,
+    )
+    .bind(user_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().map(|r| r.get("rec_key")).collect())
+}
+
+/// Persist user feedback (`accepted` / `dismissed` / `snoozed`) for a recommendation.
+pub async fn upsert_recommendation_feedback(
+    pool: &PgPool,
+    user_id: Uuid,
+    rec_key: &str,
+    status: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        r#"
+        INSERT INTO recommendation_feedback (user_id, rec_key, status, updated_at)
+        VALUES ($1, $2, $3, NOW())
+        ON CONFLICT (user_id, rec_key)
+        DO UPDATE SET status = EXCLUDED.status, updated_at = NOW()
+        "#,
+    )
+    .bind(user_id)
+    .bind(rec_key)
+    .bind(status)
+    .execute(pool)
+    .await?;
+    Ok(())
+}

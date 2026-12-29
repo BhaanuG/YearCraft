@@ -2,6 +2,7 @@
 
 pub mod calc;
 pub mod environment;
+pub mod intelligence;
 pub mod nlp;
 pub mod validation;
 

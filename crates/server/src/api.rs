@@ -1930,3 +1930,110 @@ pub async fn geocode_city(
         Err(msg) => json_error(StatusCode::SERVICE_UNAVAILABLE, msg),
     }
 }
+
+/// Generate real, explainable recommendations strictly from the authenticated user's records.
+pub async fn get_recommendations(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let today = Utc::now().date_naive();
+    let prefs = yearcraft_db::get_intelligence_prefs(pool, user_id)
+        .await
+        .unwrap_or_default();
+    let hidden = yearcraft_db::list_hidden_rec_keys(pool, user_id)
+        .await
+        .unwrap_or_default();
+    let (currency, _year) = yearcraft_db::get_user_locale_prefs(pool, user_id)
+        .await
+        .unwrap_or_else(|_| ("INR".to_string(), 2027));
+    let tasks = yearcraft_db::list_tasks(pool, user_id, None)
+        .await
+        .unwrap_or_default();
+    let habits = yearcraft_db::list_habits(pool, user_id, today)
+        .await
+        .unwrap_or_default();
+    let goals = yearcraft_db::list_goals(pool, user_id)
+        .await
+        .unwrap_or_default();
+    let txs = yearcraft_db::list_transactions(pool, user_id)
+        .await
+        .unwrap_or_default();
+    let summary = compute_finance_summary(&txs);
+    let savings_goals = yearcraft_db::list_savings_goals(pool, user_id)
+        .await
+        .unwrap_or_default();
+    let savings_target = savings_goals
+        .into_iter()
+        .next()
+        .map(|s| (s.title, s.target_amount));
+
+    let recs = yearcraft_shared::intelligence::generate_recommendations(
+        &yearcraft_shared::intelligence::IntelligenceInput {
+            today,
+            currency: &currency,
+            prefs: &prefs,
+            tasks: &tasks,
+            habits: &habits,
+            goals: &goals,
+            net_balance: summary.net_balance,
+            savings_target,
+            monthly_income: summary.total_income,
+            monthly_expenses: summary.total_expenses,
+            sleep_sample_count: 0,
+            avg_sleep_hours: None,
+        },
+    )
+    .into_iter()
+    .filter(|r| !hidden.contains(&r.key))
+    .collect::<Vec<_>>();
+
+    (StatusCode::OK, Json(recs)).into_response()
+}
+
+#[derive(Deserialize)]
+pub struct RecommendationFeedbackBody {
+    pub rec_key: String,
+    pub status: String,
+}
+
+/// Persist accept / dismiss / snooze feedback for a recommendation key.
+pub async fn submit_recommendation_feedback(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<RecommendationFeedbackBody>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let status = body.status.trim().to_ascii_lowercase();
+    if !matches!(status.as_str(), "accepted" | "dismissed" | "snoozed") {
+        return json_error(StatusCode::BAD_REQUEST, "Invalid feedback status.");
+    }
+    match yearcraft_db::upsert_recommendation_feedback(pool, user_id, body.rec_key.trim(), &status)
+        .await
+    {
+        Ok(_) => (StatusCode::OK, Json(json!({ "ok": true }))).into_response(),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to save feedback.",
+        ),
+    }
+}
+
+/// Pure exact-Decimal savings scenario simulator (never mutates user data).
+pub async fn simulate_savings(
+    Json(input): Json<yearcraft_shared::intelligence::SavingsSimulationInput>,
+) -> Response {
+    let res = yearcraft_shared::intelligence::simulate_savings(&input);
+    (StatusCode::OK, Json(res)).into_response()
+}

@@ -198,6 +198,18 @@ async fn main() {
         )
         .route("/api/environment/weather", get(api::get_weather))
         .route("/api/environment/geocode", get(api::geocode_city))
+        .route(
+            "/api/intelligence/recommendations",
+            get(api::get_recommendations),
+        )
+        .route(
+            "/api/intelligence/feedback",
+            put(api::submit_recommendation_feedback),
+        )
+        .route(
+            "/api/intelligence/simulate-savings",
+            post(api::simulate_savings),
+        )
         .route("/api/dashboard", get(api::dashboard))
         .route("/api/account/export", get(api::export_account_data))
         .route("/api/account", delete(api::delete_account))
