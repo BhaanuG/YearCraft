@@ -55,6 +55,7 @@ pub fn SignUpPage() -> impl IntoView {
 
     view! {
         <div class="yc-auth-page">
+            <a href="/Home" class="yc-btn yc-btn-sm yc-btn-ghost" style="margin-bottom:12px">"← Back to Home"</a>
             <Card>
                 <div class="yc-eyebrow">"Start your 2027"</div>
                 <h1 class="yc-mt-1">"Create your account"</h1>

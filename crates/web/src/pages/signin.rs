@@ -93,6 +93,7 @@ pub fn SignInPage() -> impl IntoView {
 
     view! {
         <div class="yc-auth-page">
+            <a href="/Home" class="yc-btn yc-btn-sm yc-btn-ghost" style="margin-bottom:12px">"← Back to Home"</a>
             <Card>
                 <div class="yc-eyebrow">"Welcome back"</div>
                 <h1 class="yc-mt-1">"Sign in to YearCraft"</h1>
