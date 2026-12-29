@@ -1,7 +1,7 @@
 //! Today page — asymmetric editorial daily planner.
 
-use super::{time_greeting, today_naive, CreatedId, MountainJourney, ToggleCompletedBody};
-use crate::{api, components::Card, AuthState};
+use super::{today_naive, CreatedId, MountainJourney, ToggleCompletedBody};
+use crate::{api, components::Card, environment::EnvironmentContext, AuthState};
 use chrono::Datelike;
 use leptos::prelude::*;
 use yearcraft_shared::{
@@ -11,6 +11,7 @@ use yearcraft_shared::{
 #[component]
 pub fn TodayPage() -> impl IntoView {
     let auth = expect_context::<AuthState>();
+    let env_ctx = expect_context::<EnvironmentContext>();
     let today = today_naive();
     let date_label = today.format("%A, %d %B %Y").to_string();
 
@@ -231,11 +232,19 @@ pub fn TodayPage() -> impl IntoView {
             <div>
                 <div class="yc-eyebrow">{date_label}</div>
                 <h1>{move || {
+                    let greet = env_ctx.state.get().phase.greeting();
                     let n = auth.display_name.get();
-                    if n.trim().is_empty() { time_greeting().to_string() } else { format!("{}, {}", time_greeting(), n.trim()) }
+                    if n.trim().is_empty() { greet.to_string() } else { format!("{greet}, {}", n.trim()) }
                 }}</h1>
             </div>
             <div class="yc-row">
+                <Show when=move || env_ctx.weather.get().is_some()>
+                    {move || env_ctx.weather.get().map(|w| view! {
+                        <span class="yc-badge yc-num">
+                            {format!("{:.0}°C · {}{}", w.temperature_c, w.condition.label(), if w.is_stale { " (cached)" } else { "" })}
+                        </span>
+                    })}
+                </Show>
                 <span class="yc-clock yc-num" aria-live="off" aria-label="Current time">{clock_time}</span>
                 <span class="yc-badge yc-badge-accent yc-num">{move || format!("{}% habits today", habit_pct())}</span>
             </div>

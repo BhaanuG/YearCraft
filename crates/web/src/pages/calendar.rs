@@ -1,10 +1,11 @@
-//! Calendar page — split month grid with selected-day agenda.
+//! Calendar page — split month grid with events, task deadlines, and goal milestones agenda.
 
-use super::today_naive;
+use super::{today_naive, ToggleCompletedBody};
 use crate::{api, components::Card, AuthState};
 use chrono::{Datelike, NaiveDate};
 use leptos::prelude::*;
-use yearcraft_shared::{CalendarEvent, CreateCalendarEventRequest};
+use yearcraft_shared::{CalendarEvent, CreateCalendarEventRequest, GoalItem, TaskItem};
+
 #[component]
 pub fn CalendarPage() -> impl IntoView {
     let auth = expect_context::<AuthState>();
@@ -13,6 +14,8 @@ pub fn CalendarPage() -> impl IntoView {
     let (month, set_month) = signal(today.month());
     let (selected_day, set_selected_day) = signal(today.day());
     let (events, set_events) = signal(Vec::<CalendarEvent>::new());
+    let (tasks, set_tasks) = signal(Vec::<TaskItem>::new());
+    let (goals, set_goals) = signal(Vec::<GoalItem>::new());
     let (event_input, set_event_input) = signal(String::new());
 
     Effect::new(move |_| {
@@ -22,9 +25,17 @@ pub fn CalendarPage() -> impl IntoView {
                 {
                     set_events.set(list);
                 }
+                if let Ok(list) = api::get_json::<Vec<TaskItem>>("/api/tasks").await {
+                    set_tasks.set(list);
+                }
+                if let Ok(list) = api::get_json::<Vec<GoalItem>>("/api/goals").await {
+                    set_goals.set(list);
+                }
             });
         } else {
             set_events.set(Vec::new());
+            set_tasks.set(Vec::new());
+            set_goals.set(Vec::new());
         }
     });
 
@@ -112,7 +123,9 @@ pub fn CalendarPage() -> impl IntoView {
                                 let is_today = y == today.year() && m == today.month() && d == today.day();
                                 let is_sel = d == selected_day.get();
                                 let cell_date = NaiveDate::from_ymd_opt(y, m, d).unwrap_or(today);
-                                let has_ev = events.get().iter().any(|ev| ev.event_date == cell_date);
+                                let has_ev = events.get().iter().any(|ev| ev.event_date == cell_date)
+                                    || tasks.get().iter().any(|t| t.due_date == Some(cell_date))
+                                    || goals.get().iter().any(|g| g.target_date == Some(cell_date));
                                 let cls = if is_sel { "yc-cal-day selected" } else if is_today { "yc-cal-day today" } else { "yc-cal-day" };
                                 view! {
                                     <button type="button" class=cls on:click=move |_| set_selected_day.set(d)>
@@ -133,15 +146,17 @@ pub fn CalendarPage() -> impl IntoView {
                     <input type="text" class="yc-input" placeholder="Add event or reminder..." prop:value=event_input on:input=move |ev| set_event_input.set(event_target_value(&ev))/>
                     <button type="submit" class="yc-btn yc-btn-primary yc-btn-sm">"Add"</button>
                 </form>
+
                 <div class="yc-mt-2">
+                    <div class="yc-eyebrow">"Events"</div>
                     <Show
                         when=move || {
                             let target = selected_date();
                             events.get().iter().any(|ev| ev.event_date == target)
                         }
-                        fallback=|| view! { <p class="yc-subtle">"Nothing scheduled for this day."</p> }
+                        fallback=|| view! { <p class="yc-subtle yc-mt-1">"No events scheduled."</p> }
                     >
-                        <ul class="yc-list">
+                        <ul class="yc-list yc-mt-1">
                             <For
                                 each=move || {
                                     let target = selected_date();
@@ -165,6 +180,79 @@ pub fn CalendarPage() -> impl IntoView {
                         </ul>
                     </Show>
                 </div>
+
+                <Show when=move || {
+                    let target = selected_date();
+                    tasks.get().iter().any(|t| t.due_date == Some(target))
+                }>
+                    <div class="yc-mt-3">
+                        <div class="yc-eyebrow">"Task Deadlines"</div>
+                        <ul class="yc-list yc-mt-1">
+                            <For
+                                each=move || {
+                                    let target = selected_date();
+                                    tasks.get().into_iter().filter(|t| t.due_date == Some(target)).collect::<Vec<_>>()
+                                }
+                                key=|t| (t.id, t.completed)
+                                let:task
+                            >
+                                <li class="yc-task-row">
+                                    <label class="yc-check-label">
+                                        <input
+                                            type="checkbox"
+                                            class="yc-checkbox"
+                                            prop:checked=task.completed
+                                            on:change=move |_| {
+                                                let tid = task.id;
+                                                let next = !task.completed;
+                                                api::spawn(async move {
+                                                    if let Ok(updated) = api::send_json::<_, TaskItem>(
+                                                        "PATCH",
+                                                        &format!("/api/tasks/{tid}"),
+                                                        &ToggleCompletedBody { completed: next },
+                                                    )
+                                                    .await
+                                                    {
+                                                        set_tasks.update(|l| {
+                                                            if let Some(x) = l.iter_mut().find(|i| i.id == tid) {
+                                                                *x = updated;
+                                                            }
+                                                        });
+                                                    }
+                                                });
+                                            }
+                                        />
+                                        <span class=move || if task.completed { "yc-done" } else { "" }>{task.title.clone()}</span>
+                                    </label>
+                                </li>
+                            </For>
+                        </ul>
+                    </div>
+                </Show>
+
+                <Show when=move || {
+                    let target = selected_date();
+                    goals.get().iter().any(|g| g.target_date == Some(target))
+                }>
+                    <div class="yc-mt-3">
+                        <div class="yc-eyebrow">"Goal Deadlines"</div>
+                        <ul class="yc-list yc-mt-1">
+                            <For
+                                each=move || {
+                                    let target = selected_date();
+                                    goals.get().into_iter().filter(|g| g.target_date == Some(target)).collect::<Vec<_>>()
+                                }
+                                key=|g| g.id
+                                let:goal
+                            >
+                                <li class="yc-task-row">
+                                    <a href=format!("/Goals/{}", goal.id) class="yc-ed-row-link">{goal.title.clone()}</a>
+                                    <span class="yc-badge yc-badge-accent yc-num">{format!("{}%", goal.progress)}</span>
+                                </li>
+                            </For>
+                        </ul>
+                    </div>
+                </Show>
             </Card>
         </div>
     }
