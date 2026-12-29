@@ -179,67 +179,6 @@ pub fn App() -> impl IntoView {
         api::apply_theme_to_dom(&mode, &c1, &c2, rm);
     });
 
-    let app_routes = view! {
-        <Routes fallback=|| view! { <Card><h2>"Page not found"</h2><p class="yc-muted">"We couldn't find that page."</p></Card> }>
-            // Public routes (visible to everyone)
-            <Route path=StaticSegment("") view=HomePage/>
-            <Route path=StaticSegment("Home") view=HomePage/>
-            <Route path=StaticSegment("Sign-In") view=SignInPage/>
-            <Route path=StaticSegment("Sign-Up") view=SignUpPage/>
-            <Route path=StaticSegment("signin") view=SignInPage/>
-            <Route path=StaticSegment("signup") view=SignUpPage/>
-            <Route path=(StaticSegment("Home"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=HomePage/>
-
-            // Private routes (guarded by session — signed-out users see AuthGate)
-            <Route path=StaticSegment("Today") view=move || if auth.user_id.get().is_some() { view! { <TodayPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-            <Route path=StaticSegment("Calendar") view=move || if auth.user_id.get().is_some() { view! { <CalendarPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-            <Route path=(StaticSegment("Calendar"), StaticSegment("Events"), StaticSegment("New")) view=move || if auth.user_id.get().is_some() { view! { <CalendarPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-            <Route path=StaticSegment("Health") view=move || if auth.user_id.get().is_some() { view! { <HealthPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-            <Route path=(StaticSegment("Health"), StaticSegment("Workouts")) view=move || if auth.user_id.get().is_some() { view! { <HealthPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-            <Route path=(StaticSegment("Health"), StaticSegment("Meals")) view=move || if auth.user_id.get().is_some() { view! { <HealthPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-            <Route path=StaticSegment("Goals") view=move || if auth.user_id.get().is_some() { view! { <GoalsPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-            <Route path=(StaticSegment("Goals"), StaticSegment("New")) view=move || if auth.user_id.get().is_some() { view! { <GoalsPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-            <Route path=(StaticSegment("Goals"), ParamSegment("id")) view=move || if auth.user_id.get().is_some() { view! { <GoalDetailPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-            <Route path=StaticSegment("Finances") view=move || if auth.user_id.get().is_some() { view! { <FinancesPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-            <Route path=(StaticSegment("Finances"), StaticSegment("Transactions")) view=move || if auth.user_id.get().is_some() { view! { <FinancesPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-            <Route path=(StaticSegment("Finances"), StaticSegment("Savings")) view=move || if auth.user_id.get().is_some() { view! { <FinancesPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-            <Route path=StaticSegment("Content") view=move || if auth.user_id.get().is_some() { view! { <ContentPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-            <Route path=(StaticSegment("Content"), StaticSegment("New")) view=move || if auth.user_id.get().is_some() { view! { <ContentPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-            <Route path=StaticSegment("Vision-Board") view=move || if auth.user_id.get().is_some() { view! { <VisionBoardPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-            <Route path=StaticSegment("Year-In-Dots") view=move || if auth.user_id.get().is_some() { view! { <YearInDotsPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-            <Route path=StaticSegment("Monthly-Reset") view=move || if auth.user_id.get().is_some() { view! { <MonthlyResetPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-            <Route path=StaticSegment("Settings") view=move || if auth.user_id.get().is_some() { view! { <SettingsPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-            <Route path=(StaticSegment("Settings"), StaticSegment("Profile")) view=move || if auth.user_id.get().is_some() { view! { <SettingsPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-            <Route path=(StaticSegment("Settings"), StaticSegment("Appearance")) view=move || if auth.user_id.get().is_some() { view! { <SettingsPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-            <Route path=(StaticSegment("Settings"), StaticSegment("Security")) view=move || if auth.user_id.get().is_some() { view! { <SettingsPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-
-            // Signed-in dated per-user routes: /PageName/:username/2027/:month/:day
-            <Route path=(StaticSegment("Today"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=move || if auth.user_id.get().is_some() { view! { <TodayPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-            <Route path=(StaticSegment("Calendar"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=move || if auth.user_id.get().is_some() { view! { <CalendarPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-            <Route path=(StaticSegment("Health"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=move || if auth.user_id.get().is_some() { view! { <HealthPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-            <Route path=(StaticSegment("Goals"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=move || if auth.user_id.get().is_some() { view! { <GoalsPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-            <Route path=(StaticSegment("Finances"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=move || if auth.user_id.get().is_some() { view! { <FinancesPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-            <Route path=(StaticSegment("Content"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=move || if auth.user_id.get().is_some() { view! { <ContentPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-            <Route path=(StaticSegment("Vision-Board"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=move || if auth.user_id.get().is_some() { view! { <VisionBoardPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-            <Route path=(StaticSegment("Year-In-Dots"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=move || if auth.user_id.get().is_some() { view! { <YearInDotsPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-            <Route path=(StaticSegment("Monthly-Reset"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=move || if auth.user_id.get().is_some() { view! { <MonthlyResetPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-            <Route path=(StaticSegment("Settings"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=move || if auth.user_id.get().is_some() { view! { <SettingsPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-
-            // Lowercase compatibility aliases (guarded)
-            <Route path=StaticSegment("today") view=move || if auth.user_id.get().is_some() { view! { <TodayPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-            <Route path=StaticSegment("calendar") view=move || if auth.user_id.get().is_some() { view! { <CalendarPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-            <Route path=StaticSegment("health") view=move || if auth.user_id.get().is_some() { view! { <HealthPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-            <Route path=StaticSegment("goals") view=move || if auth.user_id.get().is_some() { view! { <GoalsPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-            <Route path=(StaticSegment("goals"), ParamSegment("id")) view=move || if auth.user_id.get().is_some() { view! { <GoalDetailPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-            <Route path=StaticSegment("finances") view=move || if auth.user_id.get().is_some() { view! { <FinancesPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-            <Route path=StaticSegment("content") view=move || if auth.user_id.get().is_some() { view! { <ContentPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-            <Route path=StaticSegment("vision-board") view=move || if auth.user_id.get().is_some() { view! { <VisionBoardPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-            <Route path=StaticSegment("year-in-dots") view=move || if auth.user_id.get().is_some() { view! { <YearInDotsPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-            <Route path=StaticSegment("monthly-reset") view=move || if auth.user_id.get().is_some() { view! { <MonthlyResetPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-            <Route path=StaticSegment("settings") view=move || if auth.user_id.get().is_some() { view! { <SettingsPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
-        </Routes>
-    };
-
     view! {
         <Stylesheet id="leptos" href="/pkg/yearcraft-web.css"/>
         <Title text="YearCraft — Personal Life Planner"/>
@@ -264,7 +203,64 @@ pub fn App() -> impl IntoView {
                                 >"×"</button>
                             </div>
                         </Show>
-                        {app_routes}
+                        <Routes fallback=|| view! { <Card><h2>"Page not found"</h2><p class="yc-muted">"We couldn't find that page."</p></Card> }>
+                            // Public routes (visible to everyone)
+                            <Route path=StaticSegment("") view=HomePage/>
+                            <Route path=StaticSegment("Home") view=HomePage/>
+                            <Route path=StaticSegment("Sign-In") view=SignInPage/>
+                            <Route path=StaticSegment("Sign-Up") view=SignUpPage/>
+                            <Route path=StaticSegment("signin") view=SignInPage/>
+                            <Route path=StaticSegment("signup") view=SignUpPage/>
+                            <Route path=(StaticSegment("Home"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=HomePage/>
+
+                            // Private routes (guarded by session — signed-out users see AuthGate)
+                            <Route path=StaticSegment("Today") view=move || if auth.user_id.get().is_some() { view! { <TodayPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=StaticSegment("Calendar") view=move || if auth.user_id.get().is_some() { view! { <CalendarPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=(StaticSegment("Calendar"), StaticSegment("Events"), StaticSegment("New")) view=move || if auth.user_id.get().is_some() { view! { <CalendarPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=StaticSegment("Health") view=move || if auth.user_id.get().is_some() { view! { <HealthPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=(StaticSegment("Health"), StaticSegment("Workouts")) view=move || if auth.user_id.get().is_some() { view! { <HealthPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=(StaticSegment("Health"), StaticSegment("Meals")) view=move || if auth.user_id.get().is_some() { view! { <HealthPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=StaticSegment("Goals") view=move || if auth.user_id.get().is_some() { view! { <GoalsPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=(StaticSegment("Goals"), StaticSegment("New")) view=move || if auth.user_id.get().is_some() { view! { <GoalsPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=(StaticSegment("Goals"), ParamSegment("id")) view=move || if auth.user_id.get().is_some() { view! { <GoalDetailPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=StaticSegment("Finances") view=move || if auth.user_id.get().is_some() { view! { <FinancesPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=(StaticSegment("Finances"), StaticSegment("Transactions")) view=move || if auth.user_id.get().is_some() { view! { <FinancesPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=(StaticSegment("Finances"), StaticSegment("Savings")) view=move || if auth.user_id.get().is_some() { view! { <FinancesPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=StaticSegment("Content") view=move || if auth.user_id.get().is_some() { view! { <ContentPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=(StaticSegment("Content"), StaticSegment("New")) view=move || if auth.user_id.get().is_some() { view! { <ContentPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=StaticSegment("Vision-Board") view=move || if auth.user_id.get().is_some() { view! { <VisionBoardPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=StaticSegment("Year-In-Dots") view=move || if auth.user_id.get().is_some() { view! { <YearInDotsPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=StaticSegment("Monthly-Reset") view=move || if auth.user_id.get().is_some() { view! { <MonthlyResetPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=StaticSegment("Settings") view=move || if auth.user_id.get().is_some() { view! { <SettingsPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=(StaticSegment("Settings"), StaticSegment("Profile")) view=move || if auth.user_id.get().is_some() { view! { <SettingsPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=(StaticSegment("Settings"), StaticSegment("Appearance")) view=move || if auth.user_id.get().is_some() { view! { <SettingsPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=(StaticSegment("Settings"), StaticSegment("Security")) view=move || if auth.user_id.get().is_some() { view! { <SettingsPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+
+                            // Signed-in dated per-user routes: /PageName/:username/2027/:month/:day
+                            <Route path=(StaticSegment("Today"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=move || if auth.user_id.get().is_some() { view! { <TodayPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=(StaticSegment("Calendar"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=move || if auth.user_id.get().is_some() { view! { <CalendarPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=(StaticSegment("Health"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=move || if auth.user_id.get().is_some() { view! { <HealthPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=(StaticSegment("Goals"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=move || if auth.user_id.get().is_some() { view! { <GoalsPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=(StaticSegment("Finances"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=move || if auth.user_id.get().is_some() { view! { <FinancesPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=(StaticSegment("Content"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=move || if auth.user_id.get().is_some() { view! { <ContentPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=(StaticSegment("Vision-Board"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=move || if auth.user_id.get().is_some() { view! { <VisionBoardPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=(StaticSegment("Year-In-Dots"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=move || if auth.user_id.get().is_some() { view! { <YearInDotsPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=(StaticSegment("Monthly-Reset"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=move || if auth.user_id.get().is_some() { view! { <MonthlyResetPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=(StaticSegment("Settings"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=move || if auth.user_id.get().is_some() { view! { <SettingsPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+
+                            // Lowercase compatibility aliases (guarded)
+                            <Route path=StaticSegment("today") view=move || if auth.user_id.get().is_some() { view! { <TodayPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=StaticSegment("calendar") view=move || if auth.user_id.get().is_some() { view! { <CalendarPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=StaticSegment("health") view=move || if auth.user_id.get().is_some() { view! { <HealthPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=StaticSegment("goals") view=move || if auth.user_id.get().is_some() { view! { <GoalsPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=(StaticSegment("goals"), ParamSegment("id")) view=move || if auth.user_id.get().is_some() { view! { <GoalDetailPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=StaticSegment("finances") view=move || if auth.user_id.get().is_some() { view! { <FinancesPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=StaticSegment("content") view=move || if auth.user_id.get().is_some() { view! { <ContentPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=StaticSegment("vision-board") view=move || if auth.user_id.get().is_some() { view! { <VisionBoardPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=StaticSegment("year-in-dots") view=move || if auth.user_id.get().is_some() { view! { <YearInDotsPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=StaticSegment("monthly-reset") view=move || if auth.user_id.get().is_some() { view! { <MonthlyResetPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=StaticSegment("settings") view=move || if auth.user_id.get().is_some() { view! { <SettingsPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                        </Routes>
                     </div>
                 </main>
                 <Show when=move || auth.user_id.get().is_none()>
