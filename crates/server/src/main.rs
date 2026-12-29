@@ -18,6 +18,34 @@ use serde_json::json;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 use yearcraft_web::{shell, App};
 
+async fn wasm_bundle() -> impl IntoResponse {
+    // `cargo-leptos` outputs `yearcraft-web.wasm`, while `HydrationScripts` requests `yearcraft-web_bg.wasm`.
+    let candidates = [
+        std::path::PathBuf::from("target/site/pkg/yearcraft-web.wasm"),
+        std::path::PathBuf::from("target/site/pkg/yearcraft-web_bg.wasm"),
+    ];
+    for path in candidates {
+        if let Ok(bytes) = std::fs::read(&path) {
+            return (
+                axum::http::StatusCode::OK,
+                [
+                    (
+                        header::CONTENT_TYPE,
+                        HeaderValue::from_static("application/wasm"),
+                    ),
+                    (
+                        header::CACHE_CONTROL,
+                        HeaderValue::from_static("public, max-age=3600"),
+                    ),
+                ],
+                bytes,
+            )
+                .into_response();
+        }
+    }
+    axum::http::StatusCode::NOT_FOUND.into_response()
+}
+
 async fn favicon() -> impl IntoResponse {
     let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#2d5a43"/><path d="M5 23l6.5-11 4.5 6.5 3.5-5.5L27 23" fill="none" stroke="#f7f6f2" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>"##;
     (
@@ -258,6 +286,7 @@ async fn main() {
         .route("/favicon.svg", get(favicon))
         .route("/favicon.ico", get(favicon))
         .route("/pkg/yearcraft-web.css", get(stylesheet))
+        .route("/pkg/yearcraft-web_bg.wasm", get(wasm_bundle))
         .merge(api_router)
         .leptos_routes(&leptos_options, routes, {
             let leptos_options = leptos_options.clone();
