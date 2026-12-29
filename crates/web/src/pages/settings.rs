@@ -4,7 +4,7 @@ use super::UpdatePrefsBody;
 use crate::{api, components::Card, environment, AuthState};
 use leptos::prelude::*;
 use yearcraft_shared::{
-    environment::{EnvironmentPhase, CURATED_CITIES},
+    environment::{EnvironmentPhase, GeocodedCity, CURATED_CITIES},
     SessionInfo,
 };
 
@@ -13,6 +13,9 @@ pub fn SettingsPage() -> impl IntoView {
     let auth = expect_context::<AuthState>();
     let env_ctx = expect_context::<environment::EnvironmentContext>();
     let (sessions, set_sessions) = signal(Vec::<SessionInfo>::new());
+    let (city_query, set_city_query) = signal(String::new());
+    let (city_results, set_city_results) = signal(Vec::<GeocodedCity>::new());
+    let (searching_city, set_searching_city) = signal(false);
 
     Effect::new(move |_| {
         if auth.user_id.get().is_some() {
@@ -351,36 +354,92 @@ pub fn SettingsPage() -> impl IntoView {
                         </div>
 
                         <Show when=move || env_ctx.prefs.get().location_mode == "manual">
-                            <div class="yc-row yc-mt-2">
-                                <select
-                                    class="yc-select"
-                                    on:change=move |ev| {
-                                        let label = event_target_value(&ev);
-                                        if let Some(city) = CURATED_CITIES.iter().find(|c| c.label == label) {
-                                            let mut p = env_ctx.prefs.get_untracked();
-                                            p.location_mode = "manual".into();
-                                            p.city_label = city.label.to_string();
-                                            p.approx_lat = Some(city.lat);
-                                            p.approx_lon = Some(city.lon);
-                                            p.timezone = city.timezone.to_string();
-                                            persist_env(p);
-                                            environment::fetch_weather_if_needed(env_ctx, true);
+                            <div class="yc-stack yc-mt-2" style="gap:10px">
+                                <form
+                                    class="yc-inline-form"
+                                    on:submit=move |ev: leptos::ev::SubmitEvent| {
+                                        ev.prevent_default();
+                                        let q = city_query.get().trim().to_string();
+                                        if q.chars().count() < 2 {
+                                            return;
                                         }
+                                        set_searching_city.set(true);
+                                        api::spawn(async move {
+                                            let url = format!("/api/environment/geocode?q={}", q.replace(' ', "%20"));
+                                            match api::get_json::<Vec<GeocodedCity>>(&url).await {
+                                                Ok(list) => set_city_results.set(list),
+                                                Err(e) => env_ctx.geo_status.set(e),
+                                            }
+                                            set_searching_city.set(false);
+                                        });
                                     }
                                 >
-                                    <option value="">"Choose a city…"</option>
-                                    {CURATED_CITIES.iter().map(|c| {
-                                        let lbl = c.label;
-                                        view! {
-                                            <option value=lbl selected=move || env_ctx.prefs.get().city_label == lbl>{lbl}</option>
+                                    <input
+                                        type="text"
+                                        class="yc-input"
+                                        placeholder="Search any city worldwide (e.g. Pune, Berlin, Kyoto)..."
+                                        prop:value=city_query
+                                        on:input=move |ev| set_city_query.set(event_target_value(&ev))
+                                    />
+                                    <button type="submit" class="yc-btn yc-btn-sm" disabled=searching_city>
+                                        {move || if searching_city.get() { "Searching..." } else { "Search" }}
+                                    </button>
+                                </form>
+
+                                <Show when=move || !city_results.get().is_empty()>
+                                    <div class="yc-row">
+                                        <For each=move || city_results.get() key=|c| (c.label.clone(), (c.lat * 10.0) as i32) let:city>
+                                            <button
+                                                type="button"
+                                                class="yc-btn yc-btn-sm"
+                                                on:click=move |_| {
+                                                    let mut p = env_ctx.prefs.get_untracked();
+                                                    p.location_mode = "manual".into();
+                                                    p.city_label = city.label.clone();
+                                                    p.approx_lat = Some(city.lat);
+                                                    p.approx_lon = Some(city.lon);
+                                                    p.timezone = city.timezone.clone();
+                                                    persist_env(p);
+                                                    set_city_results.set(Vec::new());
+                                                    set_city_query.set(String::new());
+                                                    environment::fetch_weather_if_needed(env_ctx, true);
+                                                }
+                                            >{city.label.clone()}</button>
+                                        </For>
+                                    </div>
+                                </Show>
+
+                                <div class="yc-row">
+                                    <select
+                                        class="yc-select"
+                                        on:change=move |ev| {
+                                            let label = event_target_value(&ev);
+                                            if let Some(city) = CURATED_CITIES.iter().find(|c| c.label == label) {
+                                                let mut p = env_ctx.prefs.get_untracked();
+                                                p.location_mode = "manual".into();
+                                                p.city_label = city.label.to_string();
+                                                p.approx_lat = Some(city.lat);
+                                                p.approx_lon = Some(city.lon);
+                                                p.timezone = city.timezone.to_string();
+                                                persist_env(p);
+                                                environment::fetch_weather_if_needed(env_ctx, true);
+                                            }
                                         }
-                                    }).collect_view()}
-                                </select>
-                                <button
-                                    type="button"
-                                    class="yc-btn yc-btn-sm"
-                                    on:click=move |_| environment::fetch_weather_if_needed(env_ctx, true)
-                                >"Refresh weather"</button>
+                                    >
+                                        <option value="">"Or choose a preset city…"</option>
+                                        {CURATED_CITIES.iter().map(|c| {
+                                            let lbl = c.label;
+                                            view! {
+                                                <option value=lbl selected=move || env_ctx.prefs.get().city_label == lbl>{lbl}</option>
+                                            }
+                                        }).collect_view()}
+                                    </select>
+                                    <button
+                                        type="button"
+                                        class="yc-btn yc-btn-sm"
+                                        on:click=move |_| environment::fetch_weather_if_needed(env_ctx, true)
+                                    >"Refresh weather"</button>
+                                </div>
                             </div>
                         </Show>
 
@@ -411,6 +470,12 @@ pub fn SettingsPage() -> impl IntoView {
                         <Show when=move || env_ctx.weather_error.get().is_some()>
                             <p class="yc-subtle yc-mt-1">{move || env_ctx.weather_error.get().unwrap_or_default()}</p>
                         </Show>
+
+                        <p class="yc-subtle yc-mt-2">
+                            "Weather & geocoding data by "
+                            <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer" style="color:var(--yc-accent);text-decoration:underline">"Open-Meteo.com"</a>
+                            " (free, non-commercial use · no API key required)."
+                        </p>
                     </div>
                 </Card>
 

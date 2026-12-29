@@ -21,6 +21,7 @@ pub struct EnvironmentContext {
     pub prefs: RwSignal<EnvironmentPreferences>,
     pub weather: RwSignal<Option<WeatherSnapshot>>,
     pub weather_error: RwSignal<Option<String>>,
+    pub weather_in_flight: RwSignal<bool>,
     pub geo_status: RwSignal<String>,
     pub state: RwSignal<EnvironmentState>,
 }
@@ -39,6 +40,7 @@ impl EnvironmentContext {
             prefs: RwSignal::new(prefs),
             weather: RwSignal::new(weather),
             weather_error: RwSignal::new(None),
+            weather_in_flight: RwSignal::new(false),
             geo_status: RwSignal::new(String::new()),
             state: RwSignal::new(initial),
         }
@@ -219,9 +221,12 @@ fn save_local_weather(snapshot: &WeatherSnapshot) {
     }
 }
 
-/// Fetch weather from our cached server proxy only when needed (TTL 20m).
+/// Fetch weather from our cached server proxy only when needed (TTL 20m, deduplicated).
 #[cfg(feature = "hydrate")]
 pub fn fetch_weather_if_needed(ctx: EnvironmentContext, force: bool) {
+    if ctx.weather_in_flight.get_untracked() {
+        return;
+    }
     let p = ctx.prefs.get_untracked();
     if p.location_mode == "disabled" {
         return;
@@ -237,6 +242,7 @@ pub fn fetch_weather_if_needed(ctx: EnvironmentContext, force: bool) {
             }
         }
     }
+    ctx.weather_in_flight.set(true);
     let tz = if p.timezone.trim().is_empty() {
         browser_timezone()
     } else {
@@ -266,6 +272,7 @@ pub fn fetch_weather_if_needed(ctx: EnvironmentContext, force: bool) {
                 ));
             }
         }
+        ctx.weather_in_flight.set(false);
     });
 }
 

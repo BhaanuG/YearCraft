@@ -1914,3 +1914,19 @@ pub async fn get_weather(State(state): State<AppState>, Query(q): Query<WeatherQ
             .into_response(),
     }
 }
+
+#[derive(Deserialize)]
+pub struct GeocodeQuery {
+    pub q: String,
+}
+
+/// Privacy-safe cached Open-Meteo Geocoding proxy (no API key required).
+pub async fn geocode_city(
+    State(state): State<AppState>,
+    Query(q): Query<GeocodeQuery>,
+) -> Response {
+    match state.weather_cache.search_cities(&q.q).await {
+        Ok(results) => (StatusCode::OK, Json(results)).into_response(),
+        Err(msg) => json_error(StatusCode::SERVICE_UNAVAILABLE, msg),
+    }
+}

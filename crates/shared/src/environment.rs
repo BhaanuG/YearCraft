@@ -561,6 +561,16 @@ impl Default for EnvironmentPreferences {
     }
 }
 
+/// Privacy-safe geocoded city result returned by `/api/environment/geocode`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GeocodedCity {
+    pub label: String,
+    pub lat: f64,
+    pub lon: f64,
+    pub timezone: String,
+    pub country: Option<String>,
+}
+
 /// Privacy-safe manual city preset with approximate coordinates (`0.1°`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CityPreset {

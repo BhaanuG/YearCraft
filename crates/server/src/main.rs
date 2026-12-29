@@ -197,6 +197,7 @@ async fn main() {
             get(api::get_environment_prefs).put(api::update_environment_prefs),
         )
         .route("/api/environment/weather", get(api::get_weather))
+        .route("/api/environment/geocode", get(api::geocode_city))
         .route("/api/dashboard", get(api::dashboard))
         .route("/api/account/export", get(api::export_account_data))
         .route("/api/account", delete(api::delete_account))
