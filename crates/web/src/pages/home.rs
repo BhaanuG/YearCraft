@@ -207,5 +207,50 @@ pub fn HomePage() -> impl IntoView {
                 }).collect_view()}
             </div>
         </Card>
+
+        <section class="yc-home-about">
+            <Card>
+                <span class="yc-eyebrow">"About YearCraft"</span>
+                <h2 class="yc-mt-1">"One calm system for your entire year"</h2>
+                <p class="yc-muted yc-mt-2" style="line-height:1.7">
+                    "YearCraft brings daily planning, habit streaks, health tracking, long-term goals, multi-currency personal finances, content planning, vision boarding, annual mood reflection, and monthly resets into a single distraction-free workspace. Nothing is cluttered, nothing is fabricated—every page starts clean and grows with your real life."
+                </p>
+                <div class="yc-home-steps yc-mt-3">
+                    <div class="yc-home-step">
+                        <span class="yc-prompt-num">"01"</span>
+                        <h3 class="yc-mt-1">"Create your private space"</h3>
+                        <p class="yc-subtle yc-mt-1">"Sign up with email or Gmail. Your data is strictly isolated under your own account."</p>
+                    </div>
+                    <div class="yc-home-step">
+                        <span class="yc-prompt-num">"02"</span>
+                        <h3 class="yc-mt-1">"Plan daily, reflect monthly"</h3>
+                        <p class="yc-subtle yc-mt-1">"Use Today, Calendar, and Health every day; pause with Monthly Reset and Year in Dots to see the bigger picture."</p>
+                    </div>
+                    <div class="yc-home-step">
+                        <span class="yc-prompt-num">"03"</span>
+                        <h3 class="yc-mt-1">"Track progress honestly"</h3>
+                        <p class="yc-subtle yc-mt-1">"Watch goals climb the mountain, savings fill the jar in your currency, and habits build real streaks."</p>
+                    </div>
+                </div>
+            </Card>
+        </section>
+
+        <section class="yc-home-highlights">
+            <Card class="yc-card-tight">
+                <span class="yc-eyebrow">"Privacy First"</span>
+                <h3 class="yc-mt-1">"Encrypted & User-Isolated"</h3>
+                <p class="yc-subtle yc-mt-1">"Argon2id password hashing, HttpOnly session cookies, CSRF protection, and strict per-user database isolation."</p>
+            </Card>
+            <Card class="yc-card-tight">
+                <span class="yc-eyebrow">"Exact Precision"</span>
+                <h3 class="yc-mt-1">"Zero Rounding Errors"</h3>
+                <p class="yc-subtle yc-mt-1">"Financial calculations use exact decimal arithmetic across INR, USD, EUR, GBP, JPY, CAD, AUD, SGD, AED, and CHF."</p>
+            </Card>
+            <Card class="yc-card-tight">
+                <span class="yc-eyebrow">"Persistent Sync"</span>
+                <h3 class="yc-mt-1">"Always Saved in the Cloud"</h3>
+                <p class="yc-subtle yc-mt-1">"Every task, habit, journal entry, workout, goal, and transaction persists securely in Neon PostgreSQL."</p>
+            </Card>
+        </section>
     }
 }

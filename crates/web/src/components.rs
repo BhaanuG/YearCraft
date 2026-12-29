@@ -72,7 +72,9 @@ pub fn Sidebar() -> impl IntoView {
     };
 
     let make_href = move |base: &'static str| {
-        if auth.user_id.get().is_some() {
+        if base == "/Home" {
+            "/Home".to_string()
+        } else if auth.user_id.get().is_some() {
             format!(
                 "{base}/{}/{}",
                 auth.username_slug(),

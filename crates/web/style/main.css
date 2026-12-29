@@ -1344,9 +1344,23 @@ h3 {
     grid-template-columns: 1fr;
     padding: 22px 20px;
   }
-  .yc-home-highlights {
+  .yc-home-highlights,
+  .yc-home-steps {
     grid-template-columns: 1fr;
   }
+}
+
+.yc-home-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.yc-home-step {
+  padding: 14px 16px;
+  border-radius: var(--yc-radius-control);
+  background: var(--yc-surface-subtle);
+  border: 1px solid var(--yc-border);
 }
 
 /* Reduced Motion */
