@@ -39,7 +39,7 @@ pub fn App() -> impl IntoView {
 
     view! {
         <Stylesheet id="leptos" href="/pkg/yearcraft-web.css"/>
-        <Title text="YearCraft — 2027 Life Planner"/>
+        <Title text="Year Craft — 2027 Life Planner"/>
         <Router>
             <div class="yc-layout">
                 <Sidebar/>

@@ -31,7 +31,7 @@ pub fn Sidebar(#[prop(default = "BLOOM".to_string())] year_word: String) -> impl
         <aside class="yc-glass yc-sidebar" aria-label="Primary Navigation">
             <div class="yc-brand">
                 <div class="yc-brand-year">"2027"</div>
-                <div class="yc-brand-word">{year_word}</div>
+                <div class="yc-brand-word">{format!("Year Craft · {year_word}")}</div>
             </div>
             {nav_items
                 .into_iter()
