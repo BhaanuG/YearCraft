@@ -1,0 +1,13 @@
+[package]
+name = "yearcraft-db"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+yearcraft-shared.workspace = true
+sqlx.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+rust_decimal.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
