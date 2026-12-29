@@ -1,0 +1,211 @@
+//! Dedicated editorial Home page (`/`, `/Home`) — the front door to YearCraft.
+
+use super::{time_greeting, today_naive, MountainJourney};
+use crate::{components::Card, AuthState};
+use leptos::prelude::*;
+use yearcraft_shared::GoalItem;
+
+#[component]
+pub fn HomePage() -> impl IntoView {
+    let auth = expect_context::<AuthState>();
+    let today = today_naive();
+    let date_label = today.format("%A, %d %B %Y").to_string();
+
+    // Live digital clock with seconds.
+    #[allow(unused_variables)]
+    let (clock_time, set_clock_time) =
+        signal(chrono::Local::now().format("%I:%M:%S %p").to_string());
+    #[cfg(feature = "hydrate")]
+    {
+        let format_js_now = || {
+            let d = js_sys::Date::new_0();
+            let h24 = d.get_hours();
+            let m = d.get_minutes();
+            let s = d.get_seconds();
+            let ampm = if h24 >= 12 { "PM" } else { "AM" };
+            let h12 = match h24 % 12 {
+                0 => 12,
+                x => x,
+            };
+            format!("{h12:02}:{m:02}:{s:02} {ampm}")
+        };
+        Effect::new(move |_| {
+            set_clock_time.set(format_js_now());
+            set_interval(
+                move || {
+                    set_clock_time.set(format_js_now());
+                },
+                std::time::Duration::from_secs(1),
+            );
+        });
+    }
+
+    // Real goal progress when signed in (starts clean at 0 for guests).
+    let (goal_pct, set_goal_pct) = signal(0u8);
+    Effect::new(move |_| {
+        if auth.user_id.get().is_some() {
+            crate::api::spawn(async move {
+                if let Ok(list) = crate::api::get_json::<Vec<GoalItem>>("/api/goals").await {
+                    let vals: Vec<i16> = list.iter().map(|g| g.progress).collect();
+                    set_goal_pct.set(yearcraft_shared::calc::overall_goal_progress(&vals));
+                }
+            });
+        } else {
+            set_goal_pct.set(0);
+        }
+    });
+
+    let route_for = move |base: &'static str| {
+        if auth.user_id.get().is_some() {
+            format!(
+                "{base}/{}/{}",
+                auth.username_slug(),
+                AuthState::date_path_suffix()
+            )
+        } else {
+            base.to_string()
+        }
+    };
+
+    let modules = [
+        (
+            "Today",
+            "Tasks, habits, mood, water & daily journal.",
+            "/Today",
+        ),
+        (
+            "Calendar",
+            "Month overview and focused daily agenda.",
+            "/Calendar",
+        ),
+        (
+            "Health",
+            "Activity rings, sleep, workouts & meals.",
+            "/Health",
+        ),
+        (
+            "Goals",
+            "Mountain ascent journey & progress tracking.",
+            "/Goals",
+        ),
+        (
+            "Finances",
+            "Multi-currency ledger & illustrated savings jar.",
+            "/Finances",
+        ),
+        (
+            "Content",
+            "4-stage Kanban board for ideas to published.",
+            "/Content",
+        ),
+        (
+            "Vision Board",
+            "Masonry canvas of affirmations & imagery.",
+            "/Vision-Board",
+        ),
+        (
+            "Year in Dots",
+            "365-day mood poster with aligned dates.",
+            "/Year-In-Dots",
+        ),
+        (
+            "Monthly Reset",
+            "Guided reflection journal for every month.",
+            "/Monthly-Reset",
+        ),
+        (
+            "Settings",
+            "Themes, accent swatches & account security.",
+            "/Settings",
+        ),
+    ];
+
+    view! {
+        <section class="yc-home-hero">
+            <div class="yc-home-hero-top">
+                <div class="yc-home-eyebrow-row">
+                    <span class="yc-eyebrow">{date_label}</span>
+                    <span class="yc-clock yc-num" aria-live="off" aria-label="Current time">{clock_time}</span>
+                </div>
+                <h1 class="yc-home-title">
+                    {move || {
+                        let name = auth.display_name.get();
+                        if auth.user_id.get().is_some() && !name.trim().is_empty() {
+                            format!("{}, {}.", time_greeting(), name.trim())
+                        } else {
+                            "Design your 2027, one quiet day at a time.".to_string()
+                        }
+                    }}
+                </h1>
+                <p class="yc-home-sub">
+                    "A calm, personal life planner bringing together your daily focus, habits, health, goals, finances, and monthly reflections in one private space."
+                </p>
+                <div class="yc-row yc-mt-3">
+                    <Show
+                        when=move || auth.user_id.get().is_some()
+                        fallback=move || view! {
+                            <a href="/Sign-Up" class="yc-btn yc-btn-primary">"Create free account"</a>
+                            <a href="/Sign-In" class="yc-btn">"Sign in"</a>
+                            <a href="/Today" class="yc-btn yc-btn-ghost">"Preview Today →"</a>
+                        }
+                    >
+                        <a href=move || route_for("/Today") class="yc-btn yc-btn-primary">"Open Today →"</a>
+                        <a href=move || route_for("/Goals") class="yc-btn">"Review Goals"</a>
+                        <a href=move || route_for("/Year-In-Dots") class="yc-btn yc-btn-ghost">"Year in Dots"</a>
+                    </Show>
+                </div>
+            </div>
+            <div class="yc-home-visual">
+                <MountainJourney progress=Signal::derive(move || goal_pct.get())/>
+                <div class="yc-home-visual-meta">
+                    <span class="yc-eyebrow">"2027 Ascent"</span>
+                    <span class="yc-subtle yc-num">
+                        {move || if auth.user_id.get().is_some() {
+                            format!("{}% overall goal progress", goal_pct.get())
+                        } else {
+                            "Sign in to track your real progress".to_string()
+                        }}
+                    </span>
+                </div>
+            </div>
+        </section>
+
+        <section class="yc-home-highlights">
+            <a href=move || route_for("/Today") class="yc-highlight-card">
+                <span class="yc-eyebrow">"Daily Rhythm"</span>
+                <h2 class="yc-mt-1">"Focus & Habits"</h2>
+                <p class="yc-muted yc-mt-1">"Capture intentions, tick daily habits with 7-day dots, log mood & water, and journal freely."</p>
+            </a>
+            <a href=move || route_for("/Finances") class="yc-highlight-card">
+                <span class="yc-eyebrow">"Exact Decimal"</span>
+                <h2 class="yc-mt-1">"Multi-Currency Finances"</h2>
+                <p class="yc-muted yc-mt-1">"Track income, expenses, and balance in INR, USD, EUR, GBP, JPY, and more with a live savings jar."</p>
+            </a>
+            <a href=move || route_for("/Year-In-Dots") class="yc-highlight-card">
+                <span class="yc-eyebrow">"Annual Poster"</span>
+                <h2 class="yc-mt-1">"Year in Dots"</h2>
+                <p class="yc-muted yc-mt-1">"Watch every day of 2027 take color month by month with aligned 1–31 date columns."</p>
+            </a>
+        </section>
+
+        <Card>
+            <div class="yc-card-head">
+                <div>
+                    <h2>"Your Workspace"</h2>
+                    <p class="yc-subtle">"Jump straight into any module."</p>
+                </div>
+            </div>
+            <div class="yc-home-grid">
+                {modules.into_iter().map(|(name, desc, href)| view! {
+                    <a href=move || route_for(href) class="yc-home-tile">
+                        <div class="yc-row-between">
+                            <h3>{name}</h3>
+                            <span class="yc-subtle">"→"</span>
+                        </div>
+                        <p class="yc-subtle yc-mt-1">{desc}</p>
+                    </a>
+                }).collect_view()}
+            </div>
+        </Card>
+    }
+}

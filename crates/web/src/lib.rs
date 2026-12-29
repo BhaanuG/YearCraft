@@ -12,7 +12,7 @@ use leptos_router::{
     ParamSegment, StaticSegment,
 };
 use pages::{
-    CalendarPage, ContentPage, FinancesPage, GoalDetailPage, GoalsPage, HealthPage,
+    CalendarPage, ContentPage, FinancesPage, GoalDetailPage, GoalsPage, HealthPage, HomePage,
     MonthlyResetPage, SettingsPage, SignInPage, SignUpPage, TodayPage, VisionBoardPage,
     YearInDotsPage,
 };
@@ -210,8 +210,8 @@ pub fn App() -> impl IntoView {
                         </Show>
                         <Routes fallback=|| view! { <Card><h2>"Page not found"</h2><p class="yc-muted">"We couldn't find that page."</p></Card> }>
                             // Primary Title-Case routes (canonical)
-                            <Route path=StaticSegment("") view=TodayPage/>
-                            <Route path=StaticSegment("Home") view=TodayPage/>
+                            <Route path=StaticSegment("") view=HomePage/>
+                            <Route path=StaticSegment("Home") view=HomePage/>
                             <Route path=StaticSegment("Today") view=TodayPage/>
                             <Route path=StaticSegment("Sign-In") view=SignInPage/>
                             <Route path=StaticSegment("Sign-Up") view=SignUpPage/>
@@ -238,7 +238,7 @@ pub fn App() -> impl IntoView {
 
                             // Signed-in dated per-user routes: /PageName/:username/2027/:month/:day
                             <Route path=(StaticSegment("Today"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=TodayPage/>
-                            <Route path=(StaticSegment("Home"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=TodayPage/>
+                            <Route path=(StaticSegment("Home"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=HomePage/>
                             <Route path=(StaticSegment("Calendar"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=CalendarPage/>
                             <Route path=(StaticSegment("Health"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=HealthPage/>
                             <Route path=(StaticSegment("Goals"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=GoalsPage/>
