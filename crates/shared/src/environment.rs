@@ -348,11 +348,422 @@ pub fn calculate_solar_times(
     }
 }
 
+/// Weather condition bucket mapped from Open-Meteo WMO weather interpretation codes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WeatherCondition {
+    Clear,
+    PartlyCloudy,
+    Cloudy,
+    Fog,
+    Drizzle,
+    Rain,
+    Snow,
+    Thunderstorm,
+}
+
+impl WeatherCondition {
+    /// Map WMO weather codes (`0..=99`) used by Open-Meteo.
+    pub fn from_wmo_code(code: u16) -> Self {
+        match code {
+            0 => Self::Clear,
+            1 | 2 => Self::PartlyCloudy,
+            3 => Self::Cloudy,
+            45 | 48 => Self::Fog,
+            51..=57 => Self::Drizzle,
+            61..=67 | 80..=82 => Self::Rain,
+            71..=77 | 85 | 86 => Self::Snow,
+            95..=99 => Self::Thunderstorm,
+            _ => Self::Cloudy,
+        }
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Clear => "clear",
+            Self::PartlyCloudy => "partly_cloudy",
+            Self::Cloudy => "cloudy",
+            Self::Fog => "fog",
+            Self::Drizzle => "drizzle",
+            Self::Rain => "rain",
+            Self::Snow => "snow",
+            Self::Thunderstorm => "thunderstorm",
+        }
+    }
+
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::Clear => "Clear",
+            Self::PartlyCloudy => "Partly cloudy",
+            Self::Cloudy => "Cloudy",
+            Self::Fog => "Misty fog",
+            Self::Drizzle => "Light drizzle",
+            Self::Rain => "Rain",
+            Self::Snow => "Snow",
+            Self::Thunderstorm => "Thunderstorm",
+        }
+    }
+
+    pub fn is_precipitating(&self) -> bool {
+        matches!(
+            self,
+            Self::Drizzle | Self::Rain | Self::Snow | Self::Thunderstorm
+        )
+    }
+}
+
+/// Cached, privacy-safe weather snapshot returned by `/api/environment/weather`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WeatherSnapshot {
+    pub temperature_c: f32,
+    pub weather_code: u16,
+    pub condition: WeatherCondition,
+    pub cloud_cover_pct: u8,
+    pub precipitation_mm: f32,
+    pub sunrise_iso: Option<String>,
+    pub sunset_iso: Option<String>,
+    pub is_day: bool,
+    pub fetched_at_unix: i64,
+    pub is_stale: bool,
+    pub location_label: String,
+}
+
+impl WeatherSnapshot {
+    /// Extract local minute-of-day (`0..1440`) from an ISO local timestamp like `2027-06-21T05:42`.
+    pub fn parse_local_minute(iso: &str) -> Option<f64> {
+        let time_part = iso.split('T').nth(1)?;
+        let mut parts = time_part.split(':');
+        let h: f64 = parts.next()?.parse().ok()?;
+        let m: f64 = parts.next()?.parse().ok()?;
+        if (0.0..=23.0).contains(&h) && (0.0..=59.0).contains(&m) {
+            Some(h * 60.0 + m)
+        } else {
+            None
+        }
+    }
+
+    /// Derive `SolarTimes` from provider sunrise/sunset timestamps when both are available.
+    pub fn solar_times(&self) -> Option<SolarTimes> {
+        let sr = self
+            .sunrise_iso
+            .as_deref()
+            .and_then(Self::parse_local_minute)?;
+        let ss = self
+            .sunset_iso
+            .as_deref()
+            .and_then(Self::parse_local_minute)?;
+        if ss > sr {
+            Some(SolarTimes {
+                sunrise_min: sr,
+                solar_noon_min: (sr + ss) * 0.5,
+                sunset_min: ss,
+            })
+        } else {
+            None
+        }
+    }
+}
+
+/// Global appearance mode persisted per user.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EnvironmentMode {
+    AutoTimeWeather,
+    AutoTime,
+    Light,
+    Dark,
+    Fixed,
+}
+
+impl EnvironmentMode {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::AutoTimeWeather => "auto_time_weather",
+            Self::AutoTime => "auto_time",
+            Self::Light => "light",
+            Self::Dark => "dark",
+            Self::Fixed => "fixed",
+        }
+    }
+
+    pub fn parse(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "auto_time" => Self::AutoTime,
+            "light" => Self::Light,
+            "dark" => Self::Dark,
+            "fixed" => Self::Fixed,
+            _ => Self::AutoTimeWeather,
+        }
+    }
+}
+
+/// How the user chooses to share approximate location for sunrise/sunset & weather.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LocationMode {
+    Disabled,
+    Auto,
+    Manual,
+}
+
+impl LocationMode {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Disabled => "disabled",
+            Self::Auto => "auto",
+            Self::Manual => "manual",
+        }
+    }
+
+    pub fn parse(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "auto" => Self::Auto,
+            "manual" => Self::Manual,
+            _ => Self::Disabled,
+        }
+    }
+}
+
+/// Coarsen coordinates to 0.1° (~11 km) so precise location is never stored or logged.
+pub fn round_approx_coord(deg: f64) -> f64 {
+    (deg * 10.0).round() / 10.0
+}
+
+/// User-level adaptive environment preferences persisted in PostgreSQL & localStorage.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EnvironmentPreferences {
+    pub mode: String,
+    pub fixed_scene: String,
+    pub location_mode: String,
+    pub city_label: String,
+    pub approx_lat: Option<f64>,
+    pub approx_lon: Option<f64>,
+    pub timezone: String,
+    pub backdrop_opacity_pct: f32,
+    pub weather_effects: bool,
+    pub reduced_motion: bool,
+}
+
+impl Default for EnvironmentPreferences {
+    fn default() -> Self {
+        Self {
+            mode: EnvironmentMode::AutoTimeWeather.as_str().to_string(),
+            fixed_scene: EnvironmentPhase::Morning.as_str().to_string(),
+            location_mode: LocationMode::Disabled.as_str().to_string(),
+            city_label: String::new(),
+            approx_lat: None,
+            approx_lon: None,
+            timezone: "UTC".to_string(),
+            backdrop_opacity_pct: 8.5,
+            weather_effects: true,
+            reduced_motion: false,
+        }
+    }
+}
+
+/// Privacy-safe manual city preset with approximate coordinates (`0.1°`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CityPreset {
+    pub label: &'static str,
+    pub lat: f64,
+    pub lon: f64,
+    pub timezone: &'static str,
+}
+
+pub const CURATED_CITIES: &[CityPreset] = &[
+    CityPreset {
+        label: "Hyderabad, India",
+        lat: 17.4,
+        lon: 78.5,
+        timezone: "Asia/Kolkata",
+    },
+    CityPreset {
+        label: "Bengaluru, India",
+        lat: 13.0,
+        lon: 77.6,
+        timezone: "Asia/Kolkata",
+    },
+    CityPreset {
+        label: "Mumbai, India",
+        lat: 19.1,
+        lon: 72.9,
+        timezone: "Asia/Kolkata",
+    },
+    CityPreset {
+        label: "New Delhi, India",
+        lat: 28.6,
+        lon: 77.2,
+        timezone: "Asia/Kolkata",
+    },
+    CityPreset {
+        label: "London, UK",
+        lat: 51.5,
+        lon: -0.1,
+        timezone: "Europe/London",
+    },
+    CityPreset {
+        label: "New York, USA",
+        lat: 40.7,
+        lon: -74.0,
+        timezone: "America/New_York",
+    },
+    CityPreset {
+        label: "San Francisco, USA",
+        lat: 37.8,
+        lon: -122.4,
+        timezone: "America/Los_Angeles",
+    },
+    CityPreset {
+        label: "Tokyo, Japan",
+        lat: 35.7,
+        lon: 139.7,
+        timezone: "Asia/Tokyo",
+    },
+    CityPreset {
+        label: "Singapore",
+        lat: 1.3,
+        lon: 103.8,
+        timezone: "Asia/Singapore",
+    },
+    CityPreset {
+        label: "Sydney, Australia",
+        lat: -33.9,
+        lon: 151.2,
+        timezone: "Australia/Sydney",
+    },
+    CityPreset {
+        label: "Paris, France",
+        lat: 48.9,
+        lon: 2.3,
+        timezone: "Europe/Paris",
+    },
+    CityPreset {
+        label: "Toronto, Canada",
+        lat: 43.7,
+        lon: -79.4,
+        timezone: "America/Toronto",
+    },
+];
+
 /// Complete resolved circadian environment snapshot.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EnvironmentState {
     pub phase: EnvironmentPhase,
     pub palette: EnvironmentPalette,
+    pub weather_condition: Option<WeatherCondition>,
+}
+
+fn shift_hex(hex: &str, target: Rgb, amount: f32) -> String {
+    if let Some(rgb) = parse_hex_rgb(hex) {
+        rgb.lerp(target, amount).to_hex()
+    } else {
+        hex.to_string()
+    }
+}
+
+fn parse_hex_rgb(hex: &str) -> Option<Rgb> {
+    let h = hex.trim().trim_start_matches('#');
+    if h.len() != 6 {
+        return None;
+    }
+    let r = u8::from_str_radix(&h[0..2], 16).ok()?;
+    let g = u8::from_str_radix(&h[2..4], 16).ok()?;
+    let b = u8::from_str_radix(&h[4..6], 16).ok()?;
+    Some(Rgb(r, g, b))
+}
+
+/// Subtly modulate a time-resolved palette using live weather conditions.
+/// Time remains the primary lighting environment; weather shapes atmosphere without hurting contrast.
+pub fn apply_weather_atmosphere(palette: &mut EnvironmentPalette, weather: &WeatherSnapshot) {
+    let cloud_factor = (weather.cloud_cover_pct as f32 / 100.0).clamp(0.0, 1.0);
+    if palette.is_dark {
+        match weather.condition {
+            WeatherCondition::Clear => {
+                palette.star_opacity = (palette.star_opacity + 0.08).clamp(0.0, 1.0);
+            }
+            WeatherCondition::PartlyCloudy | WeatherCondition::Cloudy => {
+                palette.star_opacity *= 1.0 - cloud_factor * 0.65;
+                palette.mist_opacity = (palette.mist_opacity + 0.14).clamp(0.0, 0.85);
+                palette.sky_top = shift_hex(&palette.sky_top, Rgb(30, 36, 44), 0.25);
+            }
+            WeatherCondition::Fog => {
+                palette.star_opacity *= 0.2;
+                palette.mist_opacity = 0.72;
+                palette.bg = shift_hex(&palette.bg, Rgb(24, 27, 30), 0.35);
+            }
+            WeatherCondition::Drizzle | WeatherCondition::Rain | WeatherCondition::Thunderstorm => {
+                palette.star_opacity *= 0.12;
+                palette.mist_opacity = 0.52;
+                palette.bg = shift_hex(&palette.bg, Rgb(14, 18, 26), 0.45);
+                palette.rail = shift_hex(&palette.rail, Rgb(19, 24, 32), 0.45);
+                palette.surface = shift_hex(&palette.surface, Rgb(24, 28, 36), 0.32);
+                palette.border = shift_hex(&palette.border, Rgb(42, 48, 60), 0.38);
+                palette.sky_top = shift_hex(&palette.sky_top, Rgb(12, 16, 26), 0.5);
+                palette.mountain_near = shift_hex(&palette.mountain_near, Rgb(22, 34, 42), 0.45);
+            }
+            WeatherCondition::Snow => {
+                palette.star_opacity *= 0.3;
+                palette.mist_opacity = 0.48;
+                palette.bg = shift_hex(&palette.bg, Rgb(20, 24, 32), 0.3);
+                palette.sky_bottom = shift_hex(&palette.sky_bottom, Rgb(58, 66, 78), 0.35);
+            }
+        }
+    } else {
+        match weather.condition {
+            WeatherCondition::Clear => {
+                palette.mist_opacity = (palette.mist_opacity * 0.75).clamp(0.06, 0.8);
+            }
+            WeatherCondition::PartlyCloudy | WeatherCondition::Cloudy => {
+                let k = 0.14 + cloud_factor * 0.22;
+                palette.bg = shift_hex(&palette.bg, Rgb(232, 234, 236), k);
+                palette.rail = shift_hex(&palette.rail, Rgb(224, 227, 230), k);
+                palette.sky_top = shift_hex(&palette.sky_top, Rgb(182, 190, 198), k + 0.1);
+                palette.horizon_glow = shift_hex(&palette.horizon_glow, Rgb(212, 214, 216), k);
+                palette.mist_opacity = (palette.mist_opacity + 0.18).clamp(0.0, 0.85);
+            }
+            WeatherCondition::Fog => {
+                palette.bg = shift_hex(&palette.bg, Rgb(234, 236, 235), 0.36);
+                palette.sky_top = shift_hex(&palette.sky_top, Rgb(214, 218, 218), 0.42);
+                palette.mist_opacity = 0.78;
+            }
+            WeatherCondition::Drizzle | WeatherCondition::Rain | WeatherCondition::Thunderstorm => {
+                palette.bg = shift_hex(&palette.bg, Rgb(222, 228, 232), 0.42);
+                palette.rail = shift_hex(&palette.rail, Rgb(214, 221, 226), 0.44);
+                palette.surface = shift_hex(&palette.surface, Rgb(245, 247, 249), 0.38);
+                palette.surface_subtle =
+                    shift_hex(&palette.surface_subtle, Rgb(225, 231, 236), 0.4);
+                palette.border = shift_hex(&palette.border, Rgb(196, 205, 212), 0.45);
+                palette.sky_top = shift_hex(&palette.sky_top, Rgb(146, 160, 174), 0.48);
+                palette.sky_bottom = shift_hex(&palette.sky_bottom, Rgb(206, 214, 220), 0.42);
+                palette.mountain_far = shift_hex(&palette.mountain_far, Rgb(154, 166, 176), 0.4);
+                palette.mountain_mid = shift_hex(&palette.mountain_mid, Rgb(96, 114, 124), 0.36);
+                palette.mist_opacity = 0.56;
+            }
+            WeatherCondition::Snow => {
+                palette.bg = shift_hex(&palette.bg, Rgb(238, 242, 246), 0.46);
+                palette.rail = shift_hex(&palette.rail, Rgb(230, 236, 242), 0.44);
+                palette.sky_top = shift_hex(&palette.sky_top, Rgb(212, 224, 234), 0.5);
+                palette.mountain_far = shift_hex(&palette.mountain_far, Rgb(212, 220, 228), 0.46);
+                palette.mist_opacity = 0.48;
+            }
+        }
+    }
+}
+
+/// Resolve both circadian phase and weather-modulated atmospheric palette.
+pub fn resolve_environment_with_weather(
+    minute_of_day: f32,
+    solar: Option<SolarTimes>,
+    fixed_phase: Option<EnvironmentPhase>,
+    weather: Option<&WeatherSnapshot>,
+) -> EnvironmentState {
+    let effective_solar = solar.or_else(|| weather.and_then(|w| w.solar_times()));
+    let mut state = resolve_environment(minute_of_day, effective_solar, fixed_phase);
+    if let Some(w) = weather {
+        apply_weather_atmosphere(&mut state.palette, w);
+        state.weather_condition = Some(w.condition);
+    }
+    state
 }
 
 fn interpolate_anchors(
@@ -407,6 +818,7 @@ pub fn resolve_environment(
         return EnvironmentState {
             phase: p,
             palette: interpolate_anchors(a, a, 0.0, cx, cy),
+            weather_condition: None,
         };
     }
 
@@ -499,7 +911,11 @@ pub fn resolve_environment(
         (EnvironmentPhase::Night, pal)
     };
 
-    EnvironmentState { phase, palette }
+    EnvironmentState {
+        phase,
+        palette,
+        weather_condition: None,
+    }
 }
 
 #[cfg(test)]
@@ -564,5 +980,63 @@ mod tests {
         let mid = Rgb(0, 100, 200).lerp(Rgb(100, 200, 240), 0.5);
         assert_eq!(mid, Rgb(50, 150, 220));
         assert_eq!(mid.to_hex(), "#3296dc");
+    }
+
+    #[test]
+    fn wmo_weather_codes_and_approx_coord_rounding() {
+        assert_eq!(WeatherCondition::from_wmo_code(0), WeatherCondition::Clear);
+        assert_eq!(
+            WeatherCondition::from_wmo_code(2),
+            WeatherCondition::PartlyCloudy
+        );
+        assert_eq!(WeatherCondition::from_wmo_code(3), WeatherCondition::Cloudy);
+        assert_eq!(WeatherCondition::from_wmo_code(45), WeatherCondition::Fog);
+        assert_eq!(
+            WeatherCondition::from_wmo_code(53),
+            WeatherCondition::Drizzle
+        );
+        assert_eq!(WeatherCondition::from_wmo_code(61), WeatherCondition::Rain);
+        assert_eq!(WeatherCondition::from_wmo_code(73), WeatherCondition::Snow);
+        assert_eq!(
+            WeatherCondition::from_wmo_code(95),
+            WeatherCondition::Thunderstorm
+        );
+        assert_eq!(round_approx_coord(17.385049), 17.4);
+        assert_eq!(round_approx_coord(78.486671), 78.5);
+    }
+
+    #[test]
+    fn weather_modifies_atmosphere_while_preserving_time_phase() {
+        let rainy = WeatherSnapshot {
+            temperature_c: 18.5,
+            weather_code: 63,
+            condition: WeatherCondition::Rain,
+            cloud_cover_pct: 92,
+            precipitation_mm: 2.4,
+            sunrise_iso: Some("2027-06-21T05:45".to_string()),
+            sunset_iso: Some("2027-06-21T18:55".to_string()),
+            is_day: true,
+            fetched_at_unix: 1_700_000_000,
+            is_stale: false,
+            location_label: "Hyderabad, India".to_string(),
+        };
+        let dry_morning = resolve_environment(510.0, None, Some(EnvironmentPhase::Morning));
+        let rainy_morning = resolve_environment_with_weather(
+            510.0,
+            None,
+            Some(EnvironmentPhase::Morning),
+            Some(&rainy),
+        );
+        assert_eq!(rainy_morning.phase, EnvironmentPhase::Morning);
+        assert_eq!(
+            rainy_morning.weather_condition,
+            Some(WeatherCondition::Rain)
+        );
+        assert_ne!(rainy_morning.palette.bg, dry_morning.palette.bg);
+        assert!(rainy_morning.palette.mist_opacity > dry_morning.palette.mist_opacity);
+        assert_eq!(
+            WeatherSnapshot::parse_local_minute("2027-06-21T05:45"),
+            Some(345.0)
+        );
     }
 }

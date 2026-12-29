@@ -18,7 +18,8 @@ pub fn Card(#[prop(optional, into)] class: String, children: Children) -> impl I
     view! { <section class=cls>{children()}</section> }
 }
 
-/// Centralized subtle watercolor landscape backdrop with time-of-day atmospheric tinting.
+/// Centralized subtle watercolor landscape backdrop with time-of-day atmospheric tinting
+/// and restrained pure-CSS weather overlays (rain, snow, clear-night stars).
 /// Rendered once at the application root behind all workspace surfaces.
 #[component]
 pub fn AtmosphericBackdrop() -> impl IntoView {
@@ -32,6 +33,9 @@ pub fn AtmosphericBackdrop() -> impl IntoView {
                 loading="eager"
             />
             <div class="yc-backdrop-veil"></div>
+            <div class="yc-weather-layer yc-weather-stars"></div>
+            <div class="yc-weather-layer yc-weather-rain"></div>
+            <div class="yc-weather-layer yc-weather-snow"></div>
         </div>
     }
 }

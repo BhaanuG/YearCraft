@@ -1,12 +1,17 @@
-//! Settings page — sectioned profile, appearance swatches, and security controls.
+//! Settings page — profile, living time/location/weather environment, and security controls.
 
 use super::UpdatePrefsBody;
-use crate::{api, components::Card, AuthState};
+use crate::{api, components::Card, environment, AuthState};
 use leptos::prelude::*;
-use yearcraft_shared::SessionInfo;
+use yearcraft_shared::{
+    environment::{EnvironmentPhase, CURATED_CITIES},
+    SessionInfo,
+};
+
 #[component]
 pub fn SettingsPage() -> impl IntoView {
     let auth = expect_context::<AuthState>();
+    let env_ctx = expect_context::<environment::EnvironmentContext>();
     let (sessions, set_sessions) = signal(Vec::<SessionInfo>::new());
 
     Effect::new(move |_| {
@@ -19,7 +24,21 @@ pub fn SettingsPage() -> impl IntoView {
         }
     });
 
-    let save_prefs = move |_| {
+    let persist_env = move |next: yearcraft_shared::environment::EnvironmentPreferences| {
+        env_ctx.apply_preferences(next.clone());
+        if auth.user_id.get_untracked().is_some() {
+            api::spawn(async move {
+                let _ = api::send_json::<_, yearcraft_shared::environment::EnvironmentPreferences>(
+                    "PUT",
+                    "/api/preferences/environment",
+                    &next,
+                )
+                .await;
+            });
+        }
+    };
+
+    let save_all = move |_| {
         if auth.user_id.get().is_none() {
             auth.auth_modal_open.set(true);
             return;
@@ -34,7 +53,13 @@ pub fn SettingsPage() -> impl IntoView {
             reduced_motion: auth.reduced_motion.get(),
             onboarding_completed: Some(true),
         };
+        let env_prefs = env_ctx.prefs.get_untracked();
         api::spawn(async move {
+            let env_saved = api::send_json::<
+                _,
+                yearcraft_shared::environment::EnvironmentPreferences,
+            >("PUT", "/api/preferences/environment", &env_prefs)
+            .await;
             match api::send_json::<_, yearcraft_shared::UserPreferences>(
                 "PUT",
                 "/api/preferences",
@@ -44,7 +69,11 @@ pub fn SettingsPage() -> impl IntoView {
             {
                 Ok(prefs) => {
                     auth.apply_prefs(prefs);
-                    auth.show_toast("Preferences saved.");
+                    if env_saved.is_ok() {
+                        auth.show_toast("Preferences & environment saved.");
+                    } else {
+                        auth.show_toast("Profile saved (environment cached locally).");
+                    }
                 }
                 Err(e) => auth.show_toast(e),
             }
@@ -65,13 +94,14 @@ pub fn SettingsPage() -> impl IntoView {
                 <div class="yc-eyebrow">"Workspace"</div>
                 <h1>"Settings"</h1>
             </div>
-            <button type="button" class="yc-btn yc-btn-primary" on:click=save_prefs>"Save changes"</button>
+            <button type="button" class="yc-btn yc-btn-primary" on:click=save_all>"Save changes"</button>
         </header>
 
         <div class="yc-settings-layout">
             <nav class="yc-settings-nav" aria-label="Settings sections">
                 <a href="#profile">"Profile"</a>
-                <a href="#appearance">"Appearance"</a>
+                <a href="#appearance">"Environment"</a>
+                <a href="#location">"Location & Weather"</a>
                 <a href="#security">"Security"</a>
             </nav>
 
@@ -79,7 +109,7 @@ pub fn SettingsPage() -> impl IntoView {
                 <Card>
                     <div id="profile">
                         <h2>"Profile"</h2>
-                        <p class="yc-subtle yc-mt-1">"How YearCraft greets you each morning."</p>
+                        <p class="yc-subtle yc-mt-1">"How YearCraft greets you each day."</p>
                         <form
                             class="yc-stack yc-mt-2"
                             style="max-width:420px"
@@ -109,7 +139,7 @@ pub fn SettingsPage() -> impl IntoView {
                                     {
                                         Ok(prefs) => {
                                             auth.apply_prefs(prefs);
-                                            auth.show_toast("Preferences saved.");
+                                            auth.show_toast("Profile saved.");
                                         }
                                         Err(e) => auth.show_toast(e),
                                     }
@@ -130,44 +160,103 @@ pub fn SettingsPage() -> impl IntoView {
                 <Card>
                     <div id="appearance">
                         <h2>"Appearance & Living Environment"</h2>
-                        <p class="yc-subtle yc-mt-1">"Follow the natural day-night cycle automatically, lock light or dark mode, or preview any of the six scenes."</p>
+                        <p class="yc-subtle yc-mt-1">"Time determines the primary lighting across YearCraft. Weather gently refines the atmosphere."</p>
                         <div class="yc-row yc-mt-2">
                             <div class="yc-seg yc-seg-wrap">
                                 <button
                                     type="button"
-                                    class=move || if auth.theme_mode.get() == "system" && auth.scene_preference.get() == "auto" { "yc-seg-btn active" } else { "yc-seg-btn" }
-                                    on:click=move |_| { auth.theme_mode.set("system".into()); auth.scene_preference.set("auto".into()); }
-                                >"Automatic"</button>
+                                    class=move || if env_ctx.prefs.get().mode == "auto_time_weather" { "yc-seg-btn active" } else { "yc-seg-btn" }
+                                    on:click=move |_| {
+                                        auth.theme_mode.set("system".into());
+                                        auth.scene_preference.set("auto".into());
+                                        let mut p = env_ctx.prefs.get_untracked();
+                                        p.mode = "auto_time_weather".into();
+                                        persist_env(p);
+                                        environment::fetch_weather_if_needed(env_ctx, false);
+                                    }
+                                >"Time & Weather"</button>
                                 <button
                                     type="button"
-                                    class=move || if auth.theme_mode.get() == "light" && auth.scene_preference.get() == "auto" { "yc-seg-btn active" } else { "yc-seg-btn" }
-                                    on:click=move |_| { auth.theme_mode.set("light".into()); auth.scene_preference.set("auto".into()); }
+                                    class=move || if env_ctx.prefs.get().mode == "auto_time" { "yc-seg-btn active" } else { "yc-seg-btn" }
+                                    on:click=move |_| {
+                                        auth.theme_mode.set("system".into());
+                                        auth.scene_preference.set("auto".into());
+                                        let mut p = env_ctx.prefs.get_untracked();
+                                        p.mode = "auto_time".into();
+                                        persist_env(p);
+                                    }
+                                >"Time Only"</button>
+                                <button
+                                    type="button"
+                                    class=move || if env_ctx.prefs.get().mode == "light" { "yc-seg-btn active" } else { "yc-seg-btn" }
+                                    on:click=move |_| {
+                                        auth.theme_mode.set("light".into());
+                                        auth.scene_preference.set("auto".into());
+                                        let mut p = env_ctx.prefs.get_untracked();
+                                        p.mode = "light".into();
+                                        persist_env(p);
+                                    }
                                 >"Always Light"</button>
                                 <button
                                     type="button"
-                                    class=move || if auth.theme_mode.get() == "dark" && auth.scene_preference.get() == "auto" { "yc-seg-btn active" } else { "yc-seg-btn" }
-                                    on:click=move |_| { auth.theme_mode.set("dark".into()); auth.scene_preference.set("auto".into()); }
+                                    class=move || if env_ctx.prefs.get().mode == "dark" { "yc-seg-btn active" } else { "yc-seg-btn" }
+                                    on:click=move |_| {
+                                        auth.theme_mode.set("dark".into());
+                                        auth.scene_preference.set("auto".into());
+                                        let mut p = env_ctx.prefs.get_untracked();
+                                        p.mode = "dark".into();
+                                        persist_env(p);
+                                    }
                                 >"Always Dark"</button>
                             </div>
                         </div>
 
-                        <div class="yc-eyebrow yc-mt-3">"Live 6-phase scene preview"</div>
+                        <div class="yc-eyebrow yc-mt-3">"Fixed scene preview"</div>
                         <div class="yc-phase-grid yc-mt-1">
-                            {yearcraft_shared::environment::EnvironmentPhase::ALL.into_iter().map(|phase| {
+                            {EnvironmentPhase::ALL.into_iter().map(|phase| {
                                 let p_str = phase.as_str();
                                 let pal = yearcraft_shared::environment::resolve_environment(phase.anchor_minute(), None, Some(phase)).palette;
                                 let bg_style = format!("background:linear-gradient(180deg, {} 0%, {} 100%)", pal.sky_top, pal.sky_bottom);
                                 view! {
                                     <button
                                         type="button"
-                                        class=move || if auth.scene_preference.get() == p_str { "yc-phase-card active" } else { "yc-phase-card" }
-                                        on:click=move |_| auth.scene_preference.set(p_str.to_string())
+                                        class=move || {
+                                            let cur = env_ctx.prefs.get();
+                                            if cur.mode == "fixed" && cur.fixed_scene == p_str { "yc-phase-card active" } else { "yc-phase-card" }
+                                        }
+                                        on:click=move |_| {
+                                            auth.scene_preference.set(p_str.to_string());
+                                            let mut p = env_ctx.prefs.get_untracked();
+                                            p.mode = "fixed".into();
+                                            p.fixed_scene = p_str.to_string();
+                                            persist_env(p);
+                                        }
                                     >
                                         <span class="yc-phase-swatch" style=bg_style></span>
                                         <span class="yc-phase-label">{phase.label()}</span>
                                     </button>
                                 }
                             }).collect_view()}
+                        </div>
+
+                        <div class="yc-eyebrow yc-mt-3">"Background artwork visibility"</div>
+                        <div class="yc-row yc-mt-1">
+                            <input
+                                type="range"
+                                min="0"
+                                max="20"
+                                step="0.5"
+                                class="yc-range"
+                                prop:value=move || format!("{:.1}", env_ctx.prefs.get().backdrop_opacity_pct)
+                                on:input=move |ev| {
+                                    if let Ok(val) = event_target_value(&ev).parse::<f32>() {
+                                        let mut p = env_ctx.prefs.get_untracked();
+                                        p.backdrop_opacity_pct = val.clamp(0.0, 20.0);
+                                        env_ctx.apply_preferences(p);
+                                    }
+                                }
+                            />
+                            <span class="yc-muted yc-num">{move || format!("{:.1}%", env_ctx.prefs.get().backdrop_opacity_pct)}</span>
                         </div>
 
                         <div class="yc-eyebrow yc-mt-3">"Accent color"</div>
@@ -183,10 +272,145 @@ pub fn SettingsPage() -> impl IntoView {
                                 </button>
                             }).collect_view()}
                         </div>
-                        <label class="yc-check-label yc-mt-3">
-                            <input type="checkbox" class="yc-checkbox" prop:checked=move || auth.reduced_motion.get() on:change=move |_| auth.reduced_motion.update(|r| *r = !*r)/>
-                            <span>"Reduce motion and transitions"</span>
-                        </label>
+
+                        <div class="yc-stack yc-mt-3">
+                            <label class="yc-check-label">
+                                <input
+                                    type="checkbox"
+                                    class="yc-checkbox"
+                                    prop:checked=move || env_ctx.prefs.get().weather_effects
+                                    on:change=move |_| {
+                                        let mut p = env_ctx.prefs.get_untracked();
+                                        p.weather_effects = !p.weather_effects;
+                                        persist_env(p);
+                                    }
+                                />
+                                <span>"Subtle weather effects (stars on clear nights, light rain & snow)"</span>
+                            </label>
+                            <label class="yc-check-label">
+                                <input
+                                    type="checkbox"
+                                    class="yc-checkbox"
+                                    prop:checked=move || env_ctx.prefs.get().reduced_motion
+                                    on:change=move |_| {
+                                        let mut p = env_ctx.prefs.get_untracked();
+                                        p.reduced_motion = !p.reduced_motion;
+                                        auth.reduced_motion.set(p.reduced_motion);
+                                        persist_env(p);
+                                    }
+                                />
+                                <span>"Reduce motion and transitions"</span>
+                            </label>
+                        </div>
+                    </div>
+                </Card>
+
+                <Card>
+                    <div id="location">
+                        <h2>"Location & Weather"</h2>
+                        <p class="yc-subtle yc-mt-1">
+                            "Optional. Used only to compute accurate local sunrise, sunset, and subtle weather tones. Coordinates are rounded to ~11 km and never stored as location history."
+                        </p>
+
+                        <div class="yc-row yc-mt-2">
+                            <div class="yc-seg yc-seg-wrap">
+                                <button
+                                    type="button"
+                                    class=move || if env_ctx.prefs.get().location_mode == "disabled" { "yc-seg-btn active" } else { "yc-seg-btn" }
+                                    on:click=move |_| {
+                                        let mut p = env_ctx.prefs.get_untracked();
+                                        p.location_mode = "disabled".into();
+                                        p.approx_lat = None;
+                                        p.approx_lon = None;
+                                        p.city_label = String::new();
+                                        env_ctx.weather.set(None);
+                                        env_ctx.weather_error.set(None);
+                                        env_ctx.geo_status.set("Location personalization disabled.".into());
+                                        persist_env(p);
+                                    }
+                                >"Disabled"</button>
+                                <button
+                                    type="button"
+                                    class=move || if env_ctx.prefs.get().location_mode == "manual" { "yc-seg-btn active" } else { "yc-seg-btn" }
+                                    on:click=move |_| {
+                                        let mut p = env_ctx.prefs.get_untracked();
+                                        p.location_mode = "manual".into();
+                                        persist_env(p);
+                                    }
+                                >"Manual city"</button>
+                                <button
+                                    type="button"
+                                    class=move || if env_ctx.prefs.get().location_mode == "auto" { "yc-seg-btn active" } else { "yc-seg-btn" }
+                                    on:click=move |_| {
+                                        environment::request_browser_geolocation(env_ctx, move |updated| {
+                                            persist_env(updated);
+                                        });
+                                    }
+                                >"Detect approximate location"</button>
+                            </div>
+                        </div>
+
+                        <Show when=move || env_ctx.prefs.get().location_mode == "manual">
+                            <div class="yc-row yc-mt-2">
+                                <select
+                                    class="yc-select"
+                                    on:change=move |ev| {
+                                        let label = event_target_value(&ev);
+                                        if let Some(city) = CURATED_CITIES.iter().find(|c| c.label == label) {
+                                            let mut p = env_ctx.prefs.get_untracked();
+                                            p.location_mode = "manual".into();
+                                            p.city_label = city.label.to_string();
+                                            p.approx_lat = Some(city.lat);
+                                            p.approx_lon = Some(city.lon);
+                                            p.timezone = city.timezone.to_string();
+                                            persist_env(p);
+                                            environment::fetch_weather_if_needed(env_ctx, true);
+                                        }
+                                    }
+                                >
+                                    <option value="">"Choose a city…"</option>
+                                    {CURATED_CITIES.iter().map(|c| {
+                                        let lbl = c.label;
+                                        view! {
+                                            <option value=lbl selected=move || env_ctx.prefs.get().city_label == lbl>{lbl}</option>
+                                        }
+                                    }).collect_view()}
+                                </select>
+                                <button
+                                    type="button"
+                                    class="yc-btn yc-btn-sm"
+                                    on:click=move |_| environment::fetch_weather_if_needed(env_ctx, true)
+                                >"Refresh weather"</button>
+                            </div>
+                        </Show>
+
+                        <Show when=move || !env_ctx.geo_status.get().is_empty()>
+                            <p class="yc-subtle yc-mt-2">{move || env_ctx.geo_status.get()}</p>
+                        </Show>
+
+                        <Show when=move || env_ctx.weather.get().is_some()>
+                            {move || env_ctx.weather.get().map(|w| view! {
+                                <div class="yc-weather-pill yc-mt-2">
+                                    <strong>{format!("{:.0}°C · {}", w.temperature_c, w.condition.label())}</strong>
+                                    <span>{format!("Clouds {}%", w.cloud_cover_pct)}</span>
+                                    {if w.precipitation_mm > 0.0 {
+                                        format!("· {:.1} mm precip", w.precipitation_mm)
+                                    } else {
+                                        String::new()
+                                    }}
+                                    {if !w.location_label.is_empty() {
+                                        format!("· {}", w.location_label)
+                                    } else {
+                                        String::new()
+                                    }}
+                                    {if w.is_stale { "· Cached (offline)" } else { "" }}
+                                </div>
+                            })}
+                        </Show>
+
+                        <Show when=move || env_ctx.weather_error.get().is_some()>
+                            <p class="yc-subtle yc-mt-1">{move || env_ctx.weather_error.get().unwrap_or_default()}</p>
+                        </Show>
                     </div>
                 </Card>
 

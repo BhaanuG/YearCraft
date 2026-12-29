@@ -33,6 +33,7 @@ use yearcraft_shared::{
 pub struct AppState {
     pub pool: Option<PgPool>,
     pub cookie_secure: bool,
+    pub weather_cache: crate::weather::WeatherCache,
 }
 
 fn json_error(status: StatusCode, msg: &str) -> Response {
@@ -1838,5 +1839,78 @@ pub async fn delete_account(State(state): State<AppState>, headers: HeaderMap) -
             StatusCode::INTERNAL_SERVER_ERROR,
             "Failed to delete account.",
         ),
+    }
+}
+
+pub async fn get_environment_prefs(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::get_environment_prefs(pool, user_id).await {
+        Ok(prefs) => (StatusCode::OK, Json(prefs)).into_response(),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to load environment preferences.",
+        ),
+    }
+}
+
+pub async fn update_environment_prefs(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<yearcraft_shared::environment::EnvironmentPreferences>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::upsert_environment_prefs(pool, user_id, &req).await {
+        Ok(prefs) => (StatusCode::OK, Json(prefs)).into_response(),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to save environment preferences.",
+        ),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct WeatherQuery {
+    pub lat: f64,
+    pub lon: f64,
+    pub tz: Option<String>,
+    pub label: Option<String>,
+}
+
+/// Privacy-safe cached Open-Meteo proxy endpoint.
+/// Rounds coordinates to ~11 km and never stores or logs exact location.
+pub async fn get_weather(State(state): State<AppState>, Query(q): Query<WeatherQuery>) -> Response {
+    if !q.lat.is_finite() || !q.lon.is_finite() || q.lat.abs() > 85.0 || q.lon.abs() > 180.0 {
+        return json_error(StatusCode::BAD_REQUEST, "Invalid approximate coordinates.");
+    }
+    let tz = q.tz.unwrap_or_else(|| "auto".to_string());
+    let label = q.label.unwrap_or_default();
+    match state
+        .weather_cache
+        .fetch_weather(q.lat, q.lon, &tz, &label)
+        .await
+    {
+        Some(snapshot) => (StatusCode::OK, Json(snapshot)).into_response(),
+        None => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({
+                "available": false,
+                "error": "Weather data is currently unavailable. Falling back to local time."
+            })),
+        )
+            .into_response(),
     }
 }

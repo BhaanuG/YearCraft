@@ -174,18 +174,20 @@ pub fn App() -> impl IntoView {
 
     #[cfg(feature = "hydrate")]
     Effect::new(move |_| {
+        environment::fetch_weather_if_needed(env_ctx, false);
         set_interval(
             move || {
                 env_ctx.recompute(
                     &auth.scene_preference.get_untracked(),
                     &auth.theme_mode.get_untracked(),
                 );
+                environment::fetch_weather_if_needed(env_ctx, false);
             },
             std::time::Duration::from_secs(30),
         );
     });
 
-    // Check active HttpOnly session on client load.
+    // Check active HttpOnly session on client load and hydrate persisted environment preferences.
     #[cfg(feature = "hydrate")]
     Effect::new(move |_| {
         api::spawn(async move {
@@ -193,6 +195,14 @@ pub fn App() -> impl IntoView {
                 Ok(me) => {
                     auth.user_id.set(Some(me.user_id));
                     auth.apply_prefs(me.preferences);
+                    if let Ok(env_prefs) = api::get_json::<
+                        yearcraft_shared::environment::EnvironmentPreferences,
+                    >("/api/preferences/environment")
+                    .await
+                    {
+                        env_ctx.apply_preferences(env_prefs);
+                        environment::fetch_weather_if_needed(env_ctx, false);
+                    }
                 }
                 Err(_) => {
                     auth.user_id.set(None);

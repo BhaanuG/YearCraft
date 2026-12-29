@@ -28,6 +28,13 @@ web-sys = { version = "0.3", optional = true, features = [
     "HtmlElement",
     "CssStyleDeclaration",
     "RequestCredentials",
+    "Storage",
+    "Navigator",
+    "Geolocation",
+    "Position",
+    "Coordinates",
+    "PositionOptions",
+    "PositionError",
 ] }
 
 [features]

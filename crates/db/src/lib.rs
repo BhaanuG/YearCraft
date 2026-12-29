@@ -2046,3 +2046,103 @@ pub async fn get_dashboard_snapshot(
         planning_year,
     })
 }
+
+/// Fetch per-user adaptive environment preferences (returns defaults if none stored yet).
+pub async fn get_environment_prefs(
+    pool: &PgPool,
+    user_id: Uuid,
+) -> Result<yearcraft_shared::environment::EnvironmentPreferences, sqlx::Error> {
+    let row = sqlx::query(
+        r#"
+        SELECT mode, fixed_scene, location_mode, city_label, approx_lat, approx_lon,
+               timezone, backdrop_opacity_pct, weather_effects, reduced_motion
+        FROM user_environment_prefs
+        WHERE user_id = $1
+        "#,
+    )
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await?;
+
+    Ok(match row {
+        Some(r) => yearcraft_shared::environment::EnvironmentPreferences {
+            mode: r.get("mode"),
+            fixed_scene: r.get("fixed_scene"),
+            location_mode: r.get("location_mode"),
+            city_label: r.get("city_label"),
+            approx_lat: r.get("approx_lat"),
+            approx_lon: r.get("approx_lon"),
+            timezone: r.get("timezone"),
+            backdrop_opacity_pct: r.get("backdrop_opacity_pct"),
+            weather_effects: r.get("weather_effects"),
+            reduced_motion: r.get("reduced_motion"),
+        },
+        None => yearcraft_shared::environment::EnvironmentPreferences::default(),
+    })
+}
+
+/// Persist per-user adaptive environment preferences with coarsened approximate coordinates.
+pub async fn upsert_environment_prefs(
+    pool: &PgPool,
+    user_id: Uuid,
+    prefs: &yearcraft_shared::environment::EnvironmentPreferences,
+) -> Result<yearcraft_shared::environment::EnvironmentPreferences, sqlx::Error> {
+    let approx_lat = prefs
+        .approx_lat
+        .map(yearcraft_shared::environment::round_approx_coord);
+    let approx_lon = prefs
+        .approx_lon
+        .map(yearcraft_shared::environment::round_approx_coord);
+    let opacity = prefs.backdrop_opacity_pct.clamp(0.0, 20.0);
+
+    let r = sqlx::query(
+        r#"
+        INSERT INTO user_environment_prefs (
+            user_id, mode, fixed_scene, location_mode, city_label,
+            approx_lat, approx_lon, timezone, backdrop_opacity_pct,
+            weather_effects, reduced_motion, updated_at
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW())
+        ON CONFLICT (user_id)
+        DO UPDATE SET mode = EXCLUDED.mode,
+                      fixed_scene = EXCLUDED.fixed_scene,
+                      location_mode = EXCLUDED.location_mode,
+                      city_label = EXCLUDED.city_label,
+                      approx_lat = EXCLUDED.approx_lat,
+                      approx_lon = EXCLUDED.approx_lon,
+                      timezone = EXCLUDED.timezone,
+                      backdrop_opacity_pct = EXCLUDED.backdrop_opacity_pct,
+                      weather_effects = EXCLUDED.weather_effects,
+                      reduced_motion = EXCLUDED.reduced_motion,
+                      updated_at = NOW()
+        RETURNING mode, fixed_scene, location_mode, city_label, approx_lat, approx_lon,
+                  timezone, backdrop_opacity_pct, weather_effects, reduced_motion
+        "#,
+    )
+    .bind(user_id)
+    .bind(prefs.mode.trim())
+    .bind(prefs.fixed_scene.trim())
+    .bind(prefs.location_mode.trim())
+    .bind(prefs.city_label.trim())
+    .bind(approx_lat)
+    .bind(approx_lon)
+    .bind(prefs.timezone.trim())
+    .bind(opacity)
+    .bind(prefs.weather_effects)
+    .bind(prefs.reduced_motion)
+    .fetch_one(pool)
+    .await?;
+
+    Ok(yearcraft_shared::environment::EnvironmentPreferences {
+        mode: r.get("mode"),
+        fixed_scene: r.get("fixed_scene"),
+        location_mode: r.get("location_mode"),
+        city_label: r.get("city_label"),
+        approx_lat: r.get("approx_lat"),
+        approx_lon: r.get("approx_lon"),
+        timezone: r.get("timezone"),
+        backdrop_opacity_pct: r.get("backdrop_opacity_pct"),
+        weather_effects: r.get("weather_effects"),
+        reduced_motion: r.get("reduced_motion"),
+    })
+}

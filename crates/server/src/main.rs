@@ -3,6 +3,7 @@
 pub mod api;
 pub mod auth;
 pub mod security;
+pub mod weather;
 
 use api::AppState;
 use axum::{
@@ -173,6 +174,7 @@ async fn main() {
     let api_state = AppState {
         pool,
         cookie_secure,
+        weather_cache: weather::WeatherCache::new(),
     };
 
     let api_router = Router::new()
@@ -190,6 +192,11 @@ async fn main() {
             "/api/preferences/locale",
             get(api::get_locale_prefs).put(api::update_locale_prefs),
         )
+        .route(
+            "/api/preferences/environment",
+            get(api::get_environment_prefs).put(api::update_environment_prefs),
+        )
+        .route("/api/environment/weather", get(api::get_weather))
         .route("/api/dashboard", get(api::dashboard))
         .route("/api/account/export", get(api::export_account_data))
         .route("/api/account", delete(api::delete_account))

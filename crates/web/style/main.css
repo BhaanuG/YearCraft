@@ -187,10 +187,116 @@ h3 {
   height: 100%;
   object-fit: cover;
   object-position: center 42%;
-  opacity: 0.085;
+  opacity: var(--yc-backdrop-opacity, 0.085);
   filter: saturate(0.72) contrast(0.96);
   transform: translateZ(0);
   transition: opacity 1.4s ease, filter 1.4s ease;
+}
+
+/* Lightweight Pure-CSS Weather Atmosphere Layers */
+.yc-weather-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 1.4s ease;
+}
+
+/* Clear-night subtle stars */
+.yc-weather-stars {
+  background-image:
+    radial-gradient(1px 1px at 12% 18%, rgba(241, 239, 233, 0.72), transparent),
+    radial-gradient(1.2px 1.2px at 28% 10%, rgba(241, 239, 233, 0.56), transparent),
+    radial-gradient(1px 1px at 44% 22%, rgba(241, 239, 233, 0.6), transparent),
+    radial-gradient(1.4px 1.4px at 66% 12%, rgba(241, 239, 233, 0.68), transparent),
+    radial-gradient(1px 1px at 82% 24%, rgba(241, 239, 233, 0.5), transparent),
+    radial-gradient(1px 1px at 90% 8%, rgba(241, 239, 233, 0.62), transparent);
+}
+
+[data-weather-effects="true"][data-env-phase="night"][data-weather="clear"] .yc-weather-stars,
+[data-weather-effects="true"][data-env-phase="night"][data-weather="none"] .yc-weather-stars {
+  opacity: 0.65;
+}
+
+/* Restrained rain streaks */
+.yc-weather-rain {
+  background-image: repeating-linear-gradient(
+    102deg,
+    transparent 0px,
+    transparent 26px,
+    rgba(120, 146, 168, 0.11) 27px,
+    transparent 28px
+  );
+  background-size: 160px 160px;
+}
+
+[data-weather-effects="true"][data-weather="drizzle"] .yc-weather-rain,
+[data-weather-effects="true"][data-weather="rain"] .yc-weather-rain,
+[data-weather-effects="true"][data-weather="thunderstorm"] .yc-weather-rain {
+  opacity: 0.45;
+  animation: ycRainDrift 1.8s linear infinite;
+}
+
+[data-weather-effects="true"][data-env-phase="night"][data-weather="rain"] .yc-weather-rain,
+[data-weather-effects="true"][data-env-phase="night"][data-weather="thunderstorm"] .yc-weather-rain {
+  opacity: 0.55;
+}
+
+@keyframes ycRainDrift {
+  0%   { background-position: 0 0; }
+  100% { background-position: -32px 160px; }
+}
+
+/* Gentle drifting snow flecks */
+.yc-weather-snow {
+  background-image:
+    radial-gradient(2px 2px at 18% 25%, rgba(255, 255, 255, 0.45), transparent),
+    radial-gradient(2.5px 2.5px at 54% 12%, rgba(255, 255, 255, 0.38), transparent),
+    radial-gradient(2px 2px at 78% 40%, rgba(255, 255, 255, 0.42), transparent);
+  background-size: 260px 260px;
+}
+
+[data-weather-effects="true"][data-weather="snow"] .yc-weather-snow {
+  opacity: 0.55;
+  animation: ycSnowDrift 12s linear infinite;
+}
+
+@keyframes ycSnowDrift {
+  0%   { background-position: 0 0; }
+  100% { background-position: 28px 260px; }
+}
+
+/* Weather atmosphere modifiers (time sets base, weather refines mood) */
+[data-weather="rain"] .yc-backdrop-img,
+[data-weather="drizzle"] .yc-backdrop-img,
+[data-weather="thunderstorm"] .yc-backdrop-img {
+  filter: saturate(0.48) contrast(0.96);
+}
+
+[data-weather="cloudy"] .yc-backdrop-img,
+[data-weather="fog"] .yc-backdrop-img {
+  filter: saturate(0.55) contrast(0.92);
+}
+
+/* Weather status readout & slider inside Settings */
+.yc-weather-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: var(--yc-radius-control);
+  background: var(--yc-surface-subtle);
+  border: 1px solid var(--yc-border);
+  font-size: 0.83rem;
+  color: var(--yc-ink-secondary);
+  flex-wrap: wrap;
+}
+
+.yc-range {
+  accent-color: var(--yc-accent);
+  width: 220px;
+  max-width: 100%;
+  cursor: pointer;
 }
 
 .yc-backdrop-veil {
