@@ -97,7 +97,8 @@ async fn main() {
     };
 
     let api_router = Router::new()
-        .route("/health", get(health_check))
+        .route("/api/health", get(health_check))
+        .route("/healthz", get(health_check))
         .route("/api/auth/register", post(api::register))
         .route("/api/auth/login", post(api::login))
         .route("/api/auth/logout", post(api::logout))
@@ -112,9 +113,16 @@ async fn main() {
         .route("/api/finances/transactions", post(api::create_transaction))
         .with_state(api_state);
 
-    let conf = get_configuration(None).expect("failed to load Leptos configuration");
-    let addr = conf.leptos_options.site_addr;
-    let leptos_options = conf.leptos_options;
+    let leptos_options = match get_configuration(Some("Cargo.toml")) {
+        Ok(conf) => conf.leptos_options,
+        Err(_) => LeptosOptions::builder()
+            .output_name("yearcraft-web")
+            .site_addr("127.0.0.1:3000".parse().expect("valid default addr"))
+            .site_root("target/site")
+            .site_pkg_dir("pkg")
+            .build(),
+    };
+    let addr = leptos_options.site_addr;
     let routes = generate_route_list(App);
 
     let rate_limiter = security::RateLimiter::new(20, std::time::Duration::from_secs(60));
