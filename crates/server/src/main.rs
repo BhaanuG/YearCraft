@@ -6,7 +6,9 @@ pub mod security;
 
 use api::AppState;
 use axum::{
+    http::{header, HeaderValue},
     middleware,
+    response::IntoResponse,
     routing::{delete, get, patch, post, put},
     Json, Router,
 };
@@ -15,6 +17,22 @@ use leptos_axum::{generate_route_list, LeptosRoutes};
 use serde_json::json;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 use yearcraft_web::{shell, App};
+
+async fn stylesheet() -> impl IntoResponse {
+    (
+        [
+            (
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("text/css; charset=utf-8"),
+            ),
+            (
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("public, max-age=300"),
+            ),
+        ],
+        include_str!("../../web/style/main.css"),
+    )
+}
 
 async fn health_check(
     axum::extract::State(state): axum::extract::State<AppState>,
@@ -117,7 +135,11 @@ async fn main() {
         Ok(conf) => conf.leptos_options,
         Err(_) => LeptosOptions::builder()
             .output_name("yearcraft-web")
-            .site_addr("127.0.0.1:3000".parse().expect("valid default addr"))
+            .site_addr(
+                "127.0.0.1:3000"
+                    .parse::<std::net::SocketAddr>()
+                    .expect("valid default addr"),
+            )
             .site_root("target/site")
             .site_pkg_dir("pkg")
             .build(),
@@ -128,6 +150,7 @@ async fn main() {
     let rate_limiter = security::RateLimiter::new(20, std::time::Duration::from_secs(60));
 
     let app = Router::new()
+        .route("/pkg/yearcraft-web.css", get(stylesheet))
         .merge(api_router)
         .leptos_routes(&leptos_options, routes, {
             let leptos_options = leptos_options.clone();
