@@ -218,6 +218,18 @@ h3 {
   background: var(--yc-accent-soft);
   color: var(--yc-accent);
   font-weight: 600;
+  position: relative;
+}
+
+.yc-nav-link[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  left: -12px;
+  top: 7px;
+  bottom: 7px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--yc-accent);
 }
 
 .yc-nav-link[aria-current="page"] svg {
@@ -331,18 +343,29 @@ h3 {
 }
 
 .yc-toast {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  z-index: 120;
+  max-width: 360px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 14px;
+  padding: 11px 15px;
   border-radius: var(--yc-radius-control);
   background: var(--yc-surface);
-  border: 1px solid var(--yc-border);
+  border: 1px solid var(--yc-border-strong);
   border-left: 3px solid var(--yc-accent);
-  box-shadow: var(--yc-shadow-sm);
-  font-size: 0.86rem;
+  box-shadow: var(--yc-shadow-md);
+  font-size: 0.85rem;
   font-weight: 500;
+  animation: ycToastIn 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes ycToastIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 /* Paper Cards */
@@ -352,6 +375,11 @@ h3 {
   border-radius: var(--yc-radius-card);
   padding: 20px 22px;
   box-shadow: var(--yc-shadow-sm);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.yc-card:hover {
+  border-color: var(--yc-border-strong);
 }
 
 .yc-card-tight {
@@ -421,6 +449,13 @@ h3 {
 
 .yc-btn:hover {
   background: var(--yc-surface-subtle);
+}
+
+.yc-btn:active,
+.yc-mood-tile:active,
+.yc-glass-cup:active,
+.yc-swatch:active {
+  transform: scale(0.975);
 }
 
 .yc-btn-primary {
@@ -837,6 +872,10 @@ h3 {
   flex-shrink: 0;
 }
 
+.yc-ring-wrap svg circle:last-child {
+  transition: stroke-dashoffset 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 .yc-ring-value {
   position: absolute;
   inset: 0;
@@ -1183,15 +1222,25 @@ h3 {
 .yc-clock {
   display: inline-flex;
   align-items: center;
+  gap: 8px;
   padding: 5px 12px;
   border-radius: var(--yc-radius-control);
   background: var(--yc-surface);
   border: 1px solid var(--yc-border);
   color: var(--yc-ink);
-  font-size: 0.9rem;
+  font-size: 0.92rem;
   font-weight: 600;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.04em;
   box-shadow: var(--yc-shadow-sm);
+}
+
+.yc-clock::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--yc-accent);
+  opacity: 0.85;
 }
 
 /* Reduced Motion */

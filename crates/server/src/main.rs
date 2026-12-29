@@ -195,7 +195,7 @@ async fn main() {
         )
         .with_state(api_state);
 
-    let leptos_options = match get_configuration(Some("Cargo.toml")) {
+    let mut leptos_options = match get_configuration(Some("Cargo.toml")) {
         Ok(conf) => conf.leptos_options,
         Err(_) => LeptosOptions::builder()
             .output_name("yearcraft-web")
@@ -208,6 +208,27 @@ async fn main() {
             .site_pkg_dir("pkg")
             .build(),
     };
+    // Support Windows CARGO_TARGET_DIR outside the repo when running `cargo run` directly.
+    if !std::path::Path::new(&*leptos_options.site_root)
+        .join("pkg")
+        .exists()
+    {
+        if let Ok(target_dir) = std::env::var("CARGO_TARGET_DIR") {
+            let candidate = std::path::PathBuf::from(target_dir).join("site");
+            if candidate.join("pkg").exists() {
+                leptos_options.site_root = candidate.to_string_lossy().into_owned().into();
+            }
+        }
+    }
+    // Support Windows CARGO_TARGET_DIR outside the repo when running `cargo run` directly.
+    if !std::path::Path::new(&*leptos_options.site_root).join("pkg").exists() {
+        if let Ok(target_dir) = std::env::var("CARGO_TARGET_DIR") {
+            let candidate = std::path::PathBuf::from(target_dir).join("site");
+            if candidate.join("pkg").exists() {
+                leptos_options.site_root = candidate.to_string_lossy().into_owned().into();
+            }
+        }
+    }
     let addr = leptos_options.site_addr;
     let routes = generate_route_list(App);
 
