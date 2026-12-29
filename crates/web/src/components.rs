@@ -18,6 +18,24 @@ pub fn Card(#[prop(optional, into)] class: String, children: Children) -> impl I
     view! { <section class=cls>{children()}</section> }
 }
 
+/// Centralized subtle watercolor landscape backdrop with time-of-day atmospheric tinting.
+/// Rendered once at the application root behind all workspace surfaces.
+#[component]
+pub fn AtmosphericBackdrop() -> impl IntoView {
+    view! {
+        <div class="yc-backdrop" aria-hidden="true">
+            <img
+                src="/assets/landscape-bg.webp"
+                alt=""
+                class="yc-backdrop-img"
+                decoding="async"
+                loading="eager"
+            />
+            <div class="yc-backdrop-veil"></div>
+        </div>
+    }
+}
+
 /// Clean top navigation bar shown ONLY on public (signed-out) pages (/Home, /Sign-In, /Sign-Up).
 #[component]
 pub fn PublicHeader() -> impl IntoView {

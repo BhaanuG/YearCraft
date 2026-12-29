@@ -170,17 +170,133 @@ h3 {
   color: var(--yc-ink-muted);
 }
 
+/* ─── SUBTLE ATMOSPHERIC WATERCOLOR BACKDROP ─── */
+.yc-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  background: var(--yc-bg);
+}
+
+.yc-backdrop-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 42%;
+  opacity: 0.085;
+  filter: saturate(0.72) contrast(0.96);
+  transform: translateZ(0);
+  transition: opacity 1.4s ease, filter 1.4s ease;
+}
+
+.yc-backdrop-veil {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse at 50% 44%,
+    rgba(247, 246, 242, 0.72) 0%,
+    rgba(247, 246, 242, 0.34) 72%,
+    rgba(247, 246, 242, 0.16) 100%
+  );
+  transition: background 1.4s ease;
+}
+
+[data-env-phase="dawn"] .yc-backdrop-img {
+  opacity: 0.08;
+  filter: saturate(0.7) contrast(0.95);
+}
+
+[data-env-phase="dawn"] .yc-backdrop-veil {
+  background:
+    linear-gradient(180deg, rgba(226, 219, 238, 0.34) 0%, rgba(246, 232, 206, 0.24) 55%, rgba(245, 243, 239, 0.28) 100%),
+    radial-gradient(ellipse at 50% 44%, rgba(247, 246, 242, 0.62) 0%, rgba(247, 246, 242, 0.18) 100%);
+}
+
+[data-env-phase="morning"] .yc-backdrop-img {
+  opacity: 0.09;
+  filter: saturate(0.76) contrast(0.97);
+}
+
+[data-env-phase="morning"] .yc-backdrop-veil {
+  background:
+    linear-gradient(180deg, rgba(248, 233, 210, 0.28) 0%, rgba(247, 244, 236, 0.22) 60%, rgba(247, 246, 242, 0.24) 100%),
+    radial-gradient(ellipse at 50% 44%, rgba(249, 247, 242, 0.64) 0%, rgba(247, 246, 242, 0.14) 100%);
+}
+
+[data-env-phase="midday"] .yc-backdrop-img {
+  opacity: 0.075;
+  filter: saturate(0.68) contrast(0.96);
+}
+
+[data-env-phase="midday"] .yc-backdrop-veil {
+  background: radial-gradient(
+    ellipse at 50% 44%,
+    rgba(248, 247, 243, 0.72) 0%,
+    rgba(247, 246, 242, 0.32) 70%,
+    rgba(247, 246, 242, 0.16) 100%
+  );
+}
+
+[data-env-phase="afternoon"] .yc-backdrop-img {
+  opacity: 0.085;
+  filter: saturate(0.74) sepia(0.08) contrast(0.96);
+}
+
+[data-env-phase="afternoon"] .yc-backdrop-veil {
+  background:
+    linear-gradient(180deg, rgba(245, 232, 208, 0.28) 0%, rgba(247, 243, 233, 0.24) 65%, rgba(244, 240, 232, 0.26) 100%),
+    radial-gradient(ellipse at 50% 44%, rgba(247, 244, 238, 0.62) 0%, rgba(247, 244, 238, 0.16) 100%);
+}
+
+[data-env-phase="sunset"] .yc-backdrop-img {
+  opacity: 0.095;
+  filter: saturate(0.8) sepia(0.14) contrast(0.98);
+}
+
+[data-env-phase="sunset"] .yc-backdrop-veil {
+  background:
+    linear-gradient(180deg, rgba(235, 190, 152, 0.28) 0%, rgba(240, 212, 186, 0.24) 52%, rgba(232, 224, 214, 0.28) 100%),
+    radial-gradient(ellipse at 50% 44%, rgba(246, 239, 230, 0.60) 0%, rgba(238, 226, 212, 0.14) 100%);
+}
+
+[data-theme="dark"] .yc-backdrop-img,
+[data-env-phase="night"] .yc-backdrop-img {
+  opacity: 0.12;
+  filter: saturate(0.55) brightness(0.62) contrast(1.04);
+}
+
+[data-theme="dark"] .yc-backdrop-veil,
+[data-env-phase="night"] .yc-backdrop-veil {
+  background:
+    linear-gradient(180deg, rgba(16, 22, 34, 0.56) 0%, rgba(18, 20, 24, 0.44) 55%, rgba(14, 15, 16, 0.56) 100%),
+    radial-gradient(ellipse at 50% 44%, rgba(18, 20, 22, 0.46) 0%, rgba(16, 20, 28, 0.14) 100%);
+}
+
+@media (max-width: 720px) {
+  .yc-backdrop-img {
+    object-position: center 38%;
+  }
+}
+
 /* Application Shell */
 .yc-shell {
+  position: relative;
+  z-index: 1;
   display: flex;
   min-height: 100vh;
   width: 100%;
+  background: transparent;
 }
 
 .yc-sidebar {
   width: var(--yc-sidebar-w);
   flex-shrink: 0;
   background: var(--yc-rail);
+  background: color-mix(in srgb, var(--yc-rail) 92%, transparent);
   border-right: 1px solid var(--yc-border);
   display: flex;
   flex-direction: column;
@@ -1418,10 +1534,12 @@ h3 {
 
 /* Public Shell (signed-out visitors never see the internal workspace sidebar) */
 .yc-public-shell {
+  position: relative;
+  z-index: 1;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
-  background: var(--yc-bg);
+  background: transparent;
 }
 
 .yc-public-nav {
@@ -1429,6 +1547,7 @@ h3 {
   top: 0;
   z-index: 40;
   background: var(--yc-surface);
+  background: color-mix(in srgb, var(--yc-surface) 92%, transparent);
   border-bottom: 1px solid var(--yc-border);
 }
 
@@ -1453,6 +1572,7 @@ h3 {
 .yc-public-footer {
   border-top: 1px solid var(--yc-border);
   background: var(--yc-surface);
+  background: color-mix(in srgb, var(--yc-surface) 92%, transparent);
 }
 
 .yc-auth-gate {

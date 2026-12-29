@@ -46,6 +46,22 @@ async fn wasm_bundle() -> impl IntoResponse {
     axum::http::StatusCode::NOT_FOUND.into_response()
 }
 
+async fn landscape_bg() -> impl IntoResponse {
+    let bytes = std::fs::read("crates/web/assets/landscape-bg.webp")
+        .unwrap_or_else(|_| include_bytes!("../../web/assets/landscape-bg.webp").to_vec());
+    (
+        axum::http::StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, HeaderValue::from_static("image/webp")),
+            (
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("public, max-age=604800"),
+            ),
+        ],
+        bytes,
+    )
+}
+
 async fn favicon() -> impl IntoResponse {
     let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#2d5a43"/><path d="M5 23l6.5-11 4.5 6.5 3.5-5.5L27 23" fill="none" stroke="#f7f6f2" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>"##;
     (
@@ -298,6 +314,7 @@ async fn main() {
     let rate_limiter = security::RateLimiter::new(20, std::time::Duration::from_secs(60));
 
     let app = Router::new()
+        .route("/assets/landscape-bg.webp", get(landscape_bg))
         .route("/favicon.svg", get(favicon))
         .route("/favicon.ico", get(favicon))
         .route("/pkg/yearcraft-web.css", get(stylesheet))

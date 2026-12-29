@@ -5,7 +5,7 @@ pub mod components;
 pub mod environment;
 pub mod pages;
 
-use components::{AuthGate, AuthModal, Card, PublicHeader, Sidebar};
+use components::{AtmosphericBackdrop, AuthGate, AuthModal, Card, PublicHeader, Sidebar};
 use leptos::prelude::*;
 use leptos_meta::{provide_meta_context, MetaTags, Stylesheet, Title};
 use leptos_router::{
@@ -216,6 +216,7 @@ pub fn App() -> impl IntoView {
         <Stylesheet id="leptos" href="/pkg/yearcraft-web.css"/>
         <Title text="YearCraft — Personal Life Planner"/>
         <Router>
+            <AtmosphericBackdrop/>
             <div class=move || if auth.user_id.get().is_some() { "yc-shell" } else { "yc-public-shell" }>
                 <Show
                     when=move || auth.user_id.get().is_some()
