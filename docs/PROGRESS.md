@@ -8,7 +8,7 @@
 | Phase 3 — Onboarding & Authentication | Completed | Argon2id password hashing, SHA-256 hashed session tokens, HttpOnly/SameSite/Secure cookie auth, `/api/auth/*` endpoints, and unit tests passing. |
 | Phase 4 — Core Application Modules | Completed | All 10 interactive modules implemented in `yearcraft-web` with clean empty states and REST API endpoints in `yearcraft-server`. |
 | Phase 5 — Interactive Experiences & Gamification | Completed | SVG mountain-climbing progression, exact-Decimal savings jar, habit streak counters, 365-day Year in Dots grid. |
-| Phase 6 — Database & Persistence | Completed (Schema & Repos) | Normalized PostgreSQL migration (`migrations/20270101000001_initial_schema.sql`) and user-isolated SQLx repositories implemented. Live DB verification pending `DATABASE_URL`. |
+| Phase 6 — Database & Persistence | Verified | Normalized PostgreSQL migration (`20270101000001_initial_schema.sql`) applied and verified on live Neon PostgreSQL. |
 | Phase 7 — Security Engineering | Completed (Core Controls) | CSP, X-Frame-Options, nosniff, Referrer-Policy, Permissions-Policy, Argon2id, hashed sessions, user-level query scoping. |
 | Phase 8 — Testing & Quality Assurance | In Progress | 11 unit tests passing (`cargo test --workspace`). Running strict Clippy check and secret scan. |
 | Phase 9 — Performance Optimization | Pending | |
