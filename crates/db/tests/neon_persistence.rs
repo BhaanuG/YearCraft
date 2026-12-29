@@ -162,4 +162,269 @@ async fn neon_schema_persistence_and_user_isolation() {
     // 7. Cleanup test users (verifies ON DELETE CASCADE leaves zero stray data)
     assert!(yearcraft_db::delete_user(&pool, user_a.id).await.unwrap());
     assert!(yearcraft_db::delete_user(&pool, user_b.id).await.unwrap());
+
+    // 8. Verify remaining modules (Habits, Calendar, Health, Goals, Savings, Content, Vision, Year in Dots, Monthly Reset)
+    // Re-create temporary users for clean isolated assertion
+    let suffix2 = Uuid::new_v4();
+    let ua = yearcraft_db::create_user_with_preferences(
+        &pool,
+        &format!("mod-a-{suffix2}@example.invalid"),
+        fake_hash,
+        "Alice",
+    )
+    .await
+    .expect("create mod user A");
+    let ub = yearcraft_db::create_user_with_preferences(
+        &pool,
+        &format!("mod-b-{suffix2}@example.invalid"),
+        fake_hash,
+        "Bob",
+    )
+    .await
+    .expect("create mod user B");
+
+    // Expired session MUST NOT resolve
+    let exp_hash = format!("expired-{suffix2}");
+    yearcraft_db::create_session(
+        &pool,
+        ua.id,
+        &exp_hash,
+        Some("expired-test"),
+        None,
+        Utc::now() - Duration::minutes(5),
+    )
+    .await
+    .expect("insert expired session");
+    assert_eq!(
+        yearcraft_db::resolve_session(&pool, &exp_hash)
+            .await
+            .expect("resolve expired"),
+        None,
+        "Expired session must be rejected"
+    );
+
+    // Habit + cross-user toggle blocked
+    let habit_a = yearcraft_db::create_habit(&pool, ua.id, "Morning Walk", "sun", "#10b981", 7)
+        .await
+        .expect("create habit");
+    assert!(
+        yearcraft_db::toggle_habit_log(&pool, ua.id, habit_a, today, true)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !yearcraft_db::toggle_habit_log(&pool, ub.id, habit_a, today, false)
+            .await
+            .unwrap(),
+        "IDOR: User B must not toggle User A's habit"
+    );
+
+    // Calendar, Health, Goals, Savings, Content, Vision Board, Year in Dots, Monthly Reset
+    yearcraft_db::create_calendar_event(&pool, ua.id, "Launch Day", today, "work")
+        .await
+        .expect("create calendar event");
+    let health = yearcraft_db::upsert_health_log(
+        &pool,
+        ua.id,
+        today,
+        6,
+        Some(Decimal::from_str_exact("7.50").unwrap()),
+        8400,
+    )
+    .await
+    .expect("upsert health");
+    assert_eq!(health.water_glasses, 6);
+
+    let goal_a = yearcraft_db::create_goal(&pool, ua.id, "Run 5K", "Health", true)
+        .await
+        .expect("create goal");
+    assert!(yearcraft_db::update_goal_progress(&pool, ua.id, goal_a, 40)
+        .await
+        .unwrap());
+    assert!(
+        !yearcraft_db::update_goal_progress(&pool, ub.id, goal_a, 100)
+            .await
+            .unwrap(),
+        "IDOR: User B must not modify User A's goal"
+    );
+
+    let sg = yearcraft_db::create_savings_goal(
+        &pool,
+        ua.id,
+        "Emergency Fund",
+        Decimal::from_str_exact("5000.00").unwrap(),
+        Decimal::from_str_exact("1250.00").unwrap(),
+    )
+    .await
+    .expect("create savings goal");
+    assert_eq!(
+        sg.current_amount,
+        Decimal::from_str_exact("1250.00").unwrap()
+    );
+
+    yearcraft_db::create_content_item(&pool, ua.id, "2027 Review Post", "blog", "draft")
+        .await
+        .expect("create content");
+    yearcraft_db::create_vision_item(&pool, ua.id, "Calm Mornings", "Focus on rest", Some(goal_a))
+        .await
+        .expect("create vision item");
+    yearcraft_db::upsert_mood(&pool, ua.id, today, MoodLevel::Good, None)
+        .await
+        .expect("upsert mood for year");
+    let dots = yearcraft_db::list_moods_for_year(&pool, ua.id, 2027)
+        .await
+        .expect("list moods for year");
+    assert_eq!(dots.len(), 1);
+    assert!(yearcraft_db::list_moods_for_year(&pool, ub.id, 2027)
+        .await
+        .unwrap()
+        .is_empty());
+
+    let reset = yearcraft_db::upsert_monthly_reset(
+        &pool,
+        ua.id,
+        "2027-01",
+        "Shipped YearCraft",
+        "Stay consistent",
+        "Launch beta",
+    )
+    .await
+    .expect("upsert monthly reset");
+    assert_eq!(reset.month_year, "2027-01");
+
+    // Cleanup
+    assert!(yearcraft_db::delete_user(&pool, ua.id).await.unwrap());
+    assert!(yearcraft_db::delete_user(&pool, ub.id).await.unwrap());
+
+    // 8. Verify remaining modules (Habits, Calendar, Health, Goals, Savings, Content, Vision, Year in Dots, Monthly Reset)
+    // Re-create temporary users for clean isolated assertion
+    let suffix2 = Uuid::new_v4();
+    let ua = yearcraft_db::create_user_with_preferences(
+        &pool,
+        &format!("mod-a-{suffix2}@example.invalid"),
+        fake_hash,
+        "Alice",
+    )
+    .await
+    .expect("create mod user A");
+    let ub = yearcraft_db::create_user_with_preferences(
+        &pool,
+        &format!("mod-b-{suffix2}@example.invalid"),
+        fake_hash,
+        "Bob",
+    )
+    .await
+    .expect("create mod user B");
+
+    // Expired session MUST NOT resolve
+    let exp_hash = format!("expired-{suffix2}");
+    yearcraft_db::create_session(
+        &pool,
+        ua.id,
+        &exp_hash,
+        Some("expired-test"),
+        None,
+        Utc::now() - Duration::minutes(5),
+    )
+    .await
+    .expect("insert expired session");
+    assert_eq!(
+        yearcraft_db::resolve_session(&pool, &exp_hash)
+            .await
+            .expect("resolve expired"),
+        None,
+        "Expired session must be rejected"
+    );
+
+    // Habit + cross-user toggle blocked
+    let habit_a = yearcraft_db::create_habit(&pool, ua.id, "Morning Walk", "sun", "#10b981", 7)
+        .await
+        .expect("create habit");
+    assert!(
+        yearcraft_db::toggle_habit_log(&pool, ua.id, habit_a, today, true)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !yearcraft_db::toggle_habit_log(&pool, ub.id, habit_a, today, false)
+            .await
+            .unwrap(),
+        "IDOR: User B must not toggle User A's habit"
+    );
+
+    // Calendar, Health, Goals, Savings, Content, Vision Board, Year in Dots, Monthly Reset
+    yearcraft_db::create_calendar_event(&pool, ua.id, "Launch Day", today, "work")
+        .await
+        .expect("create calendar event");
+    let health = yearcraft_db::upsert_health_log(
+        &pool,
+        ua.id,
+        today,
+        6,
+        Some(Decimal::from_str_exact("7.50").unwrap()),
+        8400,
+    )
+    .await
+    .expect("upsert health");
+    assert_eq!(health.water_glasses, 6);
+
+    let goal_a = yearcraft_db::create_goal(&pool, ua.id, "Run 5K", "Health", true)
+        .await
+        .expect("create goal");
+    assert!(
+        yearcraft_db::update_goal_progress(&pool, ua.id, goal_a, 40)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !yearcraft_db::update_goal_progress(&pool, ub.id, goal_a, 100)
+            .await
+            .unwrap(),
+        "IDOR: User B must not modify User A's goal"
+    );
+
+    let sg = yearcraft_db::create_savings_goal(
+        &pool,
+        ua.id,
+        "Emergency Fund",
+        Decimal::from_str_exact("5000.00").unwrap(),
+        Decimal::from_str_exact("1250.00").unwrap(),
+    )
+    .await
+    .expect("create savings goal");
+    assert_eq!(sg.current_amount, Decimal::from_str_exact("1250.00").unwrap());
+
+    yearcraft_db::create_content_item(&pool, ua.id, "2027 Review Post", "blog", "draft")
+        .await
+        .expect("create content");
+    yearcraft_db::create_vision_item(&pool, ua.id, "Calm Mornings", "Focus on rest", Some(goal_a))
+        .await
+        .expect("create vision item");
+    yearcraft_db::upsert_mood(&pool, ua.id, today, MoodLevel::Good, None)
+        .await
+        .expect("upsert mood for year");
+    let dots = yearcraft_db::list_moods_for_year(&pool, ua.id, 2027)
+        .await
+        .expect("list moods for year");
+    assert_eq!(dots.len(), 1);
+    assert!(yearcraft_db::list_moods_for_year(&pool, ub.id, 2027)
+        .await
+        .unwrap()
+        .is_empty());
+
+    let reset = yearcraft_db::upsert_monthly_reset(
+        &pool,
+        ua.id,
+        "2027-01",
+        "Shipped YearCraft",
+        "Stay consistent",
+        "Launch beta",
+    )
+    .await
+    .expect("upsert monthly reset");
+    assert_eq!(reset.month_year, "2027-01");
+
+    // Cleanup
+    assert!(yearcraft_db::delete_user(&pool, ua.id).await.unwrap());
+    assert!(yearcraft_db::delete_user(&pool, ub.id).await.unwrap());
 }

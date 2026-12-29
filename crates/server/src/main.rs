@@ -117,6 +117,8 @@ async fn main() {
     let leptos_options = conf.leptos_options;
     let routes = generate_route_list(App);
 
+    let rate_limiter = security::RateLimiter::new(20, std::time::Duration::from_secs(60));
+
     let app = Router::new()
         .merge(api_router)
         .leptos_routes(&leptos_options, routes, {
@@ -125,6 +127,11 @@ async fn main() {
         })
         .fallback(leptos_axum::file_and_error_handler(shell))
         .with_state(leptos_options)
+        .layer(middleware::from_fn_with_state(
+            rate_limiter,
+            security::auth_rate_limit,
+        ))
+        .layer(middleware::from_fn(security::csrf_origin_check))
         .layer(middleware::from_fn(security::security_headers));
 
     tracing::info!("YearCraft listening on http://{}", &addr);

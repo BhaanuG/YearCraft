@@ -1,6 +1,18 @@
-//! HTTP security headers middleware (CSP, anti-clickjacking, nosniff, referrer policy).
+//! HTTP security headers, CSRF Origin verification, and auth rate limiting.
 
-use axum::{body::Body, http::HeaderValue, http::Request, middleware::Next, response::Response};
+use axum::{
+    body::Body,
+    http::{header, HeaderValue, Method, Request, StatusCode},
+    middleware::Next,
+    response::{IntoResponse, Response},
+    Json,
+};
+use serde_json::json;
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
 
 /// Attach hardened security headers to every HTTP response.
 pub async fn security_headers(req: Request<Body>, next: Next) -> Response {
@@ -36,4 +48,131 @@ pub async fn security_headers(req: Request<Body>, next: Next) -> Response {
     );
 
     res
+}
+
+/// Verify `Origin` header on state-changing `/api/*` requests to block cross-site request forgery.
+pub async fn csrf_origin_check(req: Request<Body>, next: Next) -> Response {
+    let is_mutating = matches!(
+        *req.method(),
+        Method::POST | Method::PUT | Method::PATCH | Method::DELETE
+    );
+    let is_api = req.uri().path().starts_with("/api/");
+
+    if is_mutating && is_api {
+        if let Some(origin) = req
+            .headers()
+            .get(header::ORIGIN)
+            .and_then(|v| v.to_str().ok())
+        {
+            let allowed = std::env::var("CORS_ALLOWED_ORIGINS")
+                .unwrap_or_else(|_| "http://127.0.0.1:3000,http://localhost:3000".to_string());
+            let app_url = std::env::var("APP_URL").unwrap_or_default();
+
+            if !is_origin_allowed(origin, &allowed, &app_url) {
+                return (
+                    StatusCode::FORBIDDEN,
+                    Json(json!({ "error": "Cross-origin request rejected." })),
+                )
+                    .into_response();
+            }
+        }
+    }
+
+    next.run(req).await
+}
+
+pub fn is_origin_allowed(origin: &str, allowed_csv: &str, app_url: &str) -> bool {
+    let normalized = origin.trim().trim_end_matches('/');
+    if !app_url.trim().is_empty()
+        && normalized.eq_ignore_ascii_case(app_url.trim().trim_end_matches('/'))
+    {
+        return true;
+    }
+    allowed_csv
+        .split(',')
+        .map(|s| s.trim().trim_end_matches('/'))
+        .any(|a| !a.is_empty() && normalized.eq_ignore_ascii_case(a))
+}
+
+/// Simple in-memory fixed-window rate limiter keyed by client IP hint.
+#[derive(Clone)]
+pub struct RateLimiter {
+    max_requests: u32,
+    window: Duration,
+    buckets: Arc<Mutex<HashMap<String, (u32, Instant)>>>,
+}
+
+impl RateLimiter {
+    pub fn new(max_requests: u32, window: Duration) -> Self {
+        Self {
+            max_requests,
+            window,
+            buckets: Arc::new(Mutex::new(HashMap::new())),
+        }
+    }
+
+    pub fn allow(&self, key: &str) -> bool {
+        let now = Instant::now();
+        let mut map = self.buckets.lock().expect("rate limiter mutex poisoned");
+        let entry = map.entry(key.to_string()).or_insert((0, now));
+        if now.duration_since(entry.1) >= self.window {
+            *entry = (1, now);
+            return true;
+        }
+        if entry.0 >= self.max_requests {
+            return false;
+        }
+        entry.0 += 1;
+        true
+    }
+}
+
+pub async fn auth_rate_limit(
+    axum::extract::State(limiter): axum::extract::State<RateLimiter>,
+    req: Request<Body>,
+    next: Next,
+) -> Response {
+    if req.uri().path().starts_with("/api/auth/") {
+        let ip = req
+            .headers()
+            .get("x-forwarded-for")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.split(',').next())
+            .unwrap_or("local")
+            .trim()
+            .to_string();
+
+        if !limiter.allow(&ip) {
+            return (
+                StatusCode::TOO_MANY_REQUESTS,
+                [("retry-after", "60")],
+                Json(json!({ "error": "Too many authentication attempts. Please wait and try again." })),
+            )
+                .into_response();
+        }
+    }
+    next.run(req).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn csrf_origin_validation() {
+        let allowed = "http://localhost:3000, https://yearcraft.app";
+        assert!(is_origin_allowed("https://yearcraft.app", allowed, ""));
+        assert!(is_origin_allowed("http://localhost:3000/", allowed, ""));
+        assert!(!is_origin_allowed("https://evil.example", allowed, ""));
+    }
+
+    #[test]
+    fn rate_limiter_blocks_after_threshold() {
+        let rl = RateLimiter::new(3, Duration::from_secs(60));
+        assert!(rl.allow("1.2.3.4"));
+        assert!(rl.allow("1.2.3.4"));
+        assert!(rl.allow("1.2.3.4"));
+        assert!(!rl.allow("1.2.3.4"));
+        assert!(rl.allow("5.6.7.8"));
+    }
 }

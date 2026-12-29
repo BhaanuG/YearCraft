@@ -6,8 +6,9 @@ use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 use yearcraft_shared::{
-    DailyMood, FinancialTransaction, GoalItem, GoalMilestone, JournalEntry, MoodLevel, SavingsGoal,
-    SessionInfo, TaskItem, UserPreferences, UserPublic, WorkoutItem,
+    CalendarEvent, ContentItem, DailyMood, FinancialTransaction, GoalItem, GoalMilestone,
+    HealthLog, JournalEntry, MonthlyReset, MoodLevel, SavingsGoal, SessionInfo, TaskItem,
+    UserPreferences, UserPublic, VisionBoardItem, WorkoutItem,
 };
 
 /// Create a PostgreSQL connection pool with sensible production defaults.
@@ -619,4 +620,346 @@ pub async fn list_workouts(pool: &PgPool, user_id: Uuid) -> Result<Vec<WorkoutIt
             notes: r.get("notes"),
         })
         .collect())
+}
+
+/// Create a habit owned by `user_id`.
+pub async fn create_habit(
+    pool: &PgPool,
+    user_id: Uuid,
+    name: &str,
+    icon: &str,
+    color: &str,
+    target_per_week: i16,
+) -> Result<Uuid, sqlx::Error> {
+    let row = sqlx::query(
+        r#"
+        INSERT INTO habits (user_id, name, icon, color, target_per_week)
+        VALUES ($1, $2, $3, $4, $5)
+        RETURNING id
+        "#,
+    )
+    .bind(user_id)
+    .bind(name)
+    .bind(icon)
+    .bind(color)
+    .bind(target_per_week.clamp(1, 7))
+    .fetch_one(pool)
+    .await?;
+    Ok(row.get("id"))
+}
+
+/// Toggle a habit log entry scoped strictly to a habit owned by `user_id`.
+pub async fn toggle_habit_log(
+    pool: &PgPool,
+    user_id: Uuid,
+    habit_id: Uuid,
+    logged_on: NaiveDate,
+    completed: bool,
+) -> Result<bool, sqlx::Error> {
+    // Enforce ownership on the parent habit before inserting/updating the log.
+    let owns = sqlx::query("SELECT 1 FROM habits WHERE id = $1 AND user_id = $2")
+        .bind(habit_id)
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await?
+        .is_some();
+    if !owns {
+        return Ok(false);
+    }
+
+    sqlx::query(
+        r#"
+        INSERT INTO habit_logs (user_id, habit_id, logged_on, completed)
+        VALUES ($1, $2, $3, $4)
+        ON CONFLICT (habit_id, logged_on)
+        DO UPDATE SET completed = EXCLUDED.completed
+        "#,
+    )
+    .bind(user_id)
+    .bind(habit_id)
+    .bind(logged_on)
+    .bind(completed)
+    .execute(pool)
+    .await?;
+    Ok(true)
+}
+
+/// List mood logs for a calendar year (powers "Year in Dots").
+pub async fn list_moods_for_year(
+    pool: &PgPool,
+    user_id: Uuid,
+    year: i32,
+) -> Result<Vec<DailyMood>, sqlx::Error> {
+    let start = NaiveDate::from_ymd_opt(year, 1, 1).expect("valid start");
+    let end = NaiveDate::from_ymd_opt(year, 12, 31).expect("valid end");
+    let rows = sqlx::query(
+        r#"
+        SELECT id, user_id, logged_on, mood, note
+        FROM daily_moods
+        WHERE user_id = $1 AND logged_on BETWEEN $2 AND $3
+        ORDER BY logged_on ASC
+        "#,
+    )
+    .bind(user_id)
+    .bind(start)
+    .bind(end)
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|r| {
+            let mood_str: String = r.get("mood");
+            DailyMood {
+                id: r.get("id"),
+                user_id: r.get("user_id"),
+                logged_on: r.get("logged_on"),
+                mood: MoodLevel::parse(&mood_str).unwrap_or(MoodLevel::Okay),
+                note: r.get("note"),
+            }
+        })
+        .collect())
+}
+
+/// Create a calendar event owned by `user_id`.
+pub async fn create_calendar_event(
+    pool: &PgPool,
+    user_id: Uuid,
+    title: &str,
+    event_date: NaiveDate,
+    category: &str,
+) -> Result<CalendarEvent, sqlx::Error> {
+    let r = sqlx::query(
+        r#"
+        INSERT INTO calendar_events (user_id, title, event_date, category)
+        VALUES ($1, $2, $3, $4)
+        RETURNING id, user_id, title, description, event_date, start_time, end_time,
+                  category, color, all_day
+        "#,
+    )
+    .bind(user_id)
+    .bind(title)
+    .bind(event_date)
+    .bind(category)
+    .fetch_one(pool)
+    .await?;
+    Ok(CalendarEvent {
+        id: r.get("id"),
+        user_id: r.get("user_id"),
+        title: r.get("title"),
+        description: r.get("description"),
+        event_date: r.get("event_date"),
+        start_time: r.get("start_time"),
+        end_time: r.get("end_time"),
+        category: r.get("category"),
+        color: r.get("color"),
+        all_day: r.get("all_day"),
+    })
+}
+
+/// Upsert daily health log (water, sleep, steps).
+pub async fn upsert_health_log(
+    pool: &PgPool,
+    user_id: Uuid,
+    logged_on: NaiveDate,
+    water_glasses: i16,
+    sleep_hours: Option<Decimal>,
+    steps: i32,
+) -> Result<HealthLog, sqlx::Error> {
+    let r = sqlx::query(
+        r#"
+        INSERT INTO health_logs (user_id, logged_on, water_glasses, sleep_hours, steps)
+        VALUES ($1, $2, $3, $4, $5)
+        ON CONFLICT (user_id, logged_on)
+        DO UPDATE SET water_glasses = EXCLUDED.water_glasses,
+                      sleep_hours = EXCLUDED.sleep_hours,
+                      steps = EXCLUDED.steps,
+                      updated_at = NOW()
+        RETURNING id, user_id, logged_on, water_glasses, sleep_hours, sleep_quality, steps, notes
+        "#,
+    )
+    .bind(user_id)
+    .bind(logged_on)
+    .bind(water_glasses.clamp(0, 30))
+    .bind(sleep_hours)
+    .bind(steps.max(0))
+    .fetch_one(pool)
+    .await?;
+    Ok(HealthLog {
+        id: r.get("id"),
+        user_id: r.get("user_id"),
+        logged_on: r.get("logged_on"),
+        water_glasses: r.get("water_glasses"),
+        sleep_hours: r.get("sleep_hours"),
+        sleep_quality: r.get("sleep_quality"),
+        steps: r.get("steps"),
+        notes: r.get("notes"),
+    })
+}
+
+/// Create a goal owned by `user_id`.
+pub async fn create_goal(
+    pool: &PgPool,
+    user_id: Uuid,
+    title: &str,
+    category: &str,
+    is_primary: bool,
+) -> Result<Uuid, sqlx::Error> {
+    let r = sqlx::query(
+        r#"
+        INSERT INTO goals (user_id, title, category, is_primary)
+        VALUES ($1, $2, $3, $4)
+        RETURNING id
+        "#,
+    )
+    .bind(user_id)
+    .bind(title)
+    .bind(category)
+    .bind(is_primary)
+    .fetch_one(pool)
+    .await?;
+    Ok(r.get("id"))
+}
+
+/// Create a savings goal owned by `user_id`.
+pub async fn create_savings_goal(
+    pool: &PgPool,
+    user_id: Uuid,
+    title: &str,
+    target_amount: Decimal,
+    current_amount: Decimal,
+) -> Result<SavingsGoal, sqlx::Error> {
+    let r = sqlx::query(
+        r#"
+        INSERT INTO savings_goals (user_id, title, target_amount, current_amount)
+        VALUES ($1, $2, $3, $4)
+        RETURNING id, user_id, title, target_amount, current_amount, target_date
+        "#,
+    )
+    .bind(user_id)
+    .bind(title)
+    .bind(target_amount)
+    .bind(current_amount)
+    .fetch_one(pool)
+    .await?;
+    Ok(SavingsGoal {
+        id: r.get("id"),
+        user_id: r.get("user_id"),
+        title: r.get("title"),
+        target_amount: r.get("target_amount"),
+        current_amount: r.get("current_amount"),
+        target_date: r.get("target_date"),
+    })
+}
+
+/// Create a content planning item owned by `user_id`.
+pub async fn create_content_item(
+    pool: &PgPool,
+    user_id: Uuid,
+    title: &str,
+    platform: &str,
+    status: &str,
+) -> Result<ContentItem, sqlx::Error> {
+    let r = sqlx::query(
+        r#"
+        INSERT INTO content_items (user_id, title, platform, status)
+        VALUES ($1, $2, $3, $4)
+        RETURNING id, user_id, title, body, platform, status, scheduled_date, notes
+        "#,
+    )
+    .bind(user_id)
+    .bind(title)
+    .bind(platform)
+    .bind(status)
+    .fetch_one(pool)
+    .await?;
+    Ok(ContentItem {
+        id: r.get("id"),
+        user_id: r.get("user_id"),
+        title: r.get("title"),
+        body: r.get("body"),
+        platform: r.get("platform"),
+        status: r.get("status"),
+        scheduled_date: r.get("scheduled_date"),
+        notes: r.get("notes"),
+    })
+}
+
+/// Create a vision board card owned by `user_id`.
+pub async fn create_vision_item(
+    pool: &PgPool,
+    user_id: Uuid,
+    title: &str,
+    note: &str,
+    goal_id: Option<Uuid>,
+) -> Result<VisionBoardItem, sqlx::Error> {
+    let r = sqlx::query(
+        r#"
+        INSERT INTO vision_board_items (user_id, title, note, goal_id)
+        VALUES ($1, $2, $3, $4)
+        RETURNING id, user_id, title, note, image_url, goal_id, pos_x, pos_y, width, height
+        "#,
+    )
+    .bind(user_id)
+    .bind(title)
+    .bind(note)
+    .bind(goal_id)
+    .fetch_one(pool)
+    .await?;
+    Ok(VisionBoardItem {
+        id: r.get("id"),
+        user_id: r.get("user_id"),
+        title: r.get("title"),
+        note: r.get("note"),
+        image_url: r.get("image_url"),
+        goal_id: r.get("goal_id"),
+        pos_x: r.get("pos_x"),
+        pos_y: r.get("pos_y"),
+        width: r.get("width"),
+        height: r.get("height"),
+    })
+}
+
+/// Upsert a monthly reset reflection owned by `user_id`.
+pub async fn upsert_monthly_reset(
+    pool: &PgPool,
+    user_id: Uuid,
+    month_year: &str,
+    achievements: &str,
+    lessons: &str,
+    next_priorities: &str,
+) -> Result<MonthlyReset, sqlx::Error> {
+    let r = sqlx::query(
+        r#"
+        INSERT INTO monthly_resets (user_id, month_year, achievements, lessons, next_priorities)
+        VALUES ($1, $2, $3, $4, $5)
+        ON CONFLICT (user_id, month_year)
+        DO UPDATE SET achievements = EXCLUDED.achievements,
+                      lessons = EXCLUDED.lessons,
+                      next_priorities = EXCLUDED.next_priorities,
+                      updated_at = NOW()
+        RETURNING id, user_id, month_year, achievements, challenges, habit_reflection,
+                  goal_reflection, financial_reflection, lessons, next_priorities, updated_at
+        "#,
+    )
+    .bind(user_id)
+    .bind(month_year)
+    .bind(achievements)
+    .bind(lessons)
+    .bind(next_priorities)
+    .fetch_one(pool)
+    .await?;
+    Ok(MonthlyReset {
+        id: r.get("id"),
+        user_id: r.get("user_id"),
+        month_year: r.get("month_year"),
+        achievements: r.get("achievements"),
+        challenges: r.get("challenges"),
+        habit_reflection: r.get("habit_reflection"),
+        goal_reflection: r.get("goal_reflection"),
+        financial_reflection: r.get("financial_reflection"),
+        lessons: r.get("lessons"),
+        next_priorities: r.get("next_priorities"),
+        updated_at: r.get("updated_at"),
+    })
 }
