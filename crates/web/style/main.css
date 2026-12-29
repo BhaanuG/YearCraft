@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Doto:wght@600;700&family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;1,9..144,400&family=Manrope:wght@400;500;600;700&family=Syne:wght@700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Doto:wght@600;700&family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;1,9..144,400&family=Manrope:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap');
 
 :root {
   --yc-color-1: #e0c3fc;
@@ -17,7 +17,7 @@
   --yc-success: #10b981;
   --yc-radius-lg: 22px;
   --yc-radius-md: 12px;
-  --yc-font-brand: 'Syne', 'Manrope', sans-serif;
+  --yc-font-brand: 'Space Grotesk', 'Manrope', sans-serif;
   --yc-font-serif: 'Fraunces', Georgia, serif;
   --yc-font-sans: 'Manrope', system-ui, -apple-system, sans-serif;
   --yc-font-doto: 'Doto', monospace;
@@ -115,34 +115,25 @@ h3 { font-size: 1.02rem; }
 }
 .yc-brand-name {
   font-family: var(--yc-font-brand);
-  font-size: 2rem;
-  font-weight: 800;
-  letter-spacing: -0.04em;
-  line-height: 0.98;
-  background: linear-gradient(135deg, #1e1b4b 0%, #4f46e5 65%, #7c3aed 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-}
-[data-theme="dark"] .yc-brand-name {
-  background: linear-gradient(135deg, #f8fafc 0%, #c4b5fd 60%, #93c5fd 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
+  font-size: 1.85rem;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1.02;
+  color: var(--yc-text);
 }
 .yc-brand-meta {
   display: flex;
   align-items: center;
   gap: 0.4rem;
-  margin-top: 0.35rem;
+  margin-top: 0.3rem;
 }
 .yc-brand-year {
   font-family: var(--yc-font-doto);
-  font-size: 0.76rem;
+  font-size: 0.78rem;
   line-height: 1;
   color: var(--yc-text-muted);
-  letter-spacing: 0.22em;
-  opacity: 0.8;
+  letter-spacing: 0.2em;
+  opacity: 0.75;
 }
 
 .yc-nav-link {

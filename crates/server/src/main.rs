@@ -19,18 +19,18 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 use yearcraft_web::{shell, App};
 
 async fn stylesheet() -> impl IntoResponse {
+    // In local development, read from disk so CSS changes appear on refresh without rebuilding.
+    let css = std::fs::read_to_string("crates/web/style/main.css")
+        .unwrap_or_else(|_| include_str!("../../web/style/main.css").to_string());
     (
         [
             (
                 header::CONTENT_TYPE,
                 HeaderValue::from_static("text/css; charset=utf-8"),
             ),
-            (
-                header::CACHE_CONTROL,
-                HeaderValue::from_static("public, max-age=300"),
-            ),
+            (header::CACHE_CONTROL, HeaderValue::from_static("no-cache")),
         ],
-        include_str!("../../web/style/main.css"),
+        css,
     )
 }
 
