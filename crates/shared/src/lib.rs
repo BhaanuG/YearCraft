@@ -418,6 +418,35 @@ pub struct FinanceSummary {
     pub net_balance: Decimal,
 }
 
+/// Supported display currencies for multi-region finance tracking.
+/// Tuple: (ISO code, symbol, display label, decimal places).
+pub const CURRENCIES: [(&str, &str, &str, u32); 10] = [
+    ("USD", "$", "USD ($) — US Dollar", 2),
+    ("INR", "₹", "INR (₹) — Indian Rupee", 2),
+    ("EUR", "€", "EUR (€) — Euro", 2),
+    ("GBP", "£", "GBP (£) — British Pound", 2),
+    ("JPY", "¥", "JPY (¥) — Japanese Yen", 0),
+    ("CAD", "C$", "CAD (C$) — Canadian Dollar", 2),
+    ("AUD", "A$", "AUD (A$) — Australian Dollar", 2),
+    ("SGD", "S$", "SGD (S$) — Singapore Dollar", 2),
+    ("AED", "AED ", "AED — UAE Dirham", 2),
+    ("CHF", "CHF ", "CHF — Swiss Franc", 2),
+];
+
+/// Format an exact `Decimal` amount with the chosen ISO currency code.
+pub fn format_money(amount: Decimal, code: &str) -> String {
+    let (_, symbol, _, dp) = CURRENCIES
+        .iter()
+        .find(|(c, _, _, _)| c.eq_ignore_ascii_case(code))
+        .copied()
+        .unwrap_or(CURRENCIES[0]);
+    if dp == 0 {
+        format!("{symbol}{:.0}", amount.round_dp(0))
+    } else {
+        format!("{symbol}{:.2}", amount.round_dp(dp))
+    }
+}
+
 /// Content planning item.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ContentItem {

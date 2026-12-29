@@ -10,12 +10,12 @@ use std::collections::BTreeMap;
 use uuid::Uuid;
 use yearcraft_shared::{
     calc::{build_year_dots, overall_goal_progress, savings_fill_percent},
-    CalendarEvent, ContentItem, CreateCalendarEventRequest, CreateGoalRequest, CreateHabitRequest,
-    CreateTaskRequest, CreateTransactionRequest, CreateWorkoutRequest, DailyMood,
-    FinancialTransaction, GoalItem, HabitItem, HealthLog, JournalEntry, MealItem, MonthlyReset,
-    MoodLevel, SavingsGoal, SessionInfo, TaskItem, ToggleHabitRequest, UpdateGoalProgressRequest,
-    UpsertHealthLogRequest, UpsertJournalRequest, UpsertMoodRequest, VisionBoardItem, WorkoutItem,
-    WORKOUT_TYPES,
+    format_money, CalendarEvent, ContentItem, CreateCalendarEventRequest, CreateGoalRequest,
+    CreateHabitRequest, CreateTaskRequest, CreateTransactionRequest, CreateWorkoutRequest,
+    DailyMood, FinancialTransaction, GoalItem, HabitItem, HealthLog, JournalEntry, MealItem,
+    MonthlyReset, MoodLevel, SavingsGoal, SessionInfo, TaskItem, ToggleHabitRequest,
+    UpdateGoalProgressRequest, UpsertHealthLogRequest, UpsertJournalRequest, UpsertMoodRequest,
+    VisionBoardItem, WorkoutItem, CURRENCIES, WORKOUT_TYPES,
 };
 
 #[derive(Serialize)]
@@ -722,6 +722,15 @@ pub fn FinancesPage() -> impl IntoView {
     let (amount_str, set_amount_str) = signal(String::new());
     let (is_income, set_is_income) = signal(true);
     let (target_str, set_target_str) = signal("1000.00".to_string());
+    let (currency, set_currency) = signal("USD".to_string());
+
+    let currency_symbol = move || {
+        CURRENCIES
+            .iter()
+            .find(|(c, _, _, _)| c.eq_ignore_ascii_case(&currency.get()))
+            .map(|(_, sym, _, _)| sym.trim().to_string())
+            .unwrap_or_else(|| "$".to_string())
+    };
 
     Effect::new(move |_| {
         if auth.user_id.get().is_some() {
@@ -833,12 +842,27 @@ pub fn FinancesPage() -> impl IntoView {
     view! {
         <div class="yc-grid-2">
             <GlassCard>
-                <h1>"Finances"</h1>
-                <p class="yc-muted">"Exact decimal tracking — zero floating-point drift."</p>
+                <div class="yc-card-header">
+                    <div>
+                        <h1>"Finances"</h1>
+                        <p class="yc-muted">"Exact decimal tracking — zero floating-point drift."</p>
+                    </div>
+                    <select
+                        class="yc-input"
+                        style="max-width:210px;flex:0 0 auto"
+                        aria-label="Select currency"
+                        prop:value=currency
+                        on:change=move |ev| set_currency.set(event_target_value(&ev))
+                    >
+                        {CURRENCIES.into_iter().map(|(code, _sym, label, _dp)| view! {
+                            <option value=code>{label}</option>
+                        }).collect_view()}
+                    </select>
+                </div>
                 <div class="yc-grid-3 yc-spacer-top">
-                    <div class="yc-subcard"><span class="yc-muted">"Income"</span><div class="yc-doto yc-big-num-sm">{move || format!("${:.2}", totals().0)}</div></div>
-                    <div class="yc-subcard"><span class="yc-muted">"Expenses"</span><div class="yc-doto yc-big-num-sm">{move || format!("${:.2}", totals().1)}</div></div>
-                    <div class="yc-subcard"><span class="yc-muted">"Net"</span><div class="yc-doto yc-big-num-sm">{move || format!("${:.2}", totals().2)}</div></div>
+                    <div class="yc-subcard"><span class="yc-muted">"Income"</span><div class="yc-doto yc-big-num-sm">{move || format_money(totals().0, &currency.get())}</div></div>
+                    <div class="yc-subcard"><span class="yc-muted">"Expenses"</span><div class="yc-doto yc-big-num-sm">{move || format_money(totals().1, &currency.get())}</div></div>
+                    <div class="yc-subcard"><span class="yc-muted">"Net"</span><div class="yc-doto yc-big-num-sm">{move || format_money(totals().2, &currency.get())}</div></div>
                 </div>
                 <form class="yc-inline-form yc-spacer-top" on:submit=add_tx>
                     <input type="text" class="yc-input" placeholder="Category" prop:value=category on:input=move |ev| set_category.set(event_target_value(&ev))/>
@@ -855,7 +879,10 @@ pub fn FinancesPage() -> impl IntoView {
                             <li class="yc-list-item">
                                 <span>{tx.category.clone()}</span>
                                 <div class="yc-check-row">
-                                    <span class="yc-doto">{if tx.is_income { format!("+${:.2}", tx.amount) } else { format!("-${:.2}", tx.amount) }}</span>
+                                    <span class="yc-doto">{move || {
+                                        let formatted = format_money(tx.amount, &currency.get());
+                                        if tx.is_income { format!("+{formatted}") } else { format!("-{formatted}") }
+                                    }}</span>
                                     <button
                                         type="button"
                                         class="yc-icon-btn"
@@ -879,7 +906,7 @@ pub fn FinancesPage() -> impl IntoView {
             <GlassCard>
                 <h2>"Savings Jar"</h2>
                 <div class="yc-inline-form">
-                    <label class="yc-muted">"Goal ($):"</label>
+                    <label class="yc-muted">{move || format!("Goal ({}):", currency_symbol())}</label>
                     <input type="text" class="yc-input" prop:value=target_str on:input=move |ev| set_target_str.set(event_target_value(&ev))/>
                     <button type="button" class="yc-btn yc-btn-primary" on:click=save_target>"Save"</button>
                 </div>
