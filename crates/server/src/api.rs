@@ -7,20 +7,26 @@ use crate::auth::{
     hash_password, hash_session_token, verify_password, SESSION_TTL_DAYS,
 };
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     Json,
 };
-use chrono::{Duration, Utc};
+use chrono::{Duration, NaiveDate, Utc};
+use serde::Deserialize;
 use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
 use yearcraft_shared::{
     calc::compute_finance_summary,
-    validation::{validate_email, validate_password, validate_title},
-    CreateTaskRequest, CreateTransactionRequest, LoginRequest, RegisterRequest,
-    UpdateGoalProgressRequest, UpsertJournalRequest, UpsertMoodRequest,
+    validation::{
+        validate_email, validate_hex_color, validate_image_url, validate_month_year,
+        validate_password, validate_title,
+    },
+    CreateCalendarEventRequest, CreateGoalRequest, CreateHabitRequest, CreateTaskRequest,
+    CreateTransactionRequest, CreateWorkoutRequest, LoginRequest, RegisterRequest,
+    ToggleHabitRequest, UpdateGoalProgressRequest, UpsertHealthLogRequest, UpsertJournalRequest,
+    UpsertMoodRequest, WORKOUT_TYPES,
 };
 
 #[derive(Clone)]
@@ -417,6 +423,974 @@ pub async fn create_transaction(
         Err(_) => json_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "Failed to create transaction.",
+        ),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct ToggleTaskBody {
+    pub completed: bool,
+}
+
+pub async fn update_task(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(task_id): Path<Uuid>,
+    Json(req): Json<ToggleTaskBody>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::update_task_completed(pool, user_id, task_id, req.completed).await {
+        Ok(Some(task)) => (StatusCode::OK, Json(task)).into_response(),
+        Ok(None) => json_error(StatusCode::NOT_FOUND, "Task not found."),
+        Err(_) => json_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed to update task."),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct DateQuery {
+    pub date: Option<NaiveDate>,
+}
+
+#[derive(Deserialize)]
+pub struct YearQuery {
+    pub year: Option<i32>,
+}
+
+pub async fn list_habits(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<DateQuery>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let today = q.date.unwrap_or_else(|| Utc::now().date_naive());
+    match yearcraft_db::list_habits(pool, user_id, today).await {
+        Ok(list) => (StatusCode::OK, Json(list)).into_response(),
+        Err(_) => json_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed to load habits."),
+    }
+}
+
+pub async fn create_habit(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<CreateHabitRequest>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let name = match validate_title(&req.name, 120) {
+        Ok(n) => n,
+        Err(e) => return json_error(StatusCode::BAD_REQUEST, &e.to_string()),
+    };
+    let icon = req.icon.unwrap_or_else(|| "spark".into());
+    let color = req
+        .color
+        .and_then(|c| validate_hex_color(&c).ok())
+        .unwrap_or_else(|| "#6366f1".into());
+    let target = req.target_per_week.unwrap_or(7).clamp(1, 7);
+    match yearcraft_db::create_habit(pool, user_id, &name, &icon, &color, target).await {
+        Ok(id) => (StatusCode::CREATED, Json(json!({ "id": id, "name": name }))).into_response(),
+        Err(_) => json_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed to create habit."),
+    }
+}
+
+pub async fn toggle_habit(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(habit_id): Path<Uuid>,
+    Json(req): Json<ToggleHabitRequest>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::toggle_habit_log(pool, user_id, habit_id, req.logged_on, req.completed)
+        .await
+    {
+        Ok(true) => (StatusCode::OK, Json(json!({ "ok": true }))).into_response(),
+        Ok(false) => json_error(StatusCode::NOT_FOUND, "Habit not found."),
+        Err(_) => json_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed to toggle habit."),
+    }
+}
+
+pub async fn delete_habit(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(habit_id): Path<Uuid>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::delete_habit(pool, user_id, habit_id).await {
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => json_error(StatusCode::NOT_FOUND, "Habit not found."),
+        Err(_) => json_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed to delete habit."),
+    }
+}
+
+pub async fn list_moods(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<YearQuery>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let year = q.year.unwrap_or(2027).clamp(2000, 2100);
+    match yearcraft_db::list_moods_for_year(pool, user_id, year).await {
+        Ok(moods) => (StatusCode::OK, Json(moods)).into_response(),
+        Err(_) => json_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed to load moods."),
+    }
+}
+
+pub async fn get_journal(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<DateQuery>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let date = q.date.unwrap_or_else(|| Utc::now().date_naive());
+    match yearcraft_db::get_journal_by_date(pool, user_id, date).await {
+        Ok(entry) => (StatusCode::OK, Json(entry)).into_response(),
+        Err(_) => json_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed to load journal."),
+    }
+}
+
+pub async fn list_calendar_events(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::list_calendar_events(pool, user_id).await {
+        Ok(list) => (StatusCode::OK, Json(list)).into_response(),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to load calendar events.",
+        ),
+    }
+}
+
+pub async fn create_calendar_event(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<CreateCalendarEventRequest>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let title = match validate_title(&req.title, 200) {
+        Ok(t) => t,
+        Err(e) => return json_error(StatusCode::BAD_REQUEST, &e.to_string()),
+    };
+    let cat = req.category.unwrap_or_else(|| "general".into());
+    match yearcraft_db::create_calendar_event(pool, user_id, &title, req.event_date, &cat).await {
+        Ok(ev) => (StatusCode::CREATED, Json(ev)).into_response(),
+        Err(_) => json_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed to create event."),
+    }
+}
+
+pub async fn delete_calendar_event(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(event_id): Path<Uuid>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::delete_calendar_event(pool, user_id, event_id).await {
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => json_error(StatusCode::NOT_FOUND, "Event not found."),
+        Err(_) => json_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed to delete event."),
+    }
+}
+
+pub async fn get_health_log(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<DateQuery>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let date = q.date.unwrap_or_else(|| Utc::now().date_naive());
+    match yearcraft_db::get_health_log(pool, user_id, date).await {
+        Ok(log) => (StatusCode::OK, Json(log)).into_response(),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to load health log.",
+        ),
+    }
+}
+
+pub async fn upsert_health_log(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<UpsertHealthLogRequest>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::upsert_health_log_full(
+        pool,
+        user_id,
+        req.logged_on,
+        req.water_glasses,
+        req.sleep_hours,
+        req.sleep_quality,
+        req.steps,
+    )
+    .await
+    {
+        Ok(log) => (StatusCode::OK, Json(log)).into_response(),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to save health log.",
+        ),
+    }
+}
+
+pub async fn list_workouts(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::list_workouts(pool, user_id).await {
+        Ok(list) => (StatusCode::OK, Json(list)).into_response(),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to load workouts.",
+        ),
+    }
+}
+
+pub async fn create_workout(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<CreateWorkoutRequest>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let wt = if WORKOUT_TYPES.contains(&req.workout_type.as_str()) {
+        req.workout_type.as_str()
+    } else {
+        "Other"
+    };
+    match yearcraft_db::create_workout(
+        pool,
+        user_id,
+        req.logged_on,
+        wt,
+        req.duration_minutes,
+        req.calories,
+        req.notes.as_deref(),
+    )
+    .await
+    {
+        Ok(w) => (StatusCode::CREATED, Json(w)).into_response(),
+        Err(_) => json_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed to log workout."),
+    }
+}
+
+pub async fn delete_workout(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(workout_id): Path<Uuid>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::delete_workout(pool, user_id, workout_id).await {
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => json_error(StatusCode::NOT_FOUND, "Workout not found."),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to delete workout.",
+        ),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct CreateMealBody {
+    pub logged_on: NaiveDate,
+    pub meal_type: String,
+    pub description: String,
+}
+
+#[derive(Deserialize)]
+pub struct ToggleMealBody {
+    pub checked: bool,
+}
+
+pub async fn list_meals(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::list_meals(pool, user_id).await {
+        Ok(list) => (StatusCode::OK, Json(list)).into_response(),
+        Err(_) => json_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed to load meals."),
+    }
+}
+
+pub async fn create_meal(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<CreateMealBody>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let desc = match validate_title(&req.description, 240) {
+        Ok(d) => d,
+        Err(e) => return json_error(StatusCode::BAD_REQUEST, &e.to_string()),
+    };
+    match yearcraft_db::create_meal(pool, user_id, req.logged_on, &req.meal_type, &desc).await {
+        Ok(m) => (StatusCode::CREATED, Json(m)).into_response(),
+        Err(_) => json_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed to add meal."),
+    }
+}
+
+pub async fn toggle_meal(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(meal_id): Path<Uuid>,
+    Json(req): Json<ToggleMealBody>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::toggle_meal(pool, user_id, meal_id, req.checked).await {
+        Ok(true) => (StatusCode::OK, Json(json!({ "ok": true }))).into_response(),
+        Ok(false) => json_error(StatusCode::NOT_FOUND, "Meal not found."),
+        Err(_) => json_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed to update meal."),
+    }
+}
+
+pub async fn delete_meal(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(meal_id): Path<Uuid>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::delete_meal(pool, user_id, meal_id).await {
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => json_error(StatusCode::NOT_FOUND, "Meal not found."),
+        Err(_) => json_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed to delete meal."),
+    }
+}
+
+pub async fn create_goal(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<CreateGoalRequest>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let title = match validate_title(&req.title, 200) {
+        Ok(t) => t,
+        Err(e) => return json_error(StatusCode::BAD_REQUEST, &e.to_string()),
+    };
+    let cat = req.category.unwrap_or_else(|| "personal".into());
+    let is_primary = req.is_primary.unwrap_or(false);
+    match yearcraft_db::create_goal(pool, user_id, &title, &cat, is_primary).await {
+        Ok(id) => (
+            StatusCode::CREATED,
+            Json(json!({ "id": id, "title": title, "category": cat, "progress": 0 })),
+        )
+            .into_response(),
+        Err(_) => json_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed to create goal."),
+    }
+}
+
+pub async fn delete_goal(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(goal_id): Path<Uuid>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::delete_goal(pool, user_id, goal_id).await {
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => json_error(StatusCode::NOT_FOUND, "Goal not found."),
+        Err(_) => json_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed to delete goal."),
+    }
+}
+
+pub async fn list_transactions(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::list_transactions(pool, user_id).await {
+        Ok(txs) => (StatusCode::OK, Json(txs)).into_response(),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to load transactions.",
+        ),
+    }
+}
+
+pub async fn delete_transaction(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(tx_id): Path<Uuid>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::delete_transaction(pool, user_id, tx_id).await {
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => json_error(StatusCode::NOT_FOUND, "Transaction not found."),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to delete transaction.",
+        ),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct UpsertSavingsTargetBody {
+    pub title: Option<String>,
+    pub target_amount: rust_decimal::Decimal,
+}
+
+pub async fn list_savings_goals(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::list_savings_goals(pool, user_id).await {
+        Ok(list) => (StatusCode::OK, Json(list)).into_response(),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to load savings goals.",
+        ),
+    }
+}
+
+pub async fn upsert_savings_goal(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<UpsertSavingsTargetBody>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    if req.target_amount <= rust_decimal::Decimal::ZERO {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "Target amount must be greater than zero.",
+        );
+    }
+    let title = req
+        .title
+        .filter(|t| !t.trim().is_empty())
+        .unwrap_or_else(|| "2027 Savings Goal".into());
+    match yearcraft_db::upsert_primary_savings_goal(pool, user_id, &title, req.target_amount).await
+    {
+        Ok(g) => (StatusCode::OK, Json(g)).into_response(),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to save savings goal.",
+        ),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct CreateContentBody {
+    pub title: String,
+    pub platform: String,
+    pub status: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct UpdateContentStatusBody {
+    pub status: String,
+}
+
+pub async fn list_content_items(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::list_content_items(pool, user_id).await {
+        Ok(list) => (StatusCode::OK, Json(list)).into_response(),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to load content items.",
+        ),
+    }
+}
+
+pub async fn create_content_item(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<CreateContentBody>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let title = match validate_title(&req.title, 200) {
+        Ok(t) => t,
+        Err(e) => return json_error(StatusCode::BAD_REQUEST, &e.to_string()),
+    };
+    let status = req.status.unwrap_or_else(|| "idea".into()).to_lowercase();
+    match yearcraft_db::create_content_item(pool, user_id, &title, &req.platform, &status).await {
+        Ok(item) => (StatusCode::CREATED, Json(item)).into_response(),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to create content item.",
+        ),
+    }
+}
+
+pub async fn update_content_status(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(item_id): Path<Uuid>,
+    Json(req): Json<UpdateContentStatusBody>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::update_content_status(pool, user_id, item_id, &req.status).await {
+        Ok(true) => (StatusCode::OK, Json(json!({ "ok": true }))).into_response(),
+        Ok(false) => json_error(StatusCode::NOT_FOUND, "Content item not found."),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to update content item.",
+        ),
+    }
+}
+
+pub async fn delete_content_item(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(item_id): Path<Uuid>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::delete_content_item(pool, user_id, item_id).await {
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => json_error(StatusCode::NOT_FOUND, "Content item not found."),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to delete content item.",
+        ),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct CreateVisionBody {
+    pub title: String,
+    pub note: String,
+    pub image_url: Option<String>,
+}
+
+pub async fn list_vision_items(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::list_vision_items(pool, user_id).await {
+        Ok(list) => (StatusCode::OK, Json(list)).into_response(),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to load vision board.",
+        ),
+    }
+}
+
+pub async fn create_vision_item(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<CreateVisionBody>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let title = match validate_title(&req.title, 160) {
+        Ok(t) => t,
+        Err(e) => return json_error(StatusCode::BAD_REQUEST, &e.to_string()),
+    };
+    let img = match req
+        .image_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(raw) => match validate_image_url(raw) {
+            Ok(v) => Some(v),
+            Err(e) => return json_error(StatusCode::BAD_REQUEST, &e.to_string()),
+        },
+        None => None,
+    };
+    match yearcraft_db::create_vision_item_with_image(
+        pool,
+        user_id,
+        &title,
+        req.note.trim(),
+        img.as_deref(),
+    )
+    .await
+    {
+        Ok(item) => (StatusCode::CREATED, Json(item)).into_response(),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to create vision card.",
+        ),
+    }
+}
+
+pub async fn delete_vision_item(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(item_id): Path<Uuid>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::delete_vision_item(pool, user_id, item_id).await {
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => json_error(StatusCode::NOT_FOUND, "Vision card not found."),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to delete vision card.",
+        ),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct UpsertMonthlyResetBody {
+    pub month_year: String,
+    pub achievements: String,
+    pub challenges: String,
+    pub lessons: String,
+    pub next_priorities: String,
+}
+
+pub async fn list_monthly_resets(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::list_monthly_resets(pool, user_id).await {
+        Ok(list) => (StatusCode::OK, Json(list)).into_response(),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to load monthly resets.",
+        ),
+    }
+}
+
+pub async fn upsert_monthly_reset(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<UpsertMonthlyResetBody>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let my = match validate_month_year(&req.month_year) {
+        Ok(m) => m,
+        Err(e) => return json_error(StatusCode::BAD_REQUEST, &e.to_string()),
+    };
+    match yearcraft_db::upsert_monthly_reset_full(
+        pool,
+        user_id,
+        &my,
+        req.achievements.trim(),
+        req.challenges.trim(),
+        req.lessons.trim(),
+        req.next_priorities.trim(),
+    )
+    .await
+    {
+        Ok(entry) => (StatusCode::OK, Json(entry)).into_response(),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to save monthly reset.",
+        ),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct UpdatePreferencesBody {
+    pub display_name: String,
+    pub year_word: String,
+    pub primary_color: String,
+    pub secondary_color: String,
+    pub theme_mode: String,
+    pub scene_preference: Option<String>,
+    pub reduced_motion: bool,
+    pub onboarding_completed: Option<bool>,
+}
+
+pub async fn update_preferences(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<UpdatePreferencesBody>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let c1 = match validate_hex_color(&req.primary_color) {
+        Ok(c) => c,
+        Err(e) => return json_error(StatusCode::BAD_REQUEST, &e.to_string()),
+    };
+    let c2 = match validate_hex_color(&req.secondary_color) {
+        Ok(c) => c,
+        Err(e) => return json_error(StatusCode::BAD_REQUEST, &e.to_string()),
+    };
+    let theme = match req.theme_mode.as_str() {
+        "light" | "dark" | "system" => req.theme_mode.as_str(),
+        _ => "light",
+    };
+    let scene = match req.scene_preference.as_deref().unwrap_or("auto") {
+        s @ ("auto" | "dawn" | "morning" | "afternoon" | "sunset" | "night") => s,
+        _ => "auto",
+    };
+    let year_word = if req.year_word.trim().is_empty() {
+        "Bloom".to_string()
+    } else {
+        req.year_word.trim().chars().take(32).collect()
+    };
+    match yearcraft_db::update_preferences(
+        pool,
+        user_id,
+        req.display_name.trim(),
+        &year_word,
+        &c1,
+        &c2,
+        theme,
+        scene,
+        req.reduced_motion,
+        req.onboarding_completed.unwrap_or(true),
+    )
+    .await
+    {
+        Ok(prefs) => (StatusCode::OK, Json(prefs)).into_response(),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to save preferences.",
+        ),
+    }
+}
+
+pub async fn list_sessions(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::list_user_sessions(pool, user_id, Some(sid)).await {
+        Ok(list) => (StatusCode::OK, Json(list)).into_response(),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to load sessions.",
+        ),
+    }
+}
+
+pub async fn revoke_session(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(session_id): Path<Uuid>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::revoke_user_session(pool, user_id, session_id).await {
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => json_error(StatusCode::NOT_FOUND, "Session not found."),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to revoke session.",
         ),
     }
 }

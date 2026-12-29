@@ -121,14 +121,77 @@ async fn main() {
         .route("/api/auth/login", post(api::login))
         .route("/api/auth/logout", post(api::logout))
         .route("/api/auth/me", get(api::me))
+        .route("/api/auth/sessions", get(api::list_sessions))
+        .route("/api/auth/sessions/:id", delete(api::revoke_session))
+        .route("/api/preferences", put(api::update_preferences))
         .route("/api/tasks", get(api::list_tasks).post(api::create_task))
-        .route("/api/tasks/:id", delete(api::delete_task))
-        .route("/api/mood", put(api::upsert_mood))
-        .route("/api/journal", put(api::upsert_journal))
-        .route("/api/goals", get(api::list_goals))
+        .route(
+            "/api/tasks/:id",
+            patch(api::update_task).delete(api::delete_task),
+        )
+        .route("/api/habits", get(api::list_habits).post(api::create_habit))
+        .route("/api/habits/:id/toggle", put(api::toggle_habit))
+        .route("/api/habits/:id", delete(api::delete_habit))
+        .route("/api/mood", get(api::list_moods).put(api::upsert_mood))
+        .route(
+            "/api/journal",
+            get(api::get_journal).put(api::upsert_journal),
+        )
+        .route(
+            "/api/calendar/events",
+            get(api::list_calendar_events).post(api::create_calendar_event),
+        )
+        .route(
+            "/api/calendar/events/:id",
+            delete(api::delete_calendar_event),
+        )
+        .route(
+            "/api/health-logs",
+            get(api::get_health_log).put(api::upsert_health_log),
+        )
+        .route(
+            "/api/workouts",
+            get(api::list_workouts).post(api::create_workout),
+        )
+        .route("/api/workouts/:id", delete(api::delete_workout))
+        .route("/api/meals", get(api::list_meals).post(api::create_meal))
+        .route(
+            "/api/meals/:id",
+            patch(api::toggle_meal).delete(api::delete_meal),
+        )
+        .route("/api/goals", get(api::list_goals).post(api::create_goal))
+        .route("/api/goals/:id", delete(api::delete_goal))
         .route("/api/goals/:id/progress", patch(api::update_goal_progress))
         .route("/api/finances/summary", get(api::finance_summary))
-        .route("/api/finances/transactions", post(api::create_transaction))
+        .route(
+            "/api/finances/transactions",
+            get(api::list_transactions).post(api::create_transaction),
+        )
+        .route(
+            "/api/finances/transactions/:id",
+            delete(api::delete_transaction),
+        )
+        .route(
+            "/api/finances/savings-goals",
+            get(api::list_savings_goals).put(api::upsert_savings_goal),
+        )
+        .route(
+            "/api/content",
+            get(api::list_content_items).post(api::create_content_item),
+        )
+        .route(
+            "/api/content/:id",
+            patch(api::update_content_status).delete(api::delete_content_item),
+        )
+        .route(
+            "/api/vision-board",
+            get(api::list_vision_items).post(api::create_vision_item),
+        )
+        .route("/api/vision-board/:id", delete(api::delete_vision_item))
+        .route(
+            "/api/monthly-resets",
+            get(api::list_monthly_resets).put(api::upsert_monthly_reset),
+        )
         .with_state(api_state);
 
     let leptos_options = match get_configuration(Some("Cargo.toml")) {

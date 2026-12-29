@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Doto:wght@600;700&family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;1,9..144,400&family=Manrope:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;0,700;1,600&family=Doto:wght@600;700&family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;1,9..144,400&family=Manrope:wght@400;500;600;700&display=swap');
 
 :root {
   --yc-color-1: #e0c3fc;
@@ -17,6 +17,7 @@
   --yc-success: #10b981;
   --yc-radius-lg: 22px;
   --yc-radius-md: 12px;
+  --yc-font-brand: 'Cormorant Garamond', Georgia, serif;
   --yc-font-serif: 'Fraunces', Georgia, serif;
   --yc-font-sans: 'Manrope', system-ui, -apple-system, sans-serif;
   --yc-font-doto: 'Doto', monospace;
@@ -108,18 +109,30 @@ h3 { font-size: 1.02rem; }
 }
 
 .yc-brand {
-  padding: 0 0.75rem 1.1rem;
+  padding: 0 0.75rem 1.05rem;
   border-bottom: 1px solid rgba(148, 163, 184, 0.22);
   margin-bottom: 0.5rem;
 }
-.yc-brand-year { font-family: var(--yc-font-doto); font-size: 1.7rem; line-height: 1; }
-.yc-brand-word {
-  font-size: 0.72rem;
+.yc-brand-name {
+  font-family: var(--yc-font-brand);
+  font-size: 1.75rem;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.16em;
-  color: var(--yc-text-muted);
+  letter-spacing: -0.01em;
+  line-height: 1.05;
+  color: var(--yc-text);
+}
+.yc-brand-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
   margin-top: 0.25rem;
+}
+.yc-brand-year {
+  font-family: var(--yc-font-doto);
+  font-size: 0.92rem;
+  line-height: 1;
+  color: var(--yc-text-muted);
+  letter-spacing: 0.06em;
 }
 
 .yc-nav-link {
@@ -380,5 +393,93 @@ input[type="color"].yc-input::-webkit-color-swatch { border: none; border-radius
     z-index: 50;
   }
   .yc-brand { display: none; }
+  .yc-sidebar-footer { margin-top: 0; margin-left: 0.5rem; border-top: none; padding-top: 0; flex-shrink: 0; }
   .yc-nav-link { flex-shrink: 0; padding: 0.48rem 0.72rem; font-size: 0.82rem; }
+}
+
+/* Account, Modal, Toast & Dark-Mode Refinements */
+.yc-sidebar-footer {
+  margin-top: auto;
+  padding-top: 0.85rem;
+  border-top: 1px solid rgba(148, 163, 184, 0.22);
+}
+.yc-full-btn { width: 100%; justify-content: center; }
+.yc-btn-sm { padding: 0.35rem 0.65rem; font-size: 0.78rem; }
+.yc-account-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.35rem 0.45rem;
+}
+.yc-ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.yc-stack { display: flex; flex-direction: column; gap: 0.75rem; }
+.yc-toast {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.75rem 1.1rem;
+  border-radius: var(--yc-radius-md);
+  border-left: 4px solid var(--yc-accent);
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+.yc-error-box {
+  background: rgba(239, 68, 68, 0.12);
+  color: #b91c1c;
+  border: 1px solid rgba(239, 68, 68, 0.28);
+  padding: 0.6rem 0.85rem;
+  border-radius: var(--yc-radius-md);
+  font-size: 0.86rem;
+}
+[data-theme="dark"] .yc-error-box {
+  background: rgba(239, 68, 68, 0.2);
+  color: #fecaca;
+}
+.yc-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.42);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  z-index: 100;
+}
+.yc-modal-card {
+  width: 100%;
+  max-width: 440px;
+}
+[data-theme="dark"] .yc-input,
+[data-theme="dark"] .yc-textarea,
+[data-theme="dark"] .yc-btn,
+[data-theme="dark"] .yc-subcard,
+[data-theme="dark"] .yc-list-item,
+[data-theme="dark"] .yc-cal-cell,
+[data-theme="dark"] .yc-mood-btn {
+  background: rgba(30, 41, 59, 0.76);
+  color: var(--yc-text);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+[data-theme="dark"] .yc-btn-primary {
+  background: var(--yc-accent);
+  color: #ffffff;
+}
+[data-theme="dark"] .yc-tab.active {
+  background: rgba(51, 65, 85, 0.95);
+  color: #f8fafc;
+}
+[data-reduced-motion="true"] *,
+[data-reduced-motion="true"] *::before,
+[data-reduced-motion="true"] *::after {
+  animation: none !important;
+  transition: none !important;
 }

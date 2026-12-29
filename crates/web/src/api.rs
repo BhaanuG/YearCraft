@@ -1,0 +1,157 @@
+//! Lightweight typed HTTP API client for WASM hydration with same-origin HttpOnly cookies.
+
+use serde::{de::DeserializeOwned, Serialize};
+
+#[cfg(feature = "hydrate")]
+use gloo_net::http::{Method, RequestBuilder};
+#[cfg(feature = "hydrate")]
+use web_sys::RequestCredentials;
+
+#[cfg(feature = "hydrate")]
+async fn extract_error(resp: gloo_net::http::Response) -> String {
+    let status = resp.status();
+    if let Ok(json) = resp.json::<serde_json::Value>().await {
+        if let Some(msg) = json.get("error").and_then(|v| v.as_str()) {
+            return msg.to_string();
+        }
+    }
+    if status == 401 {
+        "Please sign in to save your data.".to_string()
+    } else {
+        format!("Request failed (HTTP {status})")
+    }
+}
+
+#[cfg(feature = "hydrate")]
+pub async fn get_json<T: DeserializeOwned>(url: &str) -> Result<T, String> {
+    let resp = RequestBuilder::new(url)
+        .method(Method::GET)
+        .credentials(RequestCredentials::SameOrigin)
+        .send()
+        .await
+        .map_err(|e| format!("Network error: {e}"))?;
+    if !resp.ok() {
+        return Err(extract_error(resp).await);
+    }
+    resp.json::<T>()
+        .await
+        .map_err(|e| format!("Invalid response: {e}"))
+}
+
+#[cfg(not(feature = "hydrate"))]
+pub async fn get_json<T: DeserializeOwned>(_url: &str) -> Result<T, String> {
+    Err("Client-only call".into())
+}
+
+#[cfg(feature = "hydrate")]
+pub async fn send_json<B: Serialize, T: DeserializeOwned>(
+    method: &str,
+    url: &str,
+    body: &B,
+) -> Result<T, String> {
+    let m = match method {
+        "POST" => Method::POST,
+        "PUT" => Method::PUT,
+        "PATCH" => Method::PATCH,
+        _ => Method::POST,
+    };
+    let req = RequestBuilder::new(url)
+        .method(m)
+        .credentials(RequestCredentials::SameOrigin)
+        .header("content-type", "application/json")
+        .json(body)
+        .map_err(|e| format!("Serialize error: {e}"))?;
+    let resp = req
+        .send()
+        .await
+        .map_err(|e| format!("Network error: {e}"))?;
+    if !resp.ok() {
+        return Err(extract_error(resp).await);
+    }
+    resp.json::<T>()
+        .await
+        .map_err(|e| format!("Invalid response: {e}"))
+}
+
+#[cfg(not(feature = "hydrate"))]
+pub async fn send_json<B: Serialize, T: DeserializeOwned>(
+    _method: &str,
+    _url: &str,
+    _body: &B,
+) -> Result<T, String> {
+    Err("Client-only call".into())
+}
+
+#[cfg(feature = "hydrate")]
+pub async fn send_empty(method: &str, url: &str) -> Result<(), String> {
+    let m = match method {
+        "DELETE" => Method::DELETE,
+        "POST" => Method::POST,
+        _ => Method::DELETE,
+    };
+    let resp = RequestBuilder::new(url)
+        .method(m)
+        .credentials(RequestCredentials::SameOrigin)
+        .send()
+        .await
+        .map_err(|e| format!("Network error: {e}"))?;
+    if !resp.ok() {
+        return Err(extract_error(resp).await);
+    }
+    Ok(())
+}
+
+#[cfg(not(feature = "hydrate"))]
+pub async fn send_empty(_method: &str, _url: &str) -> Result<(), String> {
+    Err("Client-only call".into())
+}
+
+/// Apply theme mode (`light` / `dark`), custom 2-color gradient, and reduced-motion on `<html>`.
+#[cfg(feature = "hydrate")]
+pub fn apply_theme_to_dom(theme_mode: &str, color_1: &str, color_2: &str, reduced_motion: bool) {
+    use wasm_bindgen::JsCast;
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let Some(doc) = window.document() else {
+        return;
+    };
+    let Some(root) = doc.document_element() else {
+        return;
+    };
+    let _ = root.set_attribute("data-theme", theme_mode);
+    let _ = root.set_attribute(
+        "data-reduced-motion",
+        if reduced_motion { "true" } else { "false" },
+    );
+    if let Ok(html_el) = root.dyn_into::<web_sys::HtmlElement>() {
+        let style = html_el.style();
+        let _ = style.set_property("--yc-color-1", color_1);
+        let _ = style.set_property("--yc-color-2", color_2);
+    }
+}
+
+#[cfg(not(feature = "hydrate"))]
+pub fn apply_theme_to_dom(
+    _theme_mode: &str,
+    _color_1: &str,
+    _color_2: &str,
+    _reduced_motion: bool,
+) {
+}
+
+/// Spawn an async browser task on the WASM executor (no-op on SSR).
+#[cfg(feature = "hydrate")]
+pub fn spawn<F>(fut: F)
+where
+    F: std::future::Future<Output = ()> + 'static,
+{
+    wasm_bindgen_futures::spawn_local(fut);
+}
+
+#[cfg(not(feature = "hydrate"))]
+pub fn spawn<F>(_fut: F)
+where
+    F: std::future::Future<Output = ()> + 'static,
+{
+}

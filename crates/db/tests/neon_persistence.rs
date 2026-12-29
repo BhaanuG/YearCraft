@@ -371,11 +371,9 @@ async fn neon_schema_persistence_and_user_isolation() {
     let goal_a = yearcraft_db::create_goal(&pool, ua.id, "Run 5K", "Health", true)
         .await
         .expect("create goal");
-    assert!(
-        yearcraft_db::update_goal_progress(&pool, ua.id, goal_a, 40)
-            .await
-            .unwrap()
-    );
+    assert!(yearcraft_db::update_goal_progress(&pool, ua.id, goal_a, 40)
+        .await
+        .unwrap());
     assert!(
         !yearcraft_db::update_goal_progress(&pool, ub.id, goal_a, 100)
             .await
@@ -392,7 +390,10 @@ async fn neon_schema_persistence_and_user_isolation() {
     )
     .await
     .expect("create savings goal");
-    assert_eq!(sg.current_amount, Decimal::from_str_exact("1250.00").unwrap());
+    assert_eq!(
+        sg.current_amount,
+        Decimal::from_str_exact("1250.00").unwrap()
+    );
 
     yearcraft_db::create_content_item(&pool, ua.id, "2027 Review Post", "blog", "draft")
         .await

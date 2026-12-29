@@ -320,6 +320,16 @@ pub struct CreateWorkoutRequest {
     pub notes: Option<String>,
 }
 
+/// Meal or grocery checklist item.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MealItem {
+    pub id: Uuid,
+    pub logged_on: NaiveDate,
+    pub meal_type: String,
+    pub description: String,
+    pub checked: bool,
+}
+
 /// Goal and milestone items.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GoalMilestone {

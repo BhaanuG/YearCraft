@@ -963,3 +963,798 @@ pub async fn upsert_monthly_reset(
         updated_at: r.get("updated_at"),
     })
 }
+
+/// Update user preferences scoped strictly by `user_id`.
+#[allow(clippy::too_many_arguments)]
+pub async fn update_preferences(
+    pool: &PgPool,
+    user_id: Uuid,
+    display_name: &str,
+    year_word: &str,
+    primary_color: &str,
+    secondary_color: &str,
+    theme_mode: &str,
+    scene_preference: &str,
+    reduced_motion: bool,
+    onboarding_completed: bool,
+) -> Result<UserPreferences, sqlx::Error> {
+    let r = sqlx::query(
+        r#"
+        UPDATE user_preferences
+        SET display_name = $2,
+            year_word = $3,
+            primary_color = $4,
+            secondary_color = $5,
+            theme_mode = $6,
+            scene_preference = $7,
+            reduced_motion = $8,
+            onboarding_completed = $9,
+            updated_at = NOW()
+        WHERE user_id = $1
+        RETURNING user_id, display_name, year_word, primary_color, secondary_color,
+                  theme_mode, scene_preference, reduced_motion, timezone,
+                  onboarding_completed, notifications_enabled
+        "#,
+    )
+    .bind(user_id)
+    .bind(display_name)
+    .bind(year_word)
+    .bind(primary_color)
+    .bind(secondary_color)
+    .bind(theme_mode)
+    .bind(scene_preference)
+    .bind(reduced_motion)
+    .bind(onboarding_completed)
+    .fetch_one(pool)
+    .await?;
+
+    Ok(UserPreferences {
+        user_id: r.get("user_id"),
+        display_name: r.get("display_name"),
+        year_word: r.get("year_word"),
+        primary_color: r.get("primary_color"),
+        secondary_color: r.get("secondary_color"),
+        theme_mode: r.get("theme_mode"),
+        scene_preference: r.get("scene_preference"),
+        reduced_motion: r.get("reduced_motion"),
+        timezone: r.get("timezone"),
+        onboarding_completed: r.get("onboarding_completed"),
+        notifications_enabled: r.get("notifications_enabled"),
+    })
+}
+
+/// Update task completion or title scoped by `user_id`.
+pub async fn update_task_completed(
+    pool: &PgPool,
+    user_id: Uuid,
+    task_id: Uuid,
+    completed: bool,
+) -> Result<Option<TaskItem>, sqlx::Error> {
+    let r = sqlx::query(
+        r#"
+        UPDATE tasks
+        SET completed = $3,
+            completed_at = CASE WHEN $3 THEN COALESCE(completed_at, NOW()) ELSE NULL END,
+            updated_at = NOW()
+        WHERE id = $1 AND user_id = $2
+        RETURNING id, user_id, title, notes, completed, priority, due_date,
+                  completed_at, sort_order, created_at
+        "#,
+    )
+    .bind(task_id)
+    .bind(user_id)
+    .bind(completed)
+    .fetch_optional(pool)
+    .await?;
+
+    Ok(r.map(|r| TaskItem {
+        id: r.get("id"),
+        user_id: r.get("user_id"),
+        title: r.get("title"),
+        notes: r.get("notes"),
+        completed: r.get("completed"),
+        priority: r.get("priority"),
+        due_date: r.get("due_date"),
+        completed_at: r.get("completed_at"),
+        sort_order: r.get("sort_order"),
+        created_at: r.get("created_at"),
+    }))
+}
+
+/// List habits with today's completion flag and current consecutive streak.
+pub async fn list_habits(
+    pool: &PgPool,
+    user_id: Uuid,
+    today: NaiveDate,
+) -> Result<Vec<yearcraft_shared::HabitItem>, sqlx::Error> {
+    let rows = sqlx::query(
+        r#"
+        SELECT id, user_id, name, icon, color, target_per_week, active, sort_order
+        FROM habits
+        WHERE user_id = $1 AND active = TRUE
+        ORDER BY sort_order ASC, created_at ASC
+        "#,
+    )
+    .bind(user_id)
+    .fetch_all(pool)
+    .await?;
+
+    let logs = sqlx::query(
+        r#"
+        SELECT habit_id, logged_on
+        FROM habit_logs
+        WHERE user_id = $1 AND completed = TRUE AND logged_on >= $2
+        ORDER BY logged_on DESC
+        "#,
+    )
+    .bind(user_id)
+    .bind(today - chrono::Duration::days(60))
+    .fetch_all(pool)
+    .await?;
+
+    let mut by_habit: std::collections::HashMap<Uuid, std::collections::HashSet<NaiveDate>> =
+        std::collections::HashMap::new();
+    for l in logs {
+        let hid: Uuid = l.get("habit_id");
+        let d: NaiveDate = l.get("logged_on");
+        by_habit.entry(hid).or_default().insert(d);
+    }
+
+    Ok(rows
+        .into_iter()
+        .map(|r| {
+            let hid: Uuid = r.get("id");
+            let dates = by_habit.get(&hid);
+            let completed_today = dates.map(|s| s.contains(&today)).unwrap_or(false);
+            let mut streak = 0u32;
+            if let Some(set) = dates {
+                let mut cursor = if completed_today {
+                    today
+                } else {
+                    today - chrono::Duration::days(1)
+                };
+                while set.contains(&cursor) {
+                    streak += 1;
+                    cursor -= chrono::Duration::days(1);
+                }
+            }
+            let week_dots = (0..7)
+                .rev()
+                .map(|days_ago| {
+                    let d = today - chrono::Duration::days(days_ago);
+                    dates.map(|s| s.contains(&d)).unwrap_or(false)
+                })
+                .collect();
+
+            yearcraft_shared::HabitItem {
+                id: hid,
+                user_id: r.get("user_id"),
+                name: r.get("name"),
+                icon: r.get("icon"),
+                color: r.get("color"),
+                target_per_week: r.get("target_per_week"),
+                active: r.get("active"),
+                sort_order: r.get("sort_order"),
+                current_streak: streak,
+                completed_today,
+                week_dots,
+            }
+        })
+        .collect())
+}
+
+/// Delete a habit scoped by `user_id`.
+pub async fn delete_habit(
+    pool: &PgPool,
+    user_id: Uuid,
+    habit_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let res = sqlx::query("DELETE FROM habits WHERE id = $1 AND user_id = $2")
+        .bind(habit_id)
+        .bind(user_id)
+        .execute(pool)
+        .await?;
+    Ok(res.rows_affected() > 0)
+}
+
+/// Fetch a single journal entry by date scoped by `user_id`.
+pub async fn get_journal_by_date(
+    pool: &PgPool,
+    user_id: Uuid,
+    entry_date: NaiveDate,
+) -> Result<Option<JournalEntry>, sqlx::Error> {
+    let r = sqlx::query(
+        r#"
+        SELECT id, user_id, entry_date, title, content, updated_at
+        FROM journal_entries
+        WHERE user_id = $1 AND entry_date = $2
+        "#,
+    )
+    .bind(user_id)
+    .bind(entry_date)
+    .fetch_optional(pool)
+    .await?;
+
+    Ok(r.map(|r| JournalEntry {
+        id: r.get("id"),
+        user_id: r.get("user_id"),
+        entry_date: r.get("entry_date"),
+        title: r.get("title"),
+        content: r.get("content"),
+        updated_at: r.get("updated_at"),
+    }))
+}
+
+/// List calendar events scoped by `user_id`.
+pub async fn list_calendar_events(
+    pool: &PgPool,
+    user_id: Uuid,
+) -> Result<Vec<CalendarEvent>, sqlx::Error> {
+    let rows = sqlx::query(
+        r#"
+        SELECT id, user_id, title, description, event_date, start_time, end_time,
+               category, color, all_day
+        FROM calendar_events
+        WHERE user_id = $1
+        ORDER BY event_date ASC, created_at ASC
+        "#,
+    )
+    .bind(user_id)
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|r| CalendarEvent {
+            id: r.get("id"),
+            user_id: r.get("user_id"),
+            title: r.get("title"),
+            description: r.get("description"),
+            event_date: r.get("event_date"),
+            start_time: r.get("start_time"),
+            end_time: r.get("end_time"),
+            category: r.get("category"),
+            color: r.get("color"),
+            all_day: r.get("all_day"),
+        })
+        .collect())
+}
+
+/// Delete a calendar event scoped by `user_id`.
+pub async fn delete_calendar_event(
+    pool: &PgPool,
+    user_id: Uuid,
+    event_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let res = sqlx::query("DELETE FROM calendar_events WHERE id = $1 AND user_id = $2")
+        .bind(event_id)
+        .bind(user_id)
+        .execute(pool)
+        .await?;
+    Ok(res.rows_affected() > 0)
+}
+
+/// Fetch health log for a specific date scoped by `user_id`.
+pub async fn get_health_log(
+    pool: &PgPool,
+    user_id: Uuid,
+    logged_on: NaiveDate,
+) -> Result<Option<HealthLog>, sqlx::Error> {
+    let r = sqlx::query(
+        r#"
+        SELECT id, user_id, logged_on, water_glasses, sleep_hours, sleep_quality, steps, notes
+        FROM health_logs
+        WHERE user_id = $1 AND logged_on = $2
+        "#,
+    )
+    .bind(user_id)
+    .bind(logged_on)
+    .fetch_optional(pool)
+    .await?;
+
+    Ok(r.map(|r| HealthLog {
+        id: r.get("id"),
+        user_id: r.get("user_id"),
+        logged_on: r.get("logged_on"),
+        water_glasses: r.get("water_glasses"),
+        sleep_hours: r.get("sleep_hours"),
+        sleep_quality: r.get("sleep_quality"),
+        steps: r.get("steps"),
+        notes: r.get("notes"),
+    }))
+}
+
+/// Upsert daily health log including sleep quality.
+#[allow(clippy::too_many_arguments)]
+pub async fn upsert_health_log_full(
+    pool: &PgPool,
+    user_id: Uuid,
+    logged_on: NaiveDate,
+    water_glasses: i16,
+    sleep_hours: Option<Decimal>,
+    sleep_quality: Option<i16>,
+    steps: i32,
+) -> Result<HealthLog, sqlx::Error> {
+    let r = sqlx::query(
+        r#"
+        INSERT INTO health_logs (user_id, logged_on, water_glasses, sleep_hours, sleep_quality, steps)
+        VALUES ($1, $2, $3, $4, $5, $6)
+        ON CONFLICT (user_id, logged_on)
+        DO UPDATE SET water_glasses = EXCLUDED.water_glasses,
+                      sleep_hours = EXCLUDED.sleep_hours,
+                      sleep_quality = EXCLUDED.sleep_quality,
+                      steps = EXCLUDED.steps,
+                      updated_at = NOW()
+        RETURNING id, user_id, logged_on, water_glasses, sleep_hours, sleep_quality, steps, notes
+        "#,
+    )
+    .bind(user_id)
+    .bind(logged_on)
+    .bind(water_glasses.clamp(0, 30))
+    .bind(sleep_hours)
+    .bind(sleep_quality.map(|q| q.clamp(1, 5)))
+    .bind(steps.max(0))
+    .fetch_one(pool)
+    .await?;
+
+    Ok(HealthLog {
+        id: r.get("id"),
+        user_id: r.get("user_id"),
+        logged_on: r.get("logged_on"),
+        water_glasses: r.get("water_glasses"),
+        sleep_hours: r.get("sleep_hours"),
+        sleep_quality: r.get("sleep_quality"),
+        steps: r.get("steps"),
+        notes: r.get("notes"),
+    })
+}
+
+/// Create a workout scoped by `user_id`.
+pub async fn create_workout(
+    pool: &PgPool,
+    user_id: Uuid,
+    logged_on: NaiveDate,
+    workout_type: &str,
+    duration_minutes: i32,
+    calories: Option<i32>,
+    notes: Option<&str>,
+) -> Result<WorkoutItem, sqlx::Error> {
+    let r = sqlx::query(
+        r#"
+        INSERT INTO workouts (user_id, logged_on, workout_type, duration_minutes, calories, notes)
+        VALUES ($1, $2, $3, $4, $5, $6)
+        RETURNING id, user_id, logged_on, workout_type, duration_minutes, calories, notes
+        "#,
+    )
+    .bind(user_id)
+    .bind(logged_on)
+    .bind(workout_type)
+    .bind(duration_minutes.clamp(1, 1440))
+    .bind(calories)
+    .bind(notes)
+    .fetch_one(pool)
+    .await?;
+
+    Ok(WorkoutItem {
+        id: r.get("id"),
+        user_id: r.get("user_id"),
+        logged_on: r.get("logged_on"),
+        workout_type: r.get("workout_type"),
+        duration_minutes: r.get("duration_minutes"),
+        calories: r.get("calories"),
+        notes: r.get("notes"),
+    })
+}
+
+/// Delete a workout scoped by `user_id`.
+pub async fn delete_workout(
+    pool: &PgPool,
+    user_id: Uuid,
+    workout_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let res = sqlx::query("DELETE FROM workouts WHERE id = $1 AND user_id = $2")
+        .bind(workout_id)
+        .bind(user_id)
+        .execute(pool)
+        .await?;
+    Ok(res.rows_affected() > 0)
+}
+
+/// List meals/groceries scoped by `user_id`.
+pub async fn list_meals(
+    pool: &PgPool,
+    user_id: Uuid,
+) -> Result<Vec<yearcraft_shared::MealItem>, sqlx::Error> {
+    let rows = sqlx::query(
+        r#"
+        SELECT id, logged_on, meal_type, description, checked
+        FROM meals
+        WHERE user_id = $1
+        ORDER BY logged_on DESC, created_at DESC
+        "#,
+    )
+    .bind(user_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| yearcraft_shared::MealItem {
+            id: r.get("id"),
+            logged_on: r.get("logged_on"),
+            meal_type: r.get("meal_type"),
+            description: r.get("description"),
+            checked: r.get("checked"),
+        })
+        .collect())
+}
+
+/// Create a meal/grocery item scoped by `user_id`.
+pub async fn create_meal(
+    pool: &PgPool,
+    user_id: Uuid,
+    logged_on: NaiveDate,
+    meal_type: &str,
+    description: &str,
+) -> Result<yearcraft_shared::MealItem, sqlx::Error> {
+    let normalized = meal_type.trim().to_ascii_lowercase();
+    let mt = match normalized.as_str() {
+        "breakfast" | "lunch" | "dinner" | "snack" | "grocery" => normalized.as_str(),
+        _ => "snack",
+    };
+    let r = sqlx::query(
+        r#"
+        INSERT INTO meals (user_id, logged_on, meal_type, description)
+        VALUES ($1, $2, $3, $4)
+        RETURNING id, logged_on, meal_type, description, checked
+        "#,
+    )
+    .bind(user_id)
+    .bind(logged_on)
+    .bind(mt)
+    .bind(description)
+    .fetch_one(pool)
+    .await?;
+    Ok(yearcraft_shared::MealItem {
+        id: r.get("id"),
+        logged_on: r.get("logged_on"),
+        meal_type: r.get("meal_type"),
+        description: r.get("description"),
+        checked: r.get("checked"),
+    })
+}
+
+/// Toggle meal/grocery checked state scoped by `user_id`.
+pub async fn toggle_meal(
+    pool: &PgPool,
+    user_id: Uuid,
+    meal_id: Uuid,
+    checked: bool,
+) -> Result<bool, sqlx::Error> {
+    let res = sqlx::query("UPDATE meals SET checked = $3 WHERE id = $1 AND user_id = $2")
+        .bind(meal_id)
+        .bind(user_id)
+        .bind(checked)
+        .execute(pool)
+        .await?;
+    Ok(res.rows_affected() > 0)
+}
+
+/// Delete a meal/grocery item scoped by `user_id`.
+pub async fn delete_meal(pool: &PgPool, user_id: Uuid, meal_id: Uuid) -> Result<bool, sqlx::Error> {
+    let res = sqlx::query("DELETE FROM meals WHERE id = $1 AND user_id = $2")
+        .bind(meal_id)
+        .bind(user_id)
+        .execute(pool)
+        .await?;
+    Ok(res.rows_affected() > 0)
+}
+
+/// Delete a goal scoped by `user_id`.
+pub async fn delete_goal(pool: &PgPool, user_id: Uuid, goal_id: Uuid) -> Result<bool, sqlx::Error> {
+    let res = sqlx::query("DELETE FROM goals WHERE id = $1 AND user_id = $2")
+        .bind(goal_id)
+        .bind(user_id)
+        .execute(pool)
+        .await?;
+    Ok(res.rows_affected() > 0)
+}
+
+/// Delete a financial transaction scoped by `user_id`.
+pub async fn delete_transaction(
+    pool: &PgPool,
+    user_id: Uuid,
+    tx_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let res = sqlx::query("DELETE FROM transactions WHERE id = $1 AND user_id = $2")
+        .bind(tx_id)
+        .bind(user_id)
+        .execute(pool)
+        .await?;
+    Ok(res.rows_affected() > 0)
+}
+
+/// Upsert the user's primary savings goal target.
+pub async fn upsert_primary_savings_goal(
+    pool: &PgPool,
+    user_id: Uuid,
+    title: &str,
+    target_amount: Decimal,
+) -> Result<SavingsGoal, sqlx::Error> {
+    let existing = sqlx::query(
+        "SELECT id FROM savings_goals WHERE user_id = $1 ORDER BY created_at ASC LIMIT 1",
+    )
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await?;
+    let r = if let Some(row) = existing {
+        let id: Uuid = row.get("id");
+        sqlx::query(
+            r#"
+            UPDATE savings_goals
+            SET title = $3, target_amount = $4, updated_at = NOW()
+            WHERE id = $1 AND user_id = $2
+            RETURNING id, user_id, title, target_amount, current_amount, target_date
+            "#,
+        )
+        .bind(id)
+        .bind(user_id)
+        .bind(title)
+        .bind(target_amount)
+        .fetch_one(pool)
+        .await?
+    } else {
+        sqlx::query(
+            r#"
+            INSERT INTO savings_goals (user_id, title, target_amount, current_amount)
+            VALUES ($1, $2, $3, 0)
+            RETURNING id, user_id, title, target_amount, current_amount, target_date
+            "#,
+        )
+        .bind(user_id)
+        .bind(title)
+        .bind(target_amount)
+        .fetch_one(pool)
+        .await?
+    };
+
+    Ok(SavingsGoal {
+        id: r.get("id"),
+        user_id: r.get("user_id"),
+        title: r.get("title"),
+        target_amount: r.get("target_amount"),
+        current_amount: r.get("current_amount"),
+        target_date: r.get("target_date"),
+    })
+}
+
+/// List content items scoped by `user_id`.
+pub async fn list_content_items(
+    pool: &PgPool,
+    user_id: Uuid,
+) -> Result<Vec<ContentItem>, sqlx::Error> {
+    let rows = sqlx::query(
+        r#"
+        SELECT id, user_id, title, body, platform, status, scheduled_date, notes
+        FROM content_items
+        WHERE user_id = $1
+        ORDER BY created_at DESC
+        "#,
+    )
+    .bind(user_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| ContentItem {
+            id: r.get("id"),
+            user_id: r.get("user_id"),
+            title: r.get("title"),
+            body: r.get("body"),
+            platform: r.get("platform"),
+            status: r.get("status"),
+            scheduled_date: r.get("scheduled_date"),
+            notes: r.get("notes"),
+        })
+        .collect())
+}
+
+/// Update content item status scoped by `user_id`.
+pub async fn update_content_status(
+    pool: &PgPool,
+    user_id: Uuid,
+    item_id: Uuid,
+    status: &str,
+) -> Result<bool, sqlx::Error> {
+    let st = match status.trim().to_ascii_lowercase().as_str() {
+        "idea" | "draft" | "scheduled" | "published" => status.trim().to_ascii_lowercase(),
+        _ => return Ok(false),
+    };
+    let res = sqlx::query(
+        "UPDATE content_items SET status = $3, updated_at = NOW() WHERE id = $1 AND user_id = $2",
+    )
+    .bind(item_id)
+    .bind(user_id)
+    .bind(st)
+    .execute(pool)
+    .await?;
+    Ok(res.rows_affected() > 0)
+}
+
+/// Delete a content item scoped by `user_id`.
+pub async fn delete_content_item(
+    pool: &PgPool,
+    user_id: Uuid,
+    item_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let res = sqlx::query("DELETE FROM content_items WHERE id = $1 AND user_id = $2")
+        .bind(item_id)
+        .bind(user_id)
+        .execute(pool)
+        .await?;
+    Ok(res.rows_affected() > 0)
+}
+
+/// List vision board cards scoped by `user_id`.
+pub async fn list_vision_items(
+    pool: &PgPool,
+    user_id: Uuid,
+) -> Result<Vec<VisionBoardItem>, sqlx::Error> {
+    let rows = sqlx::query(
+        r#"
+        SELECT id, user_id, title, note, image_url, goal_id, pos_x, pos_y, width, height
+        FROM vision_board_items
+        WHERE user_id = $1
+        ORDER BY sort_order ASC, created_at DESC
+        "#,
+    )
+    .bind(user_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| VisionBoardItem {
+            id: r.get("id"),
+            user_id: r.get("user_id"),
+            title: r.get("title"),
+            note: r.get("note"),
+            image_url: r.get("image_url"),
+            goal_id: r.get("goal_id"),
+            pos_x: r.get("pos_x"),
+            pos_y: r.get("pos_y"),
+            width: r.get("width"),
+            height: r.get("height"),
+        })
+        .collect())
+}
+
+/// Create a vision board card with optional validated image URL.
+pub async fn create_vision_item_with_image(
+    pool: &PgPool,
+    user_id: Uuid,
+    title: &str,
+    note: &str,
+    image_url: Option<&str>,
+) -> Result<VisionBoardItem, sqlx::Error> {
+    let r = sqlx::query(
+        r#"
+        INSERT INTO vision_board_items (user_id, title, note, image_url)
+        VALUES ($1, $2, $3, $4)
+        RETURNING id, user_id, title, note, image_url, goal_id, pos_x, pos_y, width, height
+        "#,
+    )
+    .bind(user_id)
+    .bind(title)
+    .bind(note)
+    .bind(image_url)
+    .fetch_one(pool)
+    .await?;
+    Ok(VisionBoardItem {
+        id: r.get("id"),
+        user_id: r.get("user_id"),
+        title: r.get("title"),
+        note: r.get("note"),
+        image_url: r.get("image_url"),
+        goal_id: r.get("goal_id"),
+        pos_x: r.get("pos_x"),
+        pos_y: r.get("pos_y"),
+        width: r.get("width"),
+        height: r.get("height"),
+    })
+}
+
+/// Delete a vision board card scoped by `user_id`.
+pub async fn delete_vision_item(
+    pool: &PgPool,
+    user_id: Uuid,
+    item_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let res = sqlx::query("DELETE FROM vision_board_items WHERE id = $1 AND user_id = $2")
+        .bind(item_id)
+        .bind(user_id)
+        .execute(pool)
+        .await?;
+    Ok(res.rows_affected() > 0)
+}
+
+/// List monthly resets scoped by `user_id`.
+pub async fn list_monthly_resets(
+    pool: &PgPool,
+    user_id: Uuid,
+) -> Result<Vec<MonthlyReset>, sqlx::Error> {
+    let rows = sqlx::query(
+        r#"
+        SELECT id, user_id, month_year, achievements, challenges, habit_reflection,
+               goal_reflection, financial_reflection, lessons, next_priorities, updated_at
+        FROM monthly_resets
+        WHERE user_id = $1
+        ORDER BY month_year DESC
+        "#,
+    )
+    .bind(user_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| MonthlyReset {
+            id: r.get("id"),
+            user_id: r.get("user_id"),
+            month_year: r.get("month_year"),
+            achievements: r.get("achievements"),
+            challenges: r.get("challenges"),
+            habit_reflection: r.get("habit_reflection"),
+            goal_reflection: r.get("goal_reflection"),
+            financial_reflection: r.get("financial_reflection"),
+            lessons: r.get("lessons"),
+            next_priorities: r.get("next_priorities"),
+            updated_at: r.get("updated_at"),
+        })
+        .collect())
+}
+
+/// Upsert full monthly reset reflection scoped by `user_id`.
+#[allow(clippy::too_many_arguments)]
+pub async fn upsert_monthly_reset_full(
+    pool: &PgPool,
+    user_id: Uuid,
+    month_year: &str,
+    achievements: &str,
+    challenges: &str,
+    lessons: &str,
+    next_priorities: &str,
+) -> Result<MonthlyReset, sqlx::Error> {
+    let r = sqlx::query(
+        r#"
+        INSERT INTO monthly_resets (user_id, month_year, achievements, challenges, lessons, next_priorities)
+        VALUES ($1, $2, $3, $4, $5, $6)
+        ON CONFLICT (user_id, month_year)
+        DO UPDATE SET achievements = EXCLUDED.achievements,
+                      challenges = EXCLUDED.challenges,
+                      lessons = EXCLUDED.lessons,
+                      next_priorities = EXCLUDED.next_priorities,
+                      updated_at = NOW()
+        RETURNING id, user_id, month_year, achievements, challenges, habit_reflection,
+                  goal_reflection, financial_reflection, lessons, next_priorities, updated_at
+        "#,
+    )
+    .bind(user_id)
+    .bind(month_year)
+    .bind(achievements)
+    .bind(challenges)
+    .bind(lessons)
+    .bind(next_priorities)
+    .fetch_one(pool)
+    .await?;
+    Ok(MonthlyReset {
+        id: r.get("id"),
+        user_id: r.get("user_id"),
+        month_year: r.get("month_year"),
+        achievements: r.get("achievements"),
+        challenges: r.get("challenges"),
+        habit_reflection: r.get("habit_reflection"),
+        goal_reflection: r.get("goal_reflection"),
+        financial_reflection: r.get("financial_reflection"),
+        lessons: r.get("lessons"),
+        next_priorities: r.get("next_priorities"),
+        updated_at: r.get("updated_at"),
+    })
+}
