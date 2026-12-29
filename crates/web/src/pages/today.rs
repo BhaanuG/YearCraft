@@ -1,0 +1,401 @@
+﻿//! Today page — asymmetric editorial daily planner.
+
+use super::{time_greeting, today_naive, CreatedId, MountainJourney, ToggleCompletedBody};
+use crate::{api, components::Card, AuthState};
+use chrono::Datelike;
+use leptos::prelude::*;
+use yearcraft_shared::{
+    CreateHabitRequest, CreateTaskRequest, DailyMood, HabitItem, HealthLog, JournalEntry,
+    MoodLevel, TaskItem, ToggleHabitRequest, UpsertHealthLogRequest, UpsertJournalRequest,
+    UpsertMoodRequest,
+};
+#[component]
+pub fn TodayPage() -> impl IntoView {
+    let auth = expect_context::<AuthState>();
+    let today = today_naive();
+    let date_label = today.format("%A, %d %B %Y").to_string();
+
+    let (tasks, set_tasks) = signal(Vec::<TaskItem>::new());
+    let (task_input, set_task_input) = signal(String::new());
+    let (habits, set_habits) = signal(Vec::<HabitItem>::new());
+    let (habit_input, set_habit_input) = signal(String::new());
+    let (habit_filter, set_habit_filter) = signal("all");
+    let (selected_mood, set_selected_mood) = signal(Option::<MoodLevel>::None);
+    let (water, set_water) = signal(0i16);
+    let (journal, set_journal) = signal(String::new());
+    let (saving_journal, set_saving_journal) = signal(false);
+
+    Effect::new(move |_| {
+        if auth.user_id.get().is_some() {
+            api::spawn(async move {
+                if let Ok(list) = api::get_json::<Vec<TaskItem>>("/api/tasks").await {
+                    set_tasks.set(list);
+                }
+                if let Ok(list) =
+                    api::get_json::<Vec<HabitItem>>(&format!("/api/habits?date={today}")).await
+                {
+                    set_habits.set(list);
+                }
+                if let Ok(moods) =
+                    api::get_json::<Vec<DailyMood>>(&format!("/api/mood?year={}", today.year()))
+                        .await
+                {
+                    if let Some(m) = moods.into_iter().find(|x| x.logged_on == today) {
+                        set_selected_mood.set(Some(m.mood));
+                    }
+                }
+                if let Ok(Some(j)) =
+                    api::get_json::<Option<JournalEntry>>(&format!("/api/journal?date={today}"))
+                        .await
+                {
+                    set_journal.set(j.content);
+                }
+                if let Ok(Some(h)) =
+                    api::get_json::<Option<HealthLog>>(&format!("/api/health-logs?date={today}"))
+                        .await
+                {
+                    set_water.set(h.water_glasses);
+                }
+            });
+        } else {
+            set_tasks.set(Vec::new());
+            set_habits.set(Vec::new());
+            set_selected_mood.set(None);
+            set_water.set(0);
+            set_journal.set(String::new());
+        }
+    });
+
+    let done_habits = move || habits.get().iter().filter(|h| h.completed_today).count();
+    let total_habits = move || habits.get().len();
+    let habit_pct = move || {
+        (done_habits() * 100)
+            .checked_div(total_habits())
+            .unwrap_or(0) as u8
+    };
+
+    let add_task = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        if auth.user_id.get().is_none() {
+            auth.auth_modal_open.set(true);
+            return;
+        }
+        let text = task_input.get().trim().to_string();
+        if text.is_empty() {
+            return;
+        }
+        api::spawn(async move {
+            let body = CreateTaskRequest {
+                title: text,
+                notes: None,
+                priority: Some(1),
+                due_date: Some(today),
+            };
+            match api::send_json::<_, TaskItem>("POST", "/api/tasks", &body).await {
+                Ok(t) => {
+                    set_tasks.update(|l| l.insert(0, t));
+                    set_task_input.set(String::new());
+                }
+                Err(e) => auth.show_toast(e),
+            }
+        });
+    };
+
+    let add_habit = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        if auth.user_id.get().is_none() {
+            auth.auth_modal_open.set(true);
+            return;
+        }
+        let text = habit_input.get().trim().to_string();
+        if text.is_empty() {
+            return;
+        }
+        api::spawn(async move {
+            let body = CreateHabitRequest {
+                name: text,
+                icon: None,
+                color: None,
+                target_per_week: Some(7),
+            };
+            match api::send_json::<_, CreatedId>("POST", "/api/habits", &body).await {
+                Ok(_) => {
+                    set_habit_input.set(String::new());
+                    if let Ok(list) =
+                        api::get_json::<Vec<HabitItem>>(&format!("/api/habits?date={today}")).await
+                    {
+                        set_habits.set(list);
+                    }
+                }
+                Err(e) => auth.show_toast(e),
+            }
+        });
+    };
+
+    let set_mood = move |m: MoodLevel| {
+        set_selected_mood.set(Some(m));
+        if auth.user_id.get().is_none() {
+            auth.auth_modal_open.set(true);
+            return;
+        }
+        api::spawn(async move {
+            let body = UpsertMoodRequest {
+                logged_on: today,
+                mood: m,
+                note: None,
+            };
+            if let Err(e) = api::send_json::<_, DailyMood>("PUT", "/api/mood", &body).await {
+                auth.show_toast(e);
+            } else {
+                auth.show_toast(format!("Logged mood: {}", m.label()));
+            }
+        });
+    };
+
+    let save_water = move |val: i16| {
+        let v = val.clamp(0, 8);
+        set_water.set(v);
+        if auth.user_id.get().is_none() {
+            auth.auth_modal_open.set(true);
+            return;
+        }
+        api::spawn(async move {
+            let body = UpsertHealthLogRequest {
+                logged_on: today,
+                water_glasses: v,
+                sleep_hours: None,
+                sleep_quality: None,
+                steps: 0,
+                notes: None,
+            };
+            let _ = api::send_json::<_, HealthLog>("PUT", "/api/health-logs", &body).await;
+        });
+    };
+
+    let save_journal = move |_| {
+        if auth.user_id.get().is_none() {
+            auth.auth_modal_open.set(true);
+            return;
+        }
+        let content = journal.get();
+        set_saving_journal.set(true);
+        api::spawn(async move {
+            let body = UpsertJournalRequest {
+                entry_date: today,
+                title: "Daily Reflection".into(),
+                content,
+            };
+            match api::send_json::<_, JournalEntry>("PUT", "/api/journal", &body).await {
+                Ok(_) => auth.show_toast("Journal saved."),
+                Err(e) => auth.show_toast(e),
+            }
+            set_saving_journal.set(false);
+        });
+    };
+
+    view! {
+        <header class="yc-page-head">
+            <div>
+                <div class="yc-eyebrow">{date_label}</div>
+                <h1>{move || {
+                    let n = auth.display_name.get();
+                    if n.trim().is_empty() { time_greeting().to_string() } else { format!("{}, {}", time_greeting(), n.trim()) }
+                }}</h1>
+            </div>
+            <div class="yc-row">
+                <span class="yc-badge yc-badge-accent yc-num">{move || format!("{}% habits today", habit_pct())}</span>
+            </div>
+        </header>
+
+        <div class="yc-today-grid">
+            <div class="yc-stack" style="gap:20px">
+                <Card>
+                    <div class="yc-card-head">
+                        <h2>"Focus & Tasks"</h2>
+                        <span class="yc-subtle yc-num">{move || format!("{} items", tasks.get().len())}</span>
+                    </div>
+                    <form class="yc-inline-form" on:submit=add_task>
+                        <input type="text" class="yc-input" placeholder="What deserves your focus today?" prop:value=task_input on:input=move |ev| set_task_input.set(event_target_value(&ev))/>
+                        <button type="submit" class="yc-btn yc-btn-primary">"Add task"</button>
+                    </form>
+                    <div class="yc-mt-2">
+                        <Show
+                            when=move || !tasks.get().is_empty()
+                            fallback=|| view! {
+                                <div class="yc-empty">
+                                    <div class="yc-empty-title">"A clear slate"</div>
+                                    "Add the one or two things that would make today meaningful."
+                                </div>
+                            }
+                        >
+                            <ul class="yc-list">
+                                <For each=move || tasks.get() key=|t| (t.id, t.completed) let:task>
+                                    <li class="yc-task-row">
+                                        <label class="yc-check-label">
+                                            <input
+                                                type="checkbox"
+                                                class="yc-checkbox"
+                                                prop:checked=task.completed
+                                                on:change=move |_| {
+                                                    let tid = task.id;
+                                                    let next = !task.completed;
+                                                    api::spawn(async move {
+                                                        if let Ok(updated) = api::send_json::<_, TaskItem>("PATCH", &format!("/api/tasks/{tid}"), &ToggleCompletedBody { completed: next }).await {
+                                                            set_tasks.update(|l| { if let Some(x) = l.iter_mut().find(|i| i.id == tid) { *x = updated; } });
+                                                        }
+                                                    });
+                                                }
+                                            />
+                                            <span class=if task.completed { "yc-done" } else { "" }>{task.title.clone()}</span>
+                                        </label>
+                                        <button type="button" class="yc-icon-btn" aria-label="Delete task" on:click=move |_| {
+                                            let tid = task.id;
+                                            api::spawn(async move {
+                                                if api::send_empty("DELETE", &format!("/api/tasks/{tid}")).await.is_ok() {
+                                                    set_tasks.update(|l| l.retain(|x| x.id != tid));
+                                                }
+                                            });
+                                        }>"Ã—"</button>
+                                    </li>
+                                </For>
+                            </ul>
+                        </Show>
+                    </div>
+                </Card>
+
+                <Card>
+                    <div class="yc-card-head">
+                        <h2>"Daily Journal"</h2>
+                        <button type="button" class="yc-btn yc-btn-sm yc-btn-primary" disabled=saving_journal on:click=save_journal>
+                            {move || if saving_journal.get() { "Saving..." } else { "Save entry" }}
+                        </button>
+                    </div>
+                    <textarea
+                        class="yc-textarea yc-textarea-editorial"
+                        rows="5"
+                        placeholder="Write a few honest lines about today â€” a win, a thought, or what you're grateful for."
+                        prop:value=journal
+                        on:input=move |ev| set_journal.set(event_target_value(&ev))
+                    ></textarea>
+                </Card>
+            </div>
+
+            <div class="yc-stack" style="gap:18px">
+                <Card class="yc-card-tight">
+                    <div class="yc-card-head">
+                        <h3>"Habits"</h3>
+                        <div class="yc-seg">
+                            <button type="button" class=move || if habit_filter.get() == "all" { "yc-seg-btn active" } else { "yc-seg-btn" } on:click=move |_| set_habit_filter.set("all")>"All"</button>
+                            <button type="button" class=move || if habit_filter.get() == "todo" { "yc-seg-btn active" } else { "yc-seg-btn" } on:click=move |_| set_habit_filter.set("todo")>"Open"</button>
+                        </div>
+                    </div>
+                    <form class="yc-inline-form" on:submit=add_habit>
+                        <input type="text" class="yc-input" placeholder="New daily habit..." prop:value=habit_input on:input=move |ev| set_habit_input.set(event_target_value(&ev))/>
+                        <button type="submit" class="yc-btn yc-btn-sm">"Add"</button>
+                    </form>
+                    <Show
+                        when=move || !habits.get().is_empty()
+                        fallback=|| view! { <p class="yc-subtle yc-mt-2">"No habits yet. Build small daily rituals."</p> }
+                    >
+                        <ul class="yc-list yc-mt-1">
+                            <For
+                                each=move || {
+                                    let f = habit_filter.get();
+                                    habits.get().into_iter().filter(|h| f == "all" || !h.completed_today).collect::<Vec<_>>()
+                                }
+                                key=|h| (h.id, h.completed_today, h.current_streak)
+                                let:habit
+                            >
+                                <li class="yc-task-row">
+                                    <label class="yc-check-label">
+                                        <input type="checkbox" class="yc-checkbox" prop:checked=habit.completed_today on:change=move |_| {
+                                            let hid = habit.id;
+                                            let next = !habit.completed_today;
+                                            api::spawn(async move {
+                                                let body = ToggleHabitRequest { logged_on: today, completed: next };
+                                                if api::send_json::<_, serde_json::Value>("PUT", &format!("/api/habits/{hid}/toggle"), &body).await.is_ok() {
+                                                    if let Ok(list) = api::get_json::<Vec<HabitItem>>(&format!("/api/habits?date={today}")).await {
+                                                        set_habits.set(list);
+                                                    }
+                                                }
+                                            });
+                                        }/>
+                                        <span class=if habit.completed_today { "yc-done" } else { "" }>{habit.name.clone()}</span>
+                                    </label>
+                                    <div class="yc-row" style="gap:6px">
+                                        <div class="yc-habit-dots">
+                                            {habit.week_dots.iter().map(|d| view! { <span class=if *d { "yc-habit-dot done" } else { "yc-habit-dot" }></span> }).collect_view()}
+                                        </div>
+                                        <button type="button" class="yc-icon-btn" aria-label="Delete habit" on:click=move |_| {
+                                            let hid = habit.id;
+                                            api::spawn(async move {
+                                                if api::send_empty("DELETE", &format!("/api/habits/{hid}")).await.is_ok() {
+                                                    set_habits.update(|l| l.retain(|x| x.id != hid));
+                                                }
+                                            });
+                                        }>"Ã—"</button>
+                                    </div>
+                                </li>
+                            </For>
+                        </ul>
+                    </Show>
+                </Card>
+
+                <Card class="yc-card-tight">
+                    <div class="yc-card-head">
+                        <h3>"How are you feeling?"</h3>
+                    </div>
+                    <div class="yc-mood-grid">
+                        {MoodLevel::ALL.into_iter().map(|m| view! {
+                            <button
+                                type="button"
+                                class=move || if selected_mood.get() == Some(m) { "yc-mood-tile active" } else { "yc-mood-tile" }
+                                style=format!("--mood-color: {}", m.color_hex())
+                                on:click=move |_| set_mood(m)
+                            >
+                                <span class="yc-mood-swatch"></span>
+                                <span>{m.label()}</span>
+                            </button>
+                        }).collect_view()}
+                    </div>
+                </Card>
+
+                <Card class="yc-card-tight">
+                    <div class="yc-row-between">
+                        <h3>"Water"</h3>
+                        <span class="yc-subtle yc-num">{move || format!("{} / 8 glasses", water.get())}</span>
+                    </div>
+                    <div class="yc-water-glasses">
+                        {(1..=8i16).map(|n| {
+                            let label = format!("Set water to {n} glasses");
+                            view! {
+                                <button
+                                    type="button"
+                                    class=move || {
+                                        if water.get() >= n {
+                                            "yc-glass-cup filled"
+                                        } else {
+                                            "yc-glass-cup"
+                                        }
+                                    }
+                                    aria-label=label
+                                    on:click=move |_| save_water(n)
+                                ></button>
+                            }
+                        }).collect_view()}
+                    </div>
+                </Card>
+
+                <Card class="yc-card-tight">
+                    <div class="yc-row-between" style="margin-bottom:8px">
+                        <h3>"Today's Climb"</h3>
+                        <span class="yc-subtle yc-num">{move || format!("{}/{}", done_habits(), total_habits())}</span>
+                    </div>
+                    <MountainJourney progress=Signal::derive(habit_pct) compact=true/>
+                </Card>
+            </div>
+        </div>
+    }
+}
+
+// 2. CALENDAR â€” Split Month Grid + Selected-Day Agenda

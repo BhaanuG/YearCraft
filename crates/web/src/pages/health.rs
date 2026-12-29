@@ -1,0 +1,280 @@
+//! Health & Vitality page — progress rings, hydration, workouts, and meals.
+
+use super::{today_naive, CheckedBody, CreateMealBody};
+use crate::{api, components::Card, AuthState};
+use leptos::prelude::*;
+use rust_decimal::Decimal;
+use yearcraft_shared::{
+    CreateWorkoutRequest, HealthLog, MealItem, UpsertHealthLogRequest, WorkoutItem, WORKOUT_TYPES,
+};
+#[component]
+fn ActivityRing(percent: Signal<u8>, color: &'static str, label: Signal<String>) -> impl IntoView {
+    let radius = 32.0f32;
+    let circumference = 2.0 * std::f32::consts::PI * radius;
+    let dash_offset = move || circumference * (1.0 - (percent.get().min(100) as f32 / 100.0));
+
+    view! {
+        <div class="yc-ring-wrap">
+            <svg viewBox="0 0 78 78" width="78" height="78" style="transform:rotate(-90deg)">
+                <circle cx="39" cy="39" r=radius fill="none" stroke="var(--yc-border)" stroke-width="7"/>
+                <circle
+                    cx="39"
+                    cy="39"
+                    r=radius
+                    fill="none"
+                    stroke=color
+                    stroke-width="7"
+                    stroke-linecap="round"
+                    stroke-dasharray=circumference
+                    stroke-dashoffset=dash_offset
+                />
+            </svg>
+            <div class="yc-ring-value">{label}</div>
+        </div>
+    }
+}
+
+#[component]
+pub fn HealthPage() -> impl IntoView {
+    let auth = expect_context::<AuthState>();
+    let today = today_naive();
+    let (sleep_hrs, set_sleep_hrs) = signal("7.5".to_string());
+    let (sleep_quality, set_sleep_quality) = signal(4i16);
+    let (water, set_water) = signal(0i16);
+    let (steps, set_steps) = signal(0i32);
+    let (workout_type, set_workout_type) = signal("Walk".to_string());
+    let (duration, set_duration) = signal(30i32);
+    let (workouts, set_workouts) = signal(Vec::<WorkoutItem>::new());
+    let (meal_input, set_meal_input) = signal(String::new());
+    let (meal_type, set_meal_type) = signal("Breakfast".to_string());
+    let (meals, set_meals) = signal(Vec::<MealItem>::new());
+
+    Effect::new(move |_| {
+        if auth.user_id.get().is_some() {
+            api::spawn(async move {
+                if let Ok(Some(h)) =
+                    api::get_json::<Option<HealthLog>>(&format!("/api/health-logs?date={today}"))
+                        .await
+                {
+                    set_water.set(h.water_glasses);
+                    set_steps.set(h.steps);
+                    if let Some(sh) = h.sleep_hours {
+                        set_sleep_hrs.set(sh.to_string());
+                    }
+                    if let Some(sq) = h.sleep_quality {
+                        set_sleep_quality.set(sq);
+                    }
+                }
+                if let Ok(w) = api::get_json::<Vec<WorkoutItem>>("/api/workouts").await {
+                    set_workouts.set(w);
+                }
+                if let Ok(m) = api::get_json::<Vec<MealItem>>("/api/meals").await {
+                    set_meals.set(m);
+                }
+            });
+        }
+    });
+
+    let persist = move |w: i16, s: i32, sh: String, sq: i16| {
+        if auth.user_id.get().is_none() {
+            auth.auth_modal_open.set(true);
+            return;
+        }
+        let parsed = Decimal::from_str_exact(sh.trim()).ok();
+        api::spawn(async move {
+            let body = UpsertHealthLogRequest {
+                logged_on: today,
+                water_glasses: w.clamp(0, 30),
+                sleep_hours: parsed,
+                sleep_quality: Some(sq.clamp(1, 5)),
+                steps: s.max(0),
+                notes: None,
+            };
+            let _ = api::send_json::<_, HealthLog>("PUT", "/api/health-logs", &body).await;
+        });
+    };
+
+    let water_pct = Signal::derive(move || ((water.get().clamp(0, 8) as u16 * 100) / 8) as u8);
+    let steps_pct =
+        Signal::derive(move || ((steps.get().clamp(0, 10000) as u32 * 100) / 10000) as u8);
+    let sleep_pct = Signal::derive(move || {
+        let h = sleep_hrs.get().trim().parse::<f32>().unwrap_or(0.0);
+        ((h / 8.0) * 100.0).clamp(0.0, 100.0) as u8
+    });
+
+    let log_workout = move |_| {
+        if auth.user_id.get().is_none() {
+            auth.auth_modal_open.set(true);
+            return;
+        }
+        let wt = workout_type.get();
+        let dur = duration.get();
+        api::spawn(async move {
+            let body = CreateWorkoutRequest {
+                logged_on: today,
+                workout_type: wt,
+                duration_minutes: dur,
+                calories: None,
+                notes: None,
+            };
+            match api::send_json::<_, WorkoutItem>("POST", "/api/workouts", &body).await {
+                Ok(c) => set_workouts.update(|l| l.insert(0, c)),
+                Err(e) => auth.show_toast(e),
+            }
+        });
+    };
+
+    let add_meal = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        if auth.user_id.get().is_none() {
+            auth.auth_modal_open.set(true);
+            return;
+        }
+        let desc = meal_input.get().trim().to_string();
+        if desc.is_empty() {
+            return;
+        }
+        let mt = meal_type.get();
+        api::spawn(async move {
+            let body = CreateMealBody {
+                logged_on: today,
+                meal_type: mt,
+                description: desc,
+            };
+            match api::send_json::<_, MealItem>("POST", "/api/meals", &body).await {
+                Ok(c) => {
+                    set_meals.update(|l| l.insert(0, c));
+                    set_meal_input.set(String::new());
+                }
+                Err(e) => auth.show_toast(e),
+            }
+        });
+    };
+
+    view! {
+        <header class="yc-page-head">
+            <div>
+                <div class="yc-eyebrow">"Wellness"</div>
+                <h1>"Health & Vitality"</h1>
+            </div>
+        </header>
+
+        <div class="yc-rings-grid">
+            <Card class="yc-ring-card">
+                <ActivityRing percent=water_pct color="#3b82a6" label=Signal::derive(move || format!("{}/8", water.get()))/>
+                <div>
+                    <h3>"Hydration"</h3>
+                    <p class="yc-subtle">"Daily goal: 8 glasses"</p>
+                    <div class="yc-row yc-mt-1">
+                        <button type="button" class="yc-btn yc-btn-sm yc-btn-primary" on:click=move |_| { let v = (water.get() + 1).min(8); set_water.set(v); persist(v, steps.get(), sleep_hrs.get(), sleep_quality.get()); }>"+1"</button>
+                        <button type="button" class="yc-btn yc-btn-sm" on:click=move |_| { set_water.set(0); persist(0, steps.get(), sleep_hrs.get(), sleep_quality.get()); }>"Reset"</button>
+                    </div>
+                </div>
+            </Card>
+
+            <Card class="yc-ring-card">
+                <ActivityRing percent=steps_pct color="#2d6a4f" label=Signal::derive(move || format!("{}k", steps.get() / 1000))/>
+                <div>
+                    <h3>"Movement"</h3>
+                    <p class="yc-subtle yc-num">{move || format!("{} / 10,000 steps", steps.get())}</p>
+                    <div class="yc-row yc-mt-1">
+                        <button type="button" class="yc-btn yc-btn-sm yc-btn-primary" on:click=move |_| { let s = steps.get() + 1000; set_steps.set(s); persist(water.get(), s, sleep_hrs.get(), sleep_quality.get()); }>"+1k"</button>
+                        <button type="button" class="yc-btn yc-btn-sm" on:click=move |_| { set_steps.set(0); persist(water.get(), 0, sleep_hrs.get(), sleep_quality.get()); }>"Reset"</button>
+                    </div>
+                </div>
+            </Card>
+
+            <Card class="yc-ring-card">
+                <ActivityRing percent=sleep_pct color="#9a6b2f" label=Signal::derive(move || format!("{}h", sleep_hrs.get()))/>
+                <div>
+                    <h3>"Sleep"</h3>
+                    <div class="yc-row yc-mt-1">
+                        <input type="text" class="yc-input" style="width:68px;padding:4px 8px" prop:value=sleep_hrs on:input=move |ev| set_sleep_hrs.set(event_target_value(&ev))/>
+                        <button type="button" class="yc-btn yc-btn-sm" on:click=move |_| persist(water.get(), steps.get(), sleep_hrs.get(), sleep_quality.get())>"Save"</button>
+                    </div>
+                </div>
+            </Card>
+        </div>
+
+        <div class="yc-health-bottom">
+            <Card>
+                <h2>"Workouts"</h2>
+                <div class="yc-seg yc-seg-wrap yc-mt-2">
+                    {WORKOUT_TYPES.into_iter().map(|wt| view! {
+                        <button type="button" class=move || if workout_type.get() == wt { "yc-seg-btn active" } else { "yc-seg-btn" } on:click=move |_| set_workout_type.set(wt.to_string())>{wt}</button>
+                    }).collect_view()}
+                </div>
+                <div class="yc-row yc-mt-2">
+                    <div class="yc-seg">
+                        {[15i32, 30, 45, 60, 90].into_iter().map(|m| view! {
+                            <button type="button" class=move || if duration.get() == m { "yc-seg-btn active" } else { "yc-seg-btn" } on:click=move |_| set_duration.set(m)>{format!("{m}m")}</button>
+                        }).collect_view()}
+                    </div>
+                    <button type="button" class="yc-btn yc-btn-primary yc-btn-sm" on:click=log_workout>"Log workout"</button>
+                </div>
+                <ul class="yc-list yc-mt-2">
+                    <For each=move || workouts.get() key=|w| w.id let:w>
+                        <li class="yc-task-row">
+                            <span>{w.workout_type.clone()}</span>
+                            <div class="yc-row">
+                                <span class="yc-badge yc-num">{format!("{} min", w.duration_minutes)}</span>
+                                <button type="button" class="yc-icon-btn" on:click=move |_| {
+                                    let wid = w.id;
+                                    api::spawn(async move {
+                                        if api::send_empty("DELETE", &format!("/api/workouts/{wid}")).await.is_ok() {
+                                            set_workouts.update(|l| l.retain(|x| x.id != wid));
+                                        }
+                                    });
+                                }>"Ã—"</button>
+                            </div>
+                        </li>
+                    </For>
+                </ul>
+            </Card>
+
+            <Card>
+                <h2>"Meals & Groceries"</h2>
+                <form class="yc-inline-form yc-mt-2" on:submit=add_meal>
+                    <select class="yc-select" on:change=move |ev| set_meal_type.set(event_target_value(&ev))>
+                        <option>"Breakfast"</option>
+                        <option>"Lunch"</option>
+                        <option>"Dinner"</option>
+                        <option>"Snack"</option>
+                        <option>"Grocery"</option>
+                    </select>
+                    <input type="text" class="yc-input" placeholder="Add meal or item..." prop:value=meal_input on:input=move |ev| set_meal_input.set(event_target_value(&ev))/>
+                    <button type="submit" class="yc-btn yc-btn-primary yc-btn-sm">"Add"</button>
+                </form>
+                <ul class="yc-list yc-mt-2">
+                    <For each=move || meals.get() key=|m| (m.id, m.checked) let:item>
+                        <li class="yc-task-row">
+                            <label class="yc-check-label">
+                                <input type="checkbox" class="yc-checkbox" prop:checked=item.checked on:change=move |_| {
+                                    let mid = item.id;
+                                    let next = !item.checked;
+                                    api::spawn(async move {
+                                        if api::send_json::<_, serde_json::Value>("PATCH", &format!("/api/meals/{mid}"), &CheckedBody { checked: next }).await.is_ok() {
+                                            set_meals.update(|l| { if let Some(m) = l.iter_mut().find(|x| x.id == mid) { m.checked = next; } });
+                                        }
+                                    });
+                                }/>
+                                <span class=if item.checked { "yc-done" } else { "" }>{item.description.clone()}</span>
+                            </label>
+                            <div class="yc-row">
+                                <span class="yc-badge">{item.meal_type.clone()}</span>
+                                <button type="button" class="yc-icon-btn" on:click=move |_| {
+                                    let mid = item.id;
+                                    api::spawn(async move {
+                                        if api::send_empty("DELETE", &format!("/api/meals/{mid}")).await.is_ok() {
+                                            set_meals.update(|l| l.retain(|x| x.id != mid));
+                                        }
+                                    });
+                                }>"Ã—"</button>
+                            </div>
+                        </li>
+                    </For>
+                </ul>
+            </Card>
+        </div>
+    }
+}
