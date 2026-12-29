@@ -53,17 +53,34 @@ async fn main() {
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(10);
-            match yearcraft_db::create_pool(&url, max_conn).await {
-                Ok(p) => {
-                    if let Err(err) = yearcraft_db::run_migrations(&p).await {
+
+            // Use direct (unpooled) connection for DDL migrations when provided (Neon best practice).
+            let migration_url = std::env::var("DATABASE_URL_UNPOOLED")
+                .ok()
+                .filter(|v| !v.trim().is_empty())
+                .unwrap_or_else(|| url.clone());
+
+            match yearcraft_db::create_pool(&migration_url, 2).await {
+                Ok(mig_pool) => {
+                    if let Err(err) = yearcraft_db::run_migrations(&mig_pool).await {
                         tracing::error!("Database migration failed: {err}");
                         panic!("aborting startup due to failed migration");
                     }
-                    tracing::info!("PostgreSQL connected and migrations applied.");
+                    mig_pool.close().await;
+                    tracing::info!("PostgreSQL migrations verified.");
+                }
+                Err(err) => {
+                    tracing::warn!("Could not connect to PostgreSQL for migrations: {err}");
+                }
+            }
+
+            match yearcraft_db::create_pool(&url, max_conn).await {
+                Ok(p) => {
+                    tracing::info!("PostgreSQL pooled runtime connection ready.");
                     Some(p)
                 }
                 Err(err) => {
-                    tracing::warn!("Could not connect to PostgreSQL: {err}");
+                    tracing::warn!("Could not connect to PostgreSQL runtime pool: {err}");
                     None
                 }
             }
