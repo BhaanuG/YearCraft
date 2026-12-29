@@ -3,6 +3,7 @@
 pub mod calendar;
 pub mod content;
 pub mod finances;
+pub mod focus;
 pub mod goal_detail;
 pub mod goals;
 pub mod health;
@@ -18,6 +19,7 @@ pub mod year_in_dots;
 pub use calendar::CalendarPage;
 pub use content::ContentPage;
 pub use finances::FinancesPage;
+pub use focus::FocusPage;
 pub use goal_detail::GoalDetailPage;
 pub use goals::GoalsPage;
 pub use health::HealthPage;

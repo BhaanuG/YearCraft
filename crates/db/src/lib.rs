@@ -2306,3 +2306,91 @@ pub async fn get_recent_sleep_stats(
     };
     Ok((count, avg))
 }
+
+/// List recent Focus Studio sessions strictly scoped by `user_id`.
+pub async fn list_focus_sessions(
+    pool: &PgPool,
+    user_id: Uuid,
+) -> Result<Vec<yearcraft_shared::FocusSession>, sqlx::Error> {
+    let rows = sqlx::query(
+        r#"
+        SELECT id, user_id, task_id, mode, planned_minutes, actual_minutes,
+               started_at, ended_at, notes
+        FROM focus_sessions
+        WHERE user_id = $1
+        ORDER BY started_at DESC
+        LIMIT 50
+        "#,
+    )
+    .bind(user_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| yearcraft_shared::FocusSession {
+            id: r.get("id"),
+            user_id: r.get("user_id"),
+            task_id: r.get("task_id"),
+            mode: r.get("mode"),
+            planned_minutes: r.get("planned_minutes"),
+            actual_minutes: r.get("actual_minutes"),
+            started_at: r.get("started_at"),
+            ended_at: r.get("ended_at"),
+            notes: r.get("notes"),
+        })
+        .collect())
+}
+
+/// Record a completed Focus Studio session strictly scoped by `user_id`.
+pub async fn create_focus_session(
+    pool: &PgPool,
+    user_id: Uuid,
+    req: &yearcraft_shared::CreateFocusSessionRequest,
+) -> Result<yearcraft_shared::FocusSession, sqlx::Error> {
+    let r = sqlx::query(
+        r#"
+        INSERT INTO focus_sessions (
+            user_id, task_id, mode, planned_minutes, actual_minutes,
+            started_at, ended_at, notes
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        RETURNING id, user_id, task_id, mode, planned_minutes, actual_minutes,
+                  started_at, ended_at, notes
+        "#,
+    )
+    .bind(user_id)
+    .bind(req.task_id)
+    .bind(req.mode.trim())
+    .bind(req.planned_minutes.clamp(0, 480))
+    .bind(req.actual_minutes.clamp(0, 1440))
+    .bind(req.started_at)
+    .bind(req.ended_at)
+    .bind(req.notes.as_deref().unwrap_or("").trim())
+    .fetch_one(pool)
+    .await?;
+    Ok(yearcraft_shared::FocusSession {
+        id: r.get("id"),
+        user_id: r.get("user_id"),
+        task_id: r.get("task_id"),
+        mode: r.get("mode"),
+        planned_minutes: r.get("planned_minutes"),
+        actual_minutes: r.get("actual_minutes"),
+        started_at: r.get("started_at"),
+        ended_at: r.get("ended_at"),
+        notes: r.get("notes"),
+    })
+}
+
+/// Delete a Focus Studio session owned by `user_id`.
+pub async fn delete_focus_session(
+    pool: &PgPool,
+    user_id: Uuid,
+    session_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let res = sqlx::query("DELETE FROM focus_sessions WHERE id = $1 AND user_id = $2")
+        .bind(session_id)
+        .bind(user_id)
+        .execute(pool)
+        .await?;
+    Ok(res.rows_affected() > 0)
+}

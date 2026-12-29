@@ -115,6 +115,7 @@ pub fn Sidebar() -> impl IntoView {
     let daily = [
         ("/Home", "Home", "home"),
         ("/Today", "Today", "today"),
+        ("/Focus", "Focus", "today"),
         ("/Calendar", "Calendar", "calendar"),
         ("/Health", "Health", "health"),
     ];

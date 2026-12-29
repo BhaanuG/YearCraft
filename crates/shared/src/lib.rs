@@ -18,6 +18,31 @@ pub enum ValidationError {
     Invalid(String),
 }
 
+/// Recorded Focus Studio session (Pomodoro, deep work, break, or stopwatch).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FocusSession {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub task_id: Option<Uuid>,
+    pub mode: String,
+    pub planned_minutes: i32,
+    pub actual_minutes: i32,
+    pub started_at: DateTime<Utc>,
+    pub ended_at: DateTime<Utc>,
+    pub notes: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreateFocusSessionRequest {
+    pub task_id: Option<Uuid>,
+    pub mode: String,
+    pub planned_minutes: i32,
+    pub actual_minutes: i32,
+    pub started_at: DateTime<Utc>,
+    pub ended_at: DateTime<Utc>,
+    pub notes: Option<String>,
+}
+
 /// Five-option mood scale matching the annual "Year in Dots" visualization.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

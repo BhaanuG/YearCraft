@@ -13,8 +13,8 @@ use leptos_router::{
     ParamSegment, StaticSegment,
 };
 use pages::{
-    CalendarPage, ContentPage, FinancesPage, GoalDetailPage, GoalsPage, HealthPage, HomePage,
-    MonthlyResetPage, SettingsPage, SignInPage, SignUpPage, TodayPage, VisionBoardPage,
+    CalendarPage, ContentPage, FinancesPage, FocusPage, GoalDetailPage, GoalsPage, HealthPage,
+    HomePage, MonthlyResetPage, SettingsPage, SignInPage, SignUpPage, TodayPage, VisionBoardPage,
     YearInDotsPage,
 };
 #[cfg(feature = "hydrate")]
@@ -259,6 +259,7 @@ pub fn App() -> impl IntoView {
 
                             // Private routes (guarded by session — signed-out users see AuthGate)
                             <Route path=StaticSegment("Today") view=move || if auth.user_id.get().is_some() { view! { <TodayPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=StaticSegment("Focus") view=move || if auth.user_id.get().is_some() { view! { <FocusPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
                             <Route path=StaticSegment("Calendar") view=move || if auth.user_id.get().is_some() { view! { <CalendarPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
                             <Route path=(StaticSegment("Calendar"), StaticSegment("Events"), StaticSegment("New")) view=move || if auth.user_id.get().is_some() { view! { <CalendarPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
                             <Route path=StaticSegment("Health") view=move || if auth.user_id.get().is_some() { view! { <HealthPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
@@ -282,6 +283,7 @@ pub fn App() -> impl IntoView {
 
                             // Signed-in dated per-user routes: /PageName/:username/2027/:month/:day
                             <Route path=(StaticSegment("Today"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=move || if auth.user_id.get().is_some() { view! { <TodayPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=(StaticSegment("Focus"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=move || if auth.user_id.get().is_some() { view! { <FocusPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
                             <Route path=(StaticSegment("Calendar"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=move || if auth.user_id.get().is_some() { view! { <CalendarPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
                             <Route path=(StaticSegment("Health"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=move || if auth.user_id.get().is_some() { view! { <HealthPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
                             <Route path=(StaticSegment("Goals"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=move || if auth.user_id.get().is_some() { view! { <GoalsPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
@@ -294,6 +296,7 @@ pub fn App() -> impl IntoView {
 
                             // Lowercase compatibility aliases (guarded)
                             <Route path=StaticSegment("today") view=move || if auth.user_id.get().is_some() { view! { <TodayPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=StaticSegment("focus") view=move || if auth.user_id.get().is_some() { view! { <FocusPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
                             <Route path=StaticSegment("calendar") view=move || if auth.user_id.get().is_some() { view! { <CalendarPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
                             <Route path=StaticSegment("health") view=move || if auth.user_id.get().is_some() { view! { <HealthPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
                             <Route path=StaticSegment("goals") view=move || if auth.user_id.get().is_some() { view! { <GoalsPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>

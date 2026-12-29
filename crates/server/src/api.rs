@@ -2105,3 +2105,72 @@ pub async fn reset_recommendation_feedback(
         ),
     }
 }
+
+pub async fn list_focus_sessions(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::list_focus_sessions(pool, user_id).await {
+        Ok(list) => (StatusCode::OK, Json(list)).into_response(),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to load focus sessions.",
+        ),
+    }
+}
+
+pub async fn create_focus_session(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<yearcraft_shared::CreateFocusSessionRequest>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    if !matches!(
+        req.mode.trim(),
+        "pomodoro" | "deep_work" | "break" | "stopwatch"
+    ) {
+        return json_error(StatusCode::BAD_REQUEST, "Invalid focus mode.");
+    }
+    match yearcraft_db::create_focus_session(pool, user_id, &req).await {
+        Ok(s) => (StatusCode::CREATED, Json(s)).into_response(),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to save focus session.",
+        ),
+    }
+}
+
+pub async fn delete_focus_session(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(session_id): Path<Uuid>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::delete_focus_session(pool, user_id, session_id).await {
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => json_error(StatusCode::NOT_FOUND, "Focus session not found."),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to delete focus session.",
+        ),
+    }
+}

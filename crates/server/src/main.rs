@@ -214,6 +214,11 @@ async fn main() {
             "/api/intelligence/simulate-savings",
             post(api::simulate_savings),
         )
+        .route(
+            "/api/focus-sessions",
+            get(api::list_focus_sessions).post(api::create_focus_session),
+        )
+        .route("/api/focus-sessions/:id", delete(api::delete_focus_session))
         .route("/api/dashboard", get(api::dashboard))
         .route("/api/account/export", get(api::export_account_data))
         .route("/api/account", delete(api::delete_account))
