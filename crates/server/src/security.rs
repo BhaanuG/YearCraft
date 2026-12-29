@@ -157,6 +157,8 @@ pub async fn auth_rate_limit(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::{middleware, routing::post, Router};
+    use tower::ServiceExt;
 
     #[test]
     fn csrf_origin_validation() {
@@ -174,5 +176,90 @@ mod tests {
         assert!(rl.allow("1.2.3.4"));
         assert!(!rl.allow("1.2.3.4"));
         assert!(rl.allow("5.6.7.8"));
+    }
+
+    #[tokio::test]
+    async fn middleware_sets_security_headers_and_blocks_evil_csrf_origin() {
+        let limiter = RateLimiter::new(2, Duration::from_secs(60));
+        let app = Router::new()
+            .route("/api/auth/login", post(|| async { StatusCode::OK }))
+            .layer(middleware::from_fn_with_state(limiter, auth_rate_limit))
+            .layer(middleware::from_fn(csrf_origin_check))
+            .layer(middleware::from_fn(security_headers));
+
+        // 1. Cross-origin POST rejected with 403
+        let bad_req = Request::builder()
+            .method(Method::POST)
+            .uri("/api/auth/login")
+            .header(header::ORIGIN, "https://evil.example")
+            .body(Body::empty())
+            .unwrap();
+        let bad_res = app.clone().oneshot(bad_req).await.unwrap();
+        assert_eq!(bad_res.status(), StatusCode::FORBIDDEN);
+        assert_eq!(bad_res.headers().get("x-frame-options").unwrap(), "DENY");
+        assert_eq!(
+            bad_res.headers().get("x-content-type-options").unwrap(),
+            "nosniff"
+        );
+        assert!(bad_res.headers().get("content-security-policy").is_some());
+
+        // 2. Allowed origin passes until rate limit triggers 429
+        for expected in [
+            StatusCode::OK,
+            StatusCode::OK,
+            StatusCode::TOO_MANY_REQUESTS,
+        ] {
+            let req = Request::builder()
+                .method(Method::POST)
+                .uri("/api/auth/login")
+                .header(header::ORIGIN, "http://localhost:3000")
+                .header("x-forwarded-for", "203.0.113.10")
+                .body(Body::empty())
+                .unwrap();
+            let res = app.clone().oneshot(req).await.unwrap();
+            assert_eq!(res.status(), expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn middleware_sets_security_headers_and_blocks_evil_csrf_origin() {
+        let limiter = RateLimiter::new(2, Duration::from_secs(60));
+        let app = Router::new()
+            .route("/api/auth/login", post(|| async { StatusCode::OK }))
+            .layer(middleware::from_fn_with_state(limiter, auth_rate_limit))
+            .layer(middleware::from_fn(csrf_origin_check))
+            .layer(middleware::from_fn(security_headers));
+
+        // 1. Cross-origin POST rejected with 403
+        let bad_req = Request::builder()
+            .method(Method::POST)
+            .uri("/api/auth/login")
+            .header(header::ORIGIN, "https://evil.example")
+            .body(Body::empty())
+            .unwrap();
+        let bad_res = app.clone().oneshot(bad_req).await.unwrap();
+        assert_eq!(bad_res.status(), StatusCode::FORBIDDEN);
+        assert_eq!(
+            bad_res.headers().get("x-frame-options").unwrap(),
+            "DENY"
+        );
+        assert_eq!(
+            bad_res.headers().get("x-content-type-options").unwrap(),
+            "nosniff"
+        );
+        assert!(bad_res.headers().get("content-security-policy").is_some());
+
+        // 2. Allowed origin passes until rate limit triggers 429
+        for expected in [StatusCode::OK, StatusCode::OK, StatusCode::TOO_MANY_REQUESTS] {
+            let req = Request::builder()
+                .method(Method::POST)
+                .uri("/api/auth/login")
+                .header(header::ORIGIN, "http://localhost:3000")
+                .header("x-forwarded-for", "203.0.113.10")
+                .body(Body::empty())
+                .unwrap();
+            let res = app.clone().oneshot(req).await.unwrap();
+            assert_eq!(res.status(), expected);
+        }
     }
 }
