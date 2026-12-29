@@ -2185,7 +2185,7 @@ pub async fn list_hidden_rec_keys(
     let rows = sqlx::query(
         r#"
         SELECT rec_key FROM recommendation_feedback
-        WHERE user_id = $1 AND status IN ('accepted', 'dismissed', 'snoozed')
+        WHERE user_id = $1 AND (status IN ('accepted', 'dismissed') OR (status='snoozed' AND updated_at>now()-interval '24 hours'))
         "#,
     )
     .bind(user_id)
@@ -2283,7 +2283,7 @@ pub async fn get_recent_sleep_stats(
     let rows = sqlx::query(
         r#"
         SELECT sleep_hours FROM health_logs
-        WHERE user_id = $1 AND logged_on >= $2 AND sleep_hours IS NOT NULL
+        WHERE user_id = $1 AND logged_on BETWEEN $2 AND $2::date + 13 AND sleep_hours IS NOT NULL
         "#,
     )
     .bind(user_id)
@@ -2353,7 +2353,8 @@ pub async fn create_focus_session(
             user_id, task_id, mode, planned_minutes, actual_minutes,
             started_at, ended_at, notes
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        SELECT $1, $2, $3, $4, $5, $6, $7, $8
+        WHERE $2::uuid IS NULL OR EXISTS(SELECT FROM tasks WHERE user_id=$1 AND id=$2)
         RETURNING id, user_id, task_id, mode, planned_minutes, actual_minutes,
                   started_at, ended_at, notes
         "#,

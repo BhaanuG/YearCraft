@@ -98,7 +98,7 @@ impl Default for IntelligencePreferences {
             goals_enabled: true,
             scheduling_enabled: true,
             habits_enabled: true,
-            wellness_enabled: true,
+            wellness_enabled: false,
         }
     }
 }
@@ -146,7 +146,8 @@ pub fn simulate_savings(input: &SavingsSimulationInput) -> SavingsSimulationResu
     };
 
     let required_monthly_contribution = if input.months_remaining > 0 {
-        (remaining_needed / months).round_dp(2)
+        (remaining_needed / months)
+            .round_dp_with_strategy(2, rust_decimal::RoundingStrategy::ToPositiveInfinity)
     } else {
         remaining_needed.round_dp(2)
     };
@@ -205,7 +206,7 @@ pub fn generate_recommendations(input: &IntelligenceInput<'_>) -> Vec<Recommenda
             let count = overdue.len();
             let first_title = overdue[0].title.clone();
             recs.push(Recommendation {
-                key: format!("sched:overdue:{count}:{}", input.today),
+                key: format!("sched:overdue:{count}:{}", overdue[0].id),
                 category: InsightCategory::Scheduling,
                 urgency: InsightUrgency::ActionNeeded,
                 title: format!(
@@ -309,7 +310,7 @@ pub fn generate_recommendations(input: &IntelligenceInput<'_>) -> Vec<Recommenda
                         urgency: InsightUrgency::Attention,
                         title: format!("Savings goal \"{goal_name}\" has a projected shortfall"),
                         observation: format!(
-                            "At your current pace ({}/mo), a 4-month window falls short by {}.",
+                            "Repeating the previous month's recorded surplus ({}/mo) for four months leaves a gap of {}.",
                             format_money(monthly_net, input.currency),
                             format_money(sim.shortfall, input.currency),
                         ),
@@ -320,13 +321,13 @@ pub fn generate_recommendations(input: &IntelligenceInput<'_>) -> Vec<Recommenda
                             format_money(sim.remaining_needed, input.currency),
                             format_money(sim.required_monthly_contribution, input.currency),
                         ),
-                        reason: "Exact decimal projection using recorded net balance and monthly cash flow.".into(),
+                        reason: "This scenario uses the amount recorded on this savings goal.".into(),
                         suggested_action_label: "Open Finances".into(),
                         action: RecommendationAction::OpenModule {
                             href: "/Finances".into(),
                             label: "Review Finances".into(),
                         },
-                        assumptions: "Assumes constant monthly surplus and a 4-month reference horizon. Not investment advice.".into(),
+                        assumptions: "Illustration only. Assumes four months of the same surplus, all allocated here. Missing expenses or other commitments reduce capacity.".into(),
                         module_href: "/Finances".into(),
                     });
                 }
@@ -366,7 +367,7 @@ pub fn generate_recommendations(input: &IntelligenceInput<'_>) -> Vec<Recommenda
             let threshold = Decimal::from(65) / Decimal::from(10); // 6.5 hours
             if avg_sleep < threshold {
                 recs.push(Recommendation {
-                    key: format!("wellness:sleep_consistency:{}", input.today),
+                    key: "wellness:sleep_consistency".into(),
                     category: InsightCategory::Wellness,
                     urgency: InsightUrgency::Info,
                     title: "Recent sleep entries average under 6.5 hours".into(),
@@ -402,6 +403,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn equal_payments_cover_the_last_cent() {
+        let result = simulate_savings(&SavingsSimulationInput {
+            target_amount: Decimal::from(100),
+            current_saved: Decimal::ZERO,
+            monthly_contribution: Decimal::new(3333, 2),
+            months_remaining: 3,
+        });
+        assert_eq!(result.shortfall, Decimal::new(1, 2));
+        assert_eq!(result.required_monthly_contribution, Decimal::new(3334, 2));
+    }
+
+    #[test]
     fn exact_laptop_savings_shortfall_example() {
         // ₹80,000 laptop, ₹32,000 saved, ₹10,000/month, 4 months left -> ₹8,000 shortfall, ₹12,000/month needed.
         let res = simulate_savings(&SavingsSimulationInput {
@@ -421,7 +434,11 @@ mod tests {
     #[test]
     fn wellness_requires_minimum_sample_size_and_respects_consent() {
         let today = NaiveDate::from_ymd_opt(2026, 12, 30).unwrap();
-        let mut prefs = IntelligencePreferences::default();
+        assert!(!IntelligencePreferences::default().wellness_enabled);
+        let mut prefs = IntelligencePreferences {
+            wellness_enabled: true,
+            ..Default::default()
+        };
 
         // Fewer than 5 samples -> no wellness insight
         let small = generate_recommendations(&IntelligenceInput {

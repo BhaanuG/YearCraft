@@ -1785,8 +1785,22 @@ pub async fn export_account_data(State(state): State<AppState>, headers: HeaderM
         .await
         .unwrap_or_default();
 
+    let intelligence = match sqlx::query_scalar::<_, serde_json::Value>(
+        "SELECT jsonb_build_object(
+        'job',(SELECT to_jsonb(j)-'lease' FROM intelligence_jobs j WHERE user_id=$1),
+        'preferences',(SELECT to_jsonb(p) FROM intelligence_prefs p WHERE user_id=$1),
+        'feedback',(SELECT jsonb_agg(f) FROM recommendation_feedback f WHERE user_id=$1),
+        'focus_sessions',(SELECT jsonb_agg(s) FROM focus_sessions s WHERE user_id=$1))",
+    )
+    .bind(user_id)
+    .fetch_one(pool)
+    .await
+    {
+        Ok(v) => v,
+        Err(_) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Export failed."),
+    };
     let payload = json!({
-        "exported_at": Utc::now(),
+        "intelligence":intelligence,"exported_at": Utc::now(),
         "user_id": user_id,
         "preferences": prefs,
         "tasks": tasks,
@@ -1941,65 +1955,13 @@ pub async fn get_recommendations(State(state): State<AppState>, headers: HeaderM
         Ok(u) => u,
         Err(r) => return r,
     };
-    let today = Utc::now().date_naive();
-    let prefs = yearcraft_db::get_intelligence_prefs(pool, user_id)
-        .await
-        .unwrap_or_default();
-    let hidden = yearcraft_db::list_hidden_rec_keys(pool, user_id)
-        .await
-        .unwrap_or_default();
-    let (currency, _year) = yearcraft_db::get_user_locale_prefs(pool, user_id)
-        .await
-        .unwrap_or_else(|_| ("INR".to_string(), 2027));
-    let tasks = yearcraft_db::list_tasks(pool, user_id, None)
-        .await
-        .unwrap_or_default();
-    let habits = yearcraft_db::list_habits(pool, user_id, today)
-        .await
-        .unwrap_or_default();
-    let goals = yearcraft_db::list_goals(pool, user_id)
-        .await
-        .unwrap_or_default();
-    let txs = yearcraft_db::list_transactions(pool, user_id)
-        .await
-        .unwrap_or_default();
-    let summary = compute_finance_summary(&txs);
-    let savings_goals = yearcraft_db::list_savings_goals(pool, user_id)
-        .await
-        .unwrap_or_default();
-    let savings_target = savings_goals
-        .into_iter()
-        .next()
-        .map(|s| (s.title, s.target_amount));
-    let (sleep_sample_count, avg_sleep_hours) = if prefs.wellness_enabled {
-        yearcraft_db::get_recent_sleep_stats(pool, user_id, today - Duration::days(14))
-            .await
-            .unwrap_or((0, None))
-    } else {
-        (0, None)
-    };
-
-    let recs = yearcraft_shared::intelligence::generate_recommendations(
-        &yearcraft_shared::intelligence::IntelligenceInput {
-            today,
-            currency: &currency,
-            prefs: &prefs,
-            tasks: &tasks,
-            habits: &habits,
-            goals: &goals,
-            net_balance: summary.net_balance,
-            savings_target,
-            monthly_income: summary.total_income,
-            monthly_expenses: summary.total_expenses,
-            sleep_sample_count,
-            avg_sleep_hours,
-        },
-    )
-    .into_iter()
-    .filter(|r| !hidden.contains(&r.key))
-    .collect::<Vec<_>>();
-
-    (StatusCode::OK, Json(recs)).into_response()
+    match crate::insights::visible(pool, user_id).await {
+        Ok(recs) => Json(recs).into_response(),
+        Err(_) => json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Recommendations are refreshing. Please retry.",
+        ),
+    }
 }
 
 #[derive(Deserialize)]

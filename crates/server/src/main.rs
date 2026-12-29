@@ -2,6 +2,7 @@
 
 pub mod api;
 pub mod auth;
+mod insights;
 pub mod security;
 pub mod weather;
 
@@ -171,6 +172,9 @@ async fn main() {
         }
     };
 
+    if let Some(db) = pool.clone() {
+        tokio::spawn(insights::worker(db));
+    }
     let api_state = AppState {
         pool,
         cookie_secure,

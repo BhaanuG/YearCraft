@@ -13,6 +13,14 @@ jobs:
   check:
     name: Format, Clippy & Tests
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: local_ci
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -27,6 +35,10 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Tests
-        run: cargo test --workspace
+        env:
+          DATABASE_URL: postgres://postgres:local_ci@localhost/postgres
+        run: |
+          cargo test -p yearcraft-server queue_recovery -- --ignored
+          cargo test --workspace
       - name: Diff whitespace check
         run: git diff --check

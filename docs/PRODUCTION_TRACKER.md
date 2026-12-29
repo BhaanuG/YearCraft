@@ -30,3 +30,16 @@ Last updated: 2026-12-30
 | 7 | Automated Tests | Verified (17/17) | `yearcraft-shared`: 10/10, `yearcraft-server`: 6/6, live Neon `neon_persistence`: 1/1. Strict `clippy -D warnings` & `wasm32-unknown-unknown --features hydrate` clean. |
 | 8 | Performance & Release Build | Verified (Dev/WASM) | Release `yearcraft-web.wasm` verified at `1.52 MB` (`opt-level = 'z'`, LTO, `panic = "abort"`) — 40x smaller than `61.7 MB` debug WASM. |
 | 9 | Production Deployment | Blocked (External) | `Dockerfile`, CI workflow (incl. WASM + CodeQL), and `docs/sql/least_privilege_role.sql` ready. Local host lacks Docker CLI; production host selection, `yearcraft_app` role creation & `neondb_owner` rotation require user approval. |
+
+## Current intelligence milestone
+
+This file is the authoritative tracker. Earlier phase labels describe historical
+reports and have not been independently reverified for this milestone.
+
+| Area | Status and dependencies | Acceptance evidence or remaining check |
+| --- | --- | --- |
+| P0 automatic processing | Partial, requires migration 006 and a running server | CI queue_recovery checks competing claims, restart after lease expiry, isolation, withdrawal and deletion. Live result pending. Weekly and monthly jobs remain open. |
+| P0 consent and feedback | Partial, depends on preferences and current snapshot | Shared tests check opt-in and minimum sleep samples. Snooze expires after 24 hours. Version history, stale action rejection and atomic acceptance remain open. |
+| P1 finance | Partial, requires a savings balance and prior calendar month with income and spending | Decimal tests cover laptop gap and cent rounding. Four-month illustration for one goal only. Actual deadlines, bills and affordability checks remain open. |
+| P1 scheduling and P2 focus | Partial | Focus insert verifies task owner. Calendar and focus writes invalidate snapshots but duration learning and availability planning remain open. |
+| P3 and P4 | Pending | Browser journeys, accessibility, offline recovery and load testing required before release. |
