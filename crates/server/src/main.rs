@@ -18,6 +18,23 @@ use serde_json::json;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 use yearcraft_web::{shell, App};
 
+async fn favicon() -> impl IntoResponse {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#2d5a43"/><path d="M5 23l6.5-11 4.5 6.5 3.5-5.5L27 23" fill="none" stroke="#f7f6f2" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>"##;
+    (
+        [
+            (
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("image/svg+xml"),
+            ),
+            (
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("public, max-age=86400"),
+            ),
+        ],
+        svg,
+    )
+}
+
 async fn stylesheet() -> impl IntoResponse {
     // In local development, read from disk so CSS changes appear on refresh without rebuilding.
     let css = std::fs::read_to_string("crates/web/style/main.css")
@@ -221,7 +238,10 @@ async fn main() {
         }
     }
     // Support Windows CARGO_TARGET_DIR outside the repo when running `cargo run` directly.
-    if !std::path::Path::new(&*leptos_options.site_root).join("pkg").exists() {
+    if !std::path::Path::new(&*leptos_options.site_root)
+        .join("pkg")
+        .exists()
+    {
         if let Ok(target_dir) = std::env::var("CARGO_TARGET_DIR") {
             let candidate = std::path::PathBuf::from(target_dir).join("site");
             if candidate.join("pkg").exists() {
@@ -235,6 +255,8 @@ async fn main() {
     let rate_limiter = security::RateLimiter::new(20, std::time::Duration::from_secs(60));
 
     let app = Router::new()
+        .route("/favicon.svg", get(favicon))
+        .route("/favicon.ico", get(favicon))
         .route("/pkg/yearcraft-web.css", get(stylesheet))
         .merge(api_router)
         .leptos_routes(&leptos_options, routes, {
