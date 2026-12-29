@@ -81,13 +81,13 @@ pub fn CalendarPage() -> impl IntoView {
             <div class="yc-row">
                 <button type="button" class="yc-btn yc-btn-sm" on:click=move |_| {
                     if month.get() == 1 { set_month.set(12); set_year.update(|y| *y -= 1); } else { set_month.update(|m| *m -= 1); }
-                }>"â† Prev"</button>
+                }>"← Prev"</button>
                 <button type="button" class="yc-btn yc-btn-sm" on:click=move |_| {
                     set_year.set(today.year()); set_month.set(today.month()); set_selected_day.set(today.day());
                 }>"Today"</button>
                 <button type="button" class="yc-btn yc-btn-sm" on:click=move |_| {
                     if month.get() == 12 { set_month.set(1); set_year.update(|y| *y += 1); } else { set_month.update(|m| *m += 1); }
-                }>"Next â†’"</button>
+                }>"Next →"</button>
             </div>
         </header>
 
@@ -159,7 +159,7 @@ pub fn CalendarPage() -> impl IntoView {
                                                 set_events.update(|l| l.retain(|x| x.id != eid));
                                             }
                                         });
-                                    }>"Ã—"</button>
+                                    }>"×"</button>
                                 </li>
                             </For>
                         </ul>

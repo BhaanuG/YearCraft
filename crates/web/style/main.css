@@ -973,17 +973,27 @@ h3 {
 }
 
 /* ─── MODULE 8: YEAR IN DOTS (Monthly Grid Poster) ─── */
+.yc-year-poster-wrap {
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
 .yc-year-poster {
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 8px;
+  min-width: max-content;
 }
 
 .yc-month-row {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr);
+  grid-template-columns: 40px auto;
   align-items: center;
   gap: 12px;
+}
+
+.yc-day-header-row {
+  margin-bottom: 2px;
 }
 
 .yc-month-label {
@@ -995,15 +1005,26 @@ h3 {
 }
 
 .yc-month-dots {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(31, 18px);
   gap: 4px;
+  align-items: center;
+}
+
+.yc-day-num {
+  width: 18px;
+  text-align: center;
+  font-size: 0.66rem;
+  font-weight: 600;
+  color: var(--yc-ink-muted);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
 }
 
 .yc-dot-cell {
-  width: 13px;
-  height: 13px;
-  border-radius: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
   border: none;
   padding: 0;
   cursor: pointer;

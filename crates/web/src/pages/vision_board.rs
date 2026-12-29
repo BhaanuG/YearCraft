@@ -110,10 +110,10 @@ pub fn VisionBoardPage() -> impl IntoView {
                                             set_cards.update(|l| l.retain(|x| x.id != cid));
                                         }
                                     });
-                                }>"Ã—"</button>
+                                }>"×"</button>
                             </div>
                             {if !c.note.trim().is_empty() {
-                                view! { <p class="yc-vision-quote">{format!("â€œ{}â€", c.note.trim())}</p> }.into_any()
+                                view! { <p class="yc-vision-quote">{format!("“{}”", c.note.trim())}</p> }.into_any()
                             } else {
                                 view! { <span></span> }.into_any()
                             }}

@@ -35,7 +35,7 @@ pub fn GoalDetailPage() -> impl IntoView {
                     <div class="yc-eyebrow">"Goal Detail"</div>
                     <h1>{move || goal.get().map(|g| g.title).unwrap_or_else(|| "Goal".to_string())}</h1>
                 </div>
-                <a href="/goals" class="yc-btn yc-btn-sm">"â† All goals"</a>
+                <a href="/goals" class="yc-btn yc-btn-sm">"← All goals"</a>
             </header>
 
             <Show
@@ -73,7 +73,7 @@ pub fn GoalDetailPage() -> impl IntoView {
                                             set_goal.update(|opt| { if let Some(x) = opt { x.progress = next; } });
                                         }
                                     });
-                                }>"âˆ’10%"</button>
+                                }>"−10%"</button>
                                 <button type="button" class="yc-btn yc-btn-primary" on:click=move |_| {
                                     let next = (prog.get() as i16 + 10).min(100);
                                     api::spawn(async move {

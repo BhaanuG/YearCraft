@@ -1,4 +1,4 @@
-﻿//! Today page — asymmetric editorial daily planner.
+//! Today page — asymmetric editorial daily planner.
 
 use super::{time_greeting, today_naive, CreatedId, MountainJourney, ToggleCompletedBody};
 use crate::{api, components::Card, AuthState};
@@ -255,7 +255,7 @@ pub fn TodayPage() -> impl IntoView {
                                                     set_tasks.update(|l| l.retain(|x| x.id != tid));
                                                 }
                                             });
-                                        }>"Ã—"</button>
+                                        }>"×"</button>
                                     </li>
                                 </For>
                             </ul>
@@ -273,7 +273,7 @@ pub fn TodayPage() -> impl IntoView {
                     <textarea
                         class="yc-textarea yc-textarea-editorial"
                         rows="5"
-                        placeholder="Write a few honest lines about today â€” a win, a thought, or what you're grateful for."
+                        placeholder="Write a few honest lines about today — a win, a thought, or what you're grateful for."
                         prop:value=journal
                         on:input=move |ev| set_journal.set(event_target_value(&ev))
                     ></textarea>
@@ -333,7 +333,7 @@ pub fn TodayPage() -> impl IntoView {
                                                     set_habits.update(|l| l.retain(|x| x.id != hid));
                                                 }
                                             });
-                                        }>"Ã—"</button>
+                                        }>"×"</button>
                                     </div>
                                 </li>
                             </For>
@@ -398,4 +398,4 @@ pub fn TodayPage() -> impl IntoView {
     }
 }
 
-// 2. CALENDAR â€” Split Month Grid + Selected-Day Agenda
+// 2. CALENDAR — Split Month Grid + Selected-Day Agenda

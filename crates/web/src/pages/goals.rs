@@ -108,7 +108,7 @@ pub fn GoalsPage() -> impl IntoView {
                                             set_goals.update(|l| l.retain(|x| x.id != gid));
                                         }
                                     });
-                                }>"Ã—"</button>
+                                }>"×"</button>
                             </div>
                         </div>
                         <h3 class="yc-mt-2" style="font-size:1.02rem">
@@ -132,7 +132,7 @@ pub fn GoalsPage() -> impl IntoView {
                                         set_goals.update(|l| { if let Some(x) = l.iter_mut().find(|i| i.id == gid) { x.progress = next; } });
                                     }
                                 });
-                            }>"âˆ’10%"</button>
+                            }>"−10%"</button>
                             <button type="button" class="yc-btn yc-btn-sm yc-btn-primary" on:click=move |_| {
                                 let gid = goal.id;
                                 let next = (goal.progress + 10).min(100);

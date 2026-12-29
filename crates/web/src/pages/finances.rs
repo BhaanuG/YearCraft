@@ -229,7 +229,7 @@ pub fn FinancesPage() -> impl IntoView {
                                         <span class=if tx.is_income { "yc-amount-in" } else { "yc-amount-out" }>
                                             {move || {
                                                 let f = format_money(tx.amount, &currency.get());
-                                                if tx.is_income { format!("+{f}") } else { format!("âˆ’{f}") }
+                                                if tx.is_income { format!("+{f}") } else { format!("−{f}") }
                                             }}
                                         </span>
                                         <button type="button" class="yc-icon-btn" on:click=move |_| {
@@ -239,7 +239,7 @@ pub fn FinancesPage() -> impl IntoView {
                                                     set_txs.update(|l| l.retain(|x| x.id != tid));
                                                 }
                                             });
-                                        }>"Ã—"</button>
+                                        }>"×"</button>
                                     </div>
                                 </li>
                             </For>

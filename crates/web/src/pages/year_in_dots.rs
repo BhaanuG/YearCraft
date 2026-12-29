@@ -1,10 +1,11 @@
-//! Year in Dots page — annual reflection poster grouped by month.
+//! Year in Dots page — annual reflection poster grouped by month with day-number header.
 
 use crate::{api, components::Card, AuthState};
 use chrono::{Datelike, NaiveDate};
 use leptos::prelude::*;
 use std::collections::BTreeMap;
 use yearcraft_shared::{calc::build_year_dots, DailyMood, MoodLevel};
+
 #[component]
 pub fn YearInDotsPage() -> impl IntoView {
     let auth = expect_context::<AuthState>();
@@ -32,7 +33,7 @@ pub fn YearInDotsPage() -> impl IntoView {
         <header class="yc-page-head">
             <div>
                 <div class="yc-eyebrow">"Annual Reflection"</div>
-                <h1>"Year in Dots Â· 2027"</h1>
+                <h1>"Year in Dots · 2027"</h1>
             </div>
             <div class="yc-row">
                 {MoodLevel::ALL.into_iter().map(|m| view! {
@@ -45,43 +46,53 @@ pub fn YearInDotsPage() -> impl IntoView {
         </header>
 
         <Card>
-            <div class="yc-year-poster">
-                {move || {
-                    let all_dots = build_year_dots(year, &mood_map.get());
-                    (1..=12u32).map(|m| {
-                        let m_dots: Vec<_> = all_dots.iter().filter(|d| d.date.month() == m).cloned().collect();
-                        view! {
-                            <div class="yc-month-row">
-                                <span class="yc-month-label">{month_names[(m - 1) as usize]}</span>
-                                <div class="yc-month-dots">
-                                    {m_dots.into_iter().map(|dot| {
-                                        let label = format!("{} â€” {}", dot.date.format("%d %b %Y"), dot.mood.map(|x| x.label()).unwrap_or("No entry"));
-                                        let bg = dot.mood.map(|x| format!("background:{}", x.color_hex())).unwrap_or_default();
-                                        let is_sel = selected_dot.get().map(|(sd, _)| sd == dot.date).unwrap_or(false);
-                                        let cls = if is_sel { "yc-dot-cell active" } else { "yc-dot-cell" };
-                                        view! {
-                                            <button
-                                                type="button"
-                                                class=cls
-                                                style=bg
-                                                title=label.clone()
-                                                aria-label=label
-                                                on:click=move |_| set_selected_dot.set(Some((dot.date, dot.mood)))
-                                            ></button>
-                                        }
-                                    }).collect_view()}
+            <div class="yc-year-poster-wrap">
+                <div class="yc-year-poster">
+                    <div class="yc-month-row yc-day-header-row" aria-hidden="true">
+                        <span class="yc-month-label"></span>
+                        <div class="yc-month-dots">
+                            {(1..=31u32).map(|d| view! {
+                                <span class="yc-day-num">{d}</span>
+                            }).collect_view()}
+                        </div>
+                    </div>
+                    {move || {
+                        let all_dots = build_year_dots(year, &mood_map.get());
+                        (1..=12u32).map(|m| {
+                            let m_dots: Vec<_> = all_dots.iter().filter(|d| d.date.month() == m).cloned().collect();
+                            view! {
+                                <div class="yc-month-row">
+                                    <span class="yc-month-label">{month_names[(m - 1) as usize]}</span>
+                                    <div class="yc-month-dots">
+                                        {m_dots.into_iter().map(|dot| {
+                                            let label = format!("{} — {}", dot.date.format("%d %b %Y"), dot.mood.map(|x| x.label()).unwrap_or("No entry"));
+                                            let bg = dot.mood.map(|x| format!("background:{}", x.color_hex())).unwrap_or_default();
+                                            let is_sel = selected_dot.get().map(|(sd, _)| sd == dot.date).unwrap_or(false);
+                                            let cls = if is_sel { "yc-dot-cell active" } else { "yc-dot-cell" };
+                                            view! {
+                                                <button
+                                                    type="button"
+                                                    class=cls
+                                                    style=bg
+                                                    title=label.clone()
+                                                    aria-label=label
+                                                    on:click=move |_| set_selected_dot.set(Some((dot.date, dot.mood)))
+                                                ></button>
+                                            }
+                                        }).collect_view()}
+                                    </div>
                                 </div>
-                            </div>
-                        }
-                    }).collect_view()
-                }}
+                            }
+                        }).collect_view()
+                    }}
+                </div>
             </div>
             <Show when=move || selected_dot.get().is_some()>
                 <div class="yc-guest-bar yc-mt-3">
                     <span class="yc-num">
                         {move || {
                             if let Some((d, m)) = selected_dot.get() {
-                                format!("{} â€” {}", d.format("%A, %d %B %Y"), m.map(|x| x.label()).unwrap_or("Unrecorded"))
+                                format!("{} — {}", d.format("%A, %d %B %Y"), m.map(|x| x.label()).unwrap_or("Unrecorded"))
                             } else {
                                 String::new()
                             }

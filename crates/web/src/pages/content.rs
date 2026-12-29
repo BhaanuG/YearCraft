@@ -103,7 +103,7 @@ pub fn ContentPage() -> impl IntoView {
                                             set_items.update(|l| l.retain(|x| x.id != cid));
                                         }
                                     });
-                                }>"Ã—"</button>
+                                }>"×"</button>
                             </div>
                             <div style="font-weight:500;font-size:0.89rem">{item.title.clone()}</div>
                             <button type="button" class="yc-btn yc-btn-sm" on:click=move |_| {
@@ -121,9 +121,9 @@ pub fn ContentPage() -> impl IntoView {
                                 });
                             }>
                                 {match status_key {
-                                    "idea" => "Move to Draft â†’",
-                                    "draft" => "Schedule â†’",
-                                    "scheduled" => "Publish â†’",
+                                    "idea" => "Move to Draft →",
+                                    "draft" => "Schedule →",
+                                    "scheduled" => "Publish →",
                                     _ => "Reopen",
                                 }}
                             </button>

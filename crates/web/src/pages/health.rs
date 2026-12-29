@@ -225,7 +225,7 @@ pub fn HealthPage() -> impl IntoView {
                                             set_workouts.update(|l| l.retain(|x| x.id != wid));
                                         }
                                     });
-                                }>"Ã—"</button>
+                                }>"×"</button>
                             </div>
                         </li>
                     </For>
@@ -269,7 +269,7 @@ pub fn HealthPage() -> impl IntoView {
                                             set_meals.update(|l| l.retain(|x| x.id != mid));
                                         }
                                     });
-                                }>"Ã—"</button>
+                                }>"×"</button>
                             </div>
                         </li>
                     </For>
