@@ -447,6 +447,57 @@ pub fn format_money(amount: Decimal, code: &str) -> String {
     }
 }
 
+/// Escape a CSV cell value and neutralize spreadsheet formula injection (`=`, `+`, `-`, `@`, tab, CR).
+pub fn sanitize_csv_cell(value: &str) -> String {
+    let needs_prefix = value
+        .chars()
+        .next()
+        .map(|c| matches!(c, '=' | '+' | '-' | '@' | '\t' | '\r'))
+        .unwrap_or(false);
+    let safe = if needs_prefix {
+        format!("'{value}")
+    } else {
+        value.to_string()
+    };
+    if safe.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", safe.replace('"', "\"\""))
+    } else {
+        safe
+    }
+}
+
+/// Real monthly activity rollup powering the Monthly Reset workflow.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MonthlySummary {
+    pub month_year: String,
+    pub tasks_completed: i64,
+    pub habit_checkins: i64,
+    pub goals_completed: i64,
+    pub moods_logged: i64,
+    pub total_income: Decimal,
+    pub total_expenses: Decimal,
+    pub net_balance: Decimal,
+}
+
+/// Real authenticated dashboard overview powering `/Home`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DashboardSnapshot {
+    pub open_tasks: i64,
+    pub completed_tasks_today: i64,
+    pub active_habits: i64,
+    pub habits_done_today: i64,
+    pub upcoming_events: Vec<CalendarEvent>,
+    pub overall_goal_progress: u8,
+    pub active_goals: i64,
+    pub finance_summary: FinanceSummary,
+    pub water_today: i16,
+    pub steps_today: i32,
+    pub sleep_hours_today: Option<Decimal>,
+    pub latest_journal_excerpt: Option<String>,
+    pub currency: String,
+    pub planning_year: i16,
+}
+
 /// Content planning item.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ContentItem {
@@ -521,4 +572,28 @@ pub struct SessionInfo {
     pub expires_at: DateTime<Utc>,
     pub last_seen_at: DateTime<Utc>,
     pub is_current: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn csv_formula_injection_is_neutralized() {
+        assert_eq!(sanitize_csv_cell("Groceries"), "Groceries");
+        assert_eq!(sanitize_csv_cell("=SUM(A1:A2)"), "'=SUM(A1:A2)");
+        assert_eq!(sanitize_csv_cell("+cmd|' /C calc'"), "'+cmd|' /C calc'");
+        assert_eq!(
+            sanitize_csv_cell("Rent, \"June\""),
+            "\"Rent, \"\"June\"\"\""
+        );
+    }
+
+    #[test]
+    fn currency_formatting_uses_exact_decimals() {
+        let amt = Decimal::from_str_exact("1250.5").unwrap();
+        assert_eq!(format_money(amt, "INR"), "₹1250.50");
+        assert_eq!(format_money(amt, "USD"), "$1250.50");
+        assert_eq!(format_money(Decimal::from(1500), "JPY"), "¥1500");
+    }
 }

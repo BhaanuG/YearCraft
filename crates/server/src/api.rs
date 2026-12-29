@@ -1452,3 +1452,391 @@ pub async fn oauth_start(Path(provider): Path<String>) -> Response {
         _ => json_error(StatusCode::NOT_FOUND, "Unsupported authentication provider."),
     }
 }
+
+/// Real authenticated dashboard snapshot (`GET /api/dashboard`).
+pub async fn dashboard(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<DateQuery>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let today = q.date.unwrap_or_else(|| Utc::now().date_naive());
+    match yearcraft_db::get_dashboard_snapshot(pool, user_id, today).await {
+        Ok(snap) => (StatusCode::OK, Json(snap)).into_response(),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to load dashboard.",
+        ),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct WaterOnlyBody {
+    pub logged_on: NaiveDate,
+    pub water_glasses: i16,
+}
+
+/// Update ONLY water glasses so Today never overwrites sleep/steps recorded in Health.
+pub async fn upsert_water(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<WaterOnlyBody>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::upsert_water_only(pool, user_id, req.logged_on, req.water_glasses).await {
+        Ok(log) => (StatusCode::OK, Json(log)).into_response(),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to save hydration.",
+        ),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct CreateMilestoneBody {
+    pub title: String,
+}
+
+#[derive(Deserialize)]
+pub struct ToggleMilestoneBody {
+    pub completed: bool,
+}
+
+pub async fn create_milestone(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(goal_id): Path<Uuid>,
+    Json(req): Json<CreateMilestoneBody>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let title = match validate_title(&req.title, 200) {
+        Ok(t) => t,
+        Err(e) => return json_error(StatusCode::BAD_REQUEST, &e.to_string()),
+    };
+    match yearcraft_db::create_goal_milestone(pool, user_id, goal_id, &title).await {
+        Ok(Some(m)) => (StatusCode::CREATED, Json(m)).into_response(),
+        Ok(None) => json_error(StatusCode::NOT_FOUND, "Goal not found."),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to create milestone.",
+        ),
+    }
+}
+
+pub async fn toggle_milestone(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(milestone_id): Path<Uuid>,
+    Json(req): Json<ToggleMilestoneBody>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::toggle_goal_milestone(pool, user_id, milestone_id, req.completed).await {
+        Ok(true) => (StatusCode::OK, Json(json!({ "ok": true }))).into_response(),
+        Ok(false) => json_error(StatusCode::NOT_FOUND, "Milestone not found."),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to update milestone.",
+        ),
+    }
+}
+
+pub async fn delete_milestone(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(milestone_id): Path<Uuid>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::delete_goal_milestone(pool, user_id, milestone_id).await {
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => json_error(StatusCode::NOT_FOUND, "Milestone not found."),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to delete milestone.",
+        ),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct MonthYearQuery {
+    pub month_year: String,
+}
+
+/// Real monthly activity summary for Monthly Reset (`GET /api/monthly-resets/summary?month_year=YYYY-MM`).
+pub async fn monthly_summary(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<MonthYearQuery>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let my = match validate_month_year(&q.month_year) {
+        Ok(m) => m,
+        Err(e) => return json_error(StatusCode::BAD_REQUEST, &e.to_string()),
+    };
+    let year: i32 = my[0..4].parse().unwrap_or(2027);
+    let month: u32 = my[5..7].parse().unwrap_or(1);
+    let start = NaiveDate::from_ymd_opt(year, month, 1).unwrap_or_else(|| Utc::now().date_naive());
+    let last_day = yearcraft_shared::calc::days_in_month(year, month);
+    let end = NaiveDate::from_ymd_opt(year, month, last_day).unwrap_or(start);
+
+    match yearcraft_db::get_monthly_summary(pool, user_id, &my, start, end).await {
+        Ok(summary) => (StatusCode::OK, Json(summary)).into_response(),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to compute monthly summary.",
+        ),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct LocalePrefsBody {
+    pub currency: String,
+    pub planning_year: i16,
+}
+
+pub async fn get_locale_prefs(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::get_user_locale_prefs(pool, user_id).await {
+        Ok((currency, planning_year)) => (
+            StatusCode::OK,
+            Json(json!({ "currency": currency, "planning_year": planning_year })),
+        )
+            .into_response(),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to load locale preferences.",
+        ),
+    }
+}
+
+pub async fn update_locale_prefs(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<LocalePrefsBody>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let allowed = yearcraft_shared::CURRENCIES
+        .iter()
+        .any(|(code, _, _, _)| code.eq_ignore_ascii_case(&req.currency));
+    if !allowed {
+        return json_error(StatusCode::BAD_REQUEST, "Unsupported currency code.");
+    }
+    let code = req.currency.to_ascii_uppercase();
+    match yearcraft_db::update_user_locale_prefs(pool, user_id, &code, req.planning_year).await {
+        Ok(_) => (
+            StatusCode::OK,
+            Json(json!({ "currency": code, "planning_year": req.planning_year.clamp(2024, 2035) })),
+        )
+            .into_response(),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to save locale preferences.",
+        ),
+    }
+}
+
+/// Export authenticated user's financial transactions as formula-safe CSV (`GET /api/finances/export.csv`).
+pub async fn export_finances_csv(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let (currency, _) = yearcraft_db::get_user_locale_prefs(pool, user_id)
+        .await
+        .unwrap_or_else(|_| ("INR".to_string(), 2027));
+    match yearcraft_db::list_transactions(pool, user_id).await {
+        Ok(txs) => {
+            let mut csv = String::from("date,type,category,amount,currency,description\n");
+            for tx in txs {
+                let kind = if tx.is_income { "income" } else { "expense" };
+                let desc = tx.description.as_deref().unwrap_or("");
+                csv.push_str(&format!(
+                    "{},{},{},{},{},{}\n",
+                    tx.occurred_on,
+                    kind,
+                    yearcraft_shared::sanitize_csv_cell(&tx.category),
+                    tx.amount.round_dp(2),
+                    yearcraft_shared::sanitize_csv_cell(&currency),
+                    yearcraft_shared::sanitize_csv_cell(desc),
+                ));
+            }
+            (
+                StatusCode::OK,
+                [
+                    (header::CONTENT_TYPE, "text/csv; charset=utf-8"),
+                    (
+                        header::CONTENT_DISPOSITION,
+                        "attachment; filename=\"yearcraft-finances.csv\"",
+                    ),
+                ],
+                csv,
+            )
+                .into_response()
+        }
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to export transactions.",
+        ),
+    }
+}
+
+/// Export all authenticated user data as JSON (excludes password/session hashes).
+pub async fn export_account_data(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let prefs = yearcraft_db::get_preferences(pool, user_id)
+        .await
+        .ok()
+        .flatten();
+    let tasks = yearcraft_db::list_tasks(pool, user_id, None)
+        .await
+        .unwrap_or_default();
+    let habits = yearcraft_db::list_habits(pool, user_id, Utc::now().date_naive())
+        .await
+        .unwrap_or_default();
+    let goals = yearcraft_db::list_goals(pool, user_id)
+        .await
+        .unwrap_or_default();
+    let events = yearcraft_db::list_calendar_events(pool, user_id)
+        .await
+        .unwrap_or_default();
+    let transactions = yearcraft_db::list_transactions(pool, user_id)
+        .await
+        .unwrap_or_default();
+    let workouts = yearcraft_db::list_workouts(pool, user_id)
+        .await
+        .unwrap_or_default();
+    let meals = yearcraft_db::list_meals(pool, user_id)
+        .await
+        .unwrap_or_default();
+    let content = yearcraft_db::list_content_items(pool, user_id)
+        .await
+        .unwrap_or_default();
+    let vision = yearcraft_db::list_vision_items(pool, user_id)
+        .await
+        .unwrap_or_default();
+    let resets = yearcraft_db::list_monthly_resets(pool, user_id)
+        .await
+        .unwrap_or_default();
+
+    let payload = json!({
+        "exported_at": Utc::now(),
+        "user_id": user_id,
+        "preferences": prefs,
+        "tasks": tasks,
+        "habits": habits,
+        "goals": goals,
+        "calendar_events": events,
+        "transactions": transactions,
+        "workouts": workouts,
+        "meals": meals,
+        "content_items": content,
+        "vision_board_items": vision,
+        "monthly_resets": resets,
+    });
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "application/json; charset=utf-8"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"yearcraft-export.json\"",
+            ),
+        ],
+        serde_json::to_string_pretty(&payload).unwrap_or_default(),
+    )
+        .into_response()
+}
+
+/// Permanently delete the authenticated user's account and all cascaded data.
+pub async fn delete_account(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::delete_user(pool, user_id).await {
+        Ok(true) => {
+            let cookie = clear_session_cookie(state.cookie_secure);
+            (
+                StatusCode::OK,
+                [(header::SET_COOKIE, cookie)],
+                Json(json!({ "deleted": true })),
+            )
+                .into_response()
+        }
+        Ok(false) => json_error(StatusCode::NOT_FOUND, "Account not found."),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to delete account.",
+        ),
+    }
+}

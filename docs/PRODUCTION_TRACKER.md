@@ -1,0 +1,32 @@
+# YearCraft — Production Implementation Tracker
+
+Last updated: 2026-12-30
+
+## Status Legend
+- `Verified` — Implemented, persisted in Neon PostgreSQL, authorized server-side, tested, and verified.
+- `In Progress` — Partially implemented or actively being upgraded.
+- `Blocked (External)` — Requires external credentials/services/approval (not mocked).
+
+## Phase Tracker
+
+| Phase | Area | Status | Notes / Remaining Work |
+| :--- | :--- | :--- | :--- |
+| 1 | Codebase & Feature Audit | Verified | Identified water-update data overwrite bug, relabel-only currency UX, missing milestone CRUD, static guest Home vs live signed-in Dashboard, missing CSV/account export & deletion. |
+| 2 | Architecture & Non-Destructive Migrations | Verified | Added `20270101000002_user_currency_and_year.sql` (`currency`, `planning_year` with safe defaults). |
+| 3 | Design System & Public/Private Shell | Verified | Warm Paper & Botanical Ink identity preserved; public shell separated from private workspace; peaceful 3D CSS ambient backdrop on public Home. |
+| 4.1 | Home Dashboard (Signed-In) | Verified (Core) | Authenticated `/Home` powered by `GET /api/dashboard` (tasks, habits, exact balance, goal ascent, upcoming events, wellness, journal excerpt); public `/Home` stays calm consumer landing page (no infra jargon). |
+| 4.2 | Today Workspace | Verified (Core) | Fixed hydration overwrite bug via `PUT /api/health-logs/water` (`upsert_water_only`); Enter-key forms, task completion, habit streaks, mood, water, and journal persist in Neon. |
+| 4.3 | Calendar | In Progress | Split month grid + daily agenda persisted in Neon. Task deadlines / goal milestones calendar overlay queued next. |
+| 4.4 | Health & Wellness | Verified (Core) | Activity rings, hydration, sleep (Enter submits), steps, workouts, meals/groceries persisted in Neon. |
+| 4.5 | Goals & Milestones | Verified (Core) | Full `goal_milestones` CRUD (`POST/PATCH/DELETE`) wired on `/Goals/:id` alongside mountain ascent progression. |
+| 4.6 | Year in Dots | Verified (Core) | 1–31 aligned header, leap-year support, interactive click-to-edit mood per day persisted via `PUT /api/mood`. |
+| 4.7 | Monthly Reset | Verified (Core) | Live monthly activity summary (`GET /api/monthly-resets/summary`) displaying real tasks completed, habit check-ins, and moods logged. |
+| 4.8 | Finances | Verified (Core) | Exact `Decimal` arithmetic, persisted currency preference (`GET/PUT /api/preferences/locale`), formula-safe CSV export (`/api/finances/export.csv`), illustrated Mason savings jar. |
+| 4.9 | Content Studio | Verified (Core) | 4-column Kanban (`idea`/`draft`/`scheduled`/`published`), platform tags, create/advance/delete persisted in Neon. |
+| 4.10 | Vision Board | Verified (Core) | Masonry canvas, validated `https://` image URLs, affirmations, create/delete persisted in Neon. |
+| 4.11 | Settings & Account | Verified (Core) | Profile (Enter submits), appearance swatches, active sessions + revoke, JSON data export (`/api/account/export`), permanent account deletion (`/api/account`). |
+| 5 | External OAuth & Media Uploads | Blocked (External) | Google/GitHub/Apple OAuth buttons honestly report missing `.env` credentials; Cloudinary/object storage credentials not configured. Never mocked. |
+| 6 | Security Hardening | Verified (Core) | Argon2id password hashing, SHA-256 session token hashes, `HttpOnly; SameSite=Lax` cookies, CSRF Origin check, auth rate limit, CSP, `X-Frame-Options: DENY`, CSV formula-injection neutralization, strict `user_id` isolation & IDOR tests. |
+| 7 | Automated Tests | Verified (17/17) | `yearcraft-shared`: 10/10, `yearcraft-server`: 6/6, live Neon `neon_persistence`: 1/1. Strict `clippy -D warnings` & `wasm32-unknown-unknown --features hydrate` clean. |
+| 8 | Performance & Release Build | Verified (Dev/WASM) | Release `yearcraft-web.wasm` verified at `1.52 MB` (`opt-level = 'z'`, LTO, `panic = "abort"`) — 40x smaller than `61.7 MB` debug WASM. |
+| 9 | Production Deployment | Blocked (External) | `Dockerfile`, CI workflow (incl. WASM + CodeQL), and `docs/sql/least_privilege_role.sql` ready. Local host lacks Docker CLI; production host selection, `yearcraft_app` role creation & `neondb_owner` rotation require user approval. |

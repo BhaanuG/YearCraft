@@ -1,9 +1,21 @@
-//! Individual Goal Detail page (/goals/:id).
+//! Individual Goal Detail page (/Goals/:id) with full Milestone CRUD.
 
 use super::MountainJourney;
 use crate::{api, components::Card, AuthState};
 use leptos::prelude::*;
-use yearcraft_shared::{GoalItem, UpdateGoalProgressRequest};
+use serde::Serialize;
+use yearcraft_shared::{GoalItem, GoalMilestone, UpdateGoalProgressRequest};
+
+#[derive(Serialize)]
+struct CreateMilestoneBody {
+    title: String,
+}
+
+#[derive(Serialize)]
+struct ToggleMilestoneBody {
+    completed: bool,
+}
+
 #[component]
 pub fn GoalDetailPage() -> impl IntoView {
     let auth = expect_context::<AuthState>();
@@ -11,6 +23,7 @@ pub fn GoalDetailPage() -> impl IntoView {
     let goal_id_str = move || params.read().get("id").unwrap_or_default();
     let (goal, set_goal) = signal(Option::<GoalItem>::None);
     let (loaded, set_loaded) = signal(false);
+    let (milestone_input, set_milestone_input) = signal(String::new());
 
     Effect::new(move |_| {
         let id_text = goal_id_str();
@@ -27,6 +40,35 @@ pub fn GoalDetailPage() -> impl IntoView {
             set_loaded.set(true);
         }
     });
+
+    let add_milestone = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let Some(g) = goal.get() else { return };
+        let title = milestone_input.get().trim().to_string();
+        if title.is_empty() {
+            return;
+        }
+        let gid = g.id;
+        api::spawn(async move {
+            match api::send_json::<_, GoalMilestone>(
+                "POST",
+                &format!("/api/goals/{gid}/milestones"),
+                &CreateMilestoneBody { title },
+            )
+            .await
+            {
+                Ok(m) => {
+                    set_goal.update(|opt| {
+                        if let Some(x) = opt {
+                            x.milestones.push(m);
+                        }
+                    });
+                    set_milestone_input.set(String::new());
+                }
+                Err(e) => auth.show_toast(e),
+            }
+        });
+    };
 
     view! {
         <div class="yc-container yc-container-narrow" style="margin:0 auto">
@@ -90,6 +132,66 @@ pub fn GoalDetailPage() -> impl IntoView {
                                         }
                                     });
                                 }>"Delete goal"</button>
+                            </div>
+                        </Card>
+
+                        <Card class="yc-mt-2">
+                            <h2>"Milestones"</h2>
+                            <form class="yc-inline-form yc-mt-2" on:submit=add_milestone>
+                                <input type="text" class="yc-input" placeholder="Add a concrete milestone..." prop:value=milestone_input on:input=move |ev| set_milestone_input.set(event_target_value(&ev))/>
+                                <button type="submit" class="yc-btn yc-btn-primary yc-btn-sm">"Add"</button>
+                            </form>
+                            <div class="yc-mt-2">
+                                <For
+                                    each=move || goal.get().map(|x| x.milestones).unwrap_or_default()
+                                    key=|m| (m.id, m.completed)
+                                    let:ms
+                                >
+                                    <div class="yc-task-row">
+                                        <label class="yc-check-label">
+                                            <input
+                                                type="checkbox"
+                                                class="yc-checkbox"
+                                                prop:checked=ms.completed
+                                                on:change=move |_| {
+                                                    let mid = ms.id;
+                                                    let next = !ms.completed;
+                                                    api::spawn(async move {
+                                                        if api::send_json::<_, serde_json::Value>(
+                                                            "PATCH",
+                                                            &format!("/api/goals/milestones/{mid}"),
+                                                            &ToggleMilestoneBody { completed: next },
+                                                        )
+                                                        .await
+                                                        .is_ok()
+                                                        {
+                                                            set_goal.update(|opt| {
+                                                                if let Some(x) = opt {
+                                                                    if let Some(item) = x.milestones.iter_mut().find(|i| i.id == mid) {
+                                                                        item.completed = next;
+                                                                    }
+                                                                }
+                                                            });
+                                                        }
+                                                    });
+                                                }
+                                            />
+                                            <span class=if ms.completed { "yc-done" } else { "" }>{ms.title.clone()}</span>
+                                        </label>
+                                        <button type="button" class="yc-icon-btn" aria-label="Delete milestone" on:click=move |_| {
+                                            let mid = ms.id;
+                                            api::spawn(async move {
+                                                if api::send_empty("DELETE", &format!("/api/goals/milestones/{mid}")).await.is_ok() {
+                                                    set_goal.update(|opt| {
+                                                        if let Some(x) = opt {
+                                                            x.milestones.retain(|i| i.id != mid);
+                                                        }
+                                                    });
+                                                }
+                                            });
+                                        }>"×"</button>
+                                    </div>
+                                </For>
                             </div>
                         </Card>
                     })

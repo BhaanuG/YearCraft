@@ -170,6 +170,13 @@ async fn main() {
         .route("/api/auth/sessions", get(api::list_sessions))
         .route("/api/auth/sessions/:id", delete(api::revoke_session))
         .route("/api/preferences", put(api::update_preferences))
+        .route(
+            "/api/preferences/locale",
+            get(api::get_locale_prefs).put(api::update_locale_prefs),
+        )
+        .route("/api/dashboard", get(api::dashboard))
+        .route("/api/account/export", get(api::export_account_data))
+        .route("/api/account", delete(api::delete_account))
         .route("/api/tasks", get(api::list_tasks).post(api::create_task))
         .route(
             "/api/tasks/:id",
@@ -195,6 +202,7 @@ async fn main() {
             "/api/health-logs",
             get(api::get_health_log).put(api::upsert_health_log),
         )
+        .route("/api/health-logs/water", put(api::upsert_water))
         .route(
             "/api/workouts",
             get(api::list_workouts).post(api::create_workout),
@@ -208,7 +216,13 @@ async fn main() {
         .route("/api/goals", get(api::list_goals).post(api::create_goal))
         .route("/api/goals/:id", delete(api::delete_goal))
         .route("/api/goals/:id/progress", patch(api::update_goal_progress))
+        .route("/api/goals/:id/milestones", post(api::create_milestone))
+        .route(
+            "/api/goals/milestones/:id",
+            patch(api::toggle_milestone).delete(api::delete_milestone),
+        )
         .route("/api/finances/summary", get(api::finance_summary))
+        .route("/api/finances/export.csv", get(api::export_finances_csv))
         .route(
             "/api/finances/transactions",
             get(api::list_transactions).post(api::create_transaction),
@@ -238,6 +252,7 @@ async fn main() {
             "/api/monthly-resets",
             get(api::list_monthly_resets).put(api::upsert_monthly_reset),
         )
+        .route("/api/monthly-resets/summary", get(api::monthly_summary))
         .with_state(api_state);
 
     let mut leptos_options = match get_configuration(Some("Cargo.toml")) {

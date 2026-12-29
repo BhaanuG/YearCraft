@@ -6,8 +6,7 @@ use chrono::Datelike;
 use leptos::prelude::*;
 use yearcraft_shared::{
     CreateHabitRequest, CreateTaskRequest, DailyMood, HabitItem, HealthLog, JournalEntry,
-    MoodLevel, TaskItem, ToggleHabitRequest, UpsertHealthLogRequest, UpsertJournalRequest,
-    UpsertMoodRequest,
+    MoodLevel, TaskItem, ToggleHabitRequest, UpsertJournalRequest, UpsertMoodRequest,
 };
 #[component]
 pub fn TodayPage() -> impl IntoView {
@@ -189,15 +188,20 @@ pub fn TodayPage() -> impl IntoView {
             return;
         }
         api::spawn(async move {
-            let body = UpsertHealthLogRequest {
+            #[derive(serde::Serialize)]
+            struct WaterBody {
+                logged_on: chrono::NaiveDate,
+                water_glasses: i16,
+            }
+            let body = WaterBody {
                 logged_on: today,
                 water_glasses: v,
-                sleep_hours: None,
-                sleep_quality: None,
-                steps: 0,
-                notes: None,
             };
-            let _ = api::send_json::<_, HealthLog>("PUT", "/api/health-logs", &body).await;
+            if let Err(e) =
+                api::send_json::<_, HealthLog>("PUT", "/api/health-logs/water", &body).await
+            {
+                auth.show_toast(e);
+            }
         });
     };
 

@@ -85,6 +85,12 @@ pub fn FinancesPage() -> impl IntoView {
                         set_target_str.set(first.target_amount.round_dp(2).to_string());
                     }
                 }
+                if let Ok(loc) = api::get_json::<serde_json::Value>("/api/preferences/locale").await
+                {
+                    if let Some(code) = loc.get("currency").and_then(|v| v.as_str()) {
+                        set_currency.set(code.to_string());
+                    }
+                }
             });
         }
     });
@@ -158,9 +164,35 @@ pub fn FinancesPage() -> impl IntoView {
                 <div class="yc-eyebrow">"Money"</div>
                 <h1>"Finances"</h1>
             </div>
-            <select class="yc-select" aria-label="Display currency" prop:value=currency on:change=move |ev| set_currency.set(event_target_value(&ev))>
-                {CURRENCIES.into_iter().map(|(code, _sym, label, _dp)| view! { <option value=code>{label}</option> }).collect_view()}
-            </select>
+            <div class="yc-row">
+                <a href="/api/finances/export.csv" class="yc-btn yc-btn-sm" download="yearcraft-finances.csv">"Export CSV"</a>
+                <select
+                    class="yc-select"
+                    aria-label="Display currency"
+                    prop:value=currency
+                    on:change=move |ev| {
+                        let code = event_target_value(&ev);
+                        set_currency.set(code.clone());
+                        if auth.user_id.get().is_some() {
+                            api::spawn(async move {
+                                #[derive(serde::Serialize)]
+                                struct LocaleBody {
+                                    currency: String,
+                                    planning_year: i16,
+                                }
+                                let _ = api::send_json::<_, serde_json::Value>(
+                                    "PUT",
+                                    "/api/preferences/locale",
+                                    &LocaleBody { currency: code, planning_year: 2027 },
+                                )
+                                .await;
+                            });
+                        }
+                    }
+                >
+                    {CURRENCIES.into_iter().map(|(code, _sym, label, _dp)| view! { <option value=code>{label}</option> }).collect_view()}
+                </select>
+            </div>
         </header>
 
         <div class="yc-kpi-grid">

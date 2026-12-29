@@ -189,6 +189,33 @@ pub fn SettingsPage() -> impl IntoView {
                         </div>
                     </div>
                 </Card>
+
+                <Card>
+                    <div id="account">
+                        <h2>"Data & Account"</h2>
+                        <p class="yc-subtle yc-mt-1">"Export a copy of your data or permanently delete your account."</p>
+                        <div class="yc-row yc-mt-2">
+                            <a href="/api/account/export" class="yc-btn yc-btn-sm" download="yearcraft-export.json">"Export data (JSON)"</a>
+                            <button
+                                type="button"
+                                class="yc-btn yc-btn-sm"
+                                style="color:var(--yc-danger);border-color:rgba(180,60,50,0.35)"
+                                on:click=move |_| {
+                                    api::spawn(async move {
+                                        match api::send_empty("DELETE", "/api/account").await {
+                                            Ok(_) => {
+                                                auth.user_id.set(None);
+                                                auth.display_name.set(String::new());
+                                                auth.show_toast("Your account has been permanently deleted.");
+                                            }
+                                            Err(e) => auth.show_toast(e),
+                                        }
+                                    });
+                                }
+                            >"Delete account"</button>
+                        </div>
+                    </div>
+                </Card>
             </div>
         </div>
     }

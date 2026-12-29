@@ -3,7 +3,7 @@
 use super::{today_naive, UpsertMonthlyResetBody};
 use crate::{api, components::Card, AuthState};
 use leptos::prelude::*;
-use yearcraft_shared::MonthlyReset;
+use yearcraft_shared::{MonthlyReset, MonthlySummary};
 #[component]
 pub fn MonthlyResetPage() -> impl IntoView {
     let auth = expect_context::<AuthState>();
@@ -14,6 +14,24 @@ pub fn MonthlyResetPage() -> impl IntoView {
     let (lessons, set_lessons) = signal(String::new());
     let (priorities, set_priorities) = signal(String::new());
     let (saved, set_saved) = signal(Vec::<MonthlyReset>::new());
+    let (summary, set_summary) = signal(Option::<MonthlySummary>::None);
+
+    Effect::new(move |_| {
+        let mk = month_key.get();
+        if auth.user_id.get().is_some()
+            && yearcraft_shared::validation::validate_month_year(&mk).is_ok()
+        {
+            api::spawn(async move {
+                if let Ok(sum) = api::get_json::<MonthlySummary>(&format!(
+                    "/api/monthly-resets/summary?month_year={mk}"
+                ))
+                .await
+                {
+                    set_summary.set(Some(sum));
+                }
+            });
+        }
+    });
 
     Effect::new(move |_| {
         if auth.user_id.get().is_some() {
@@ -65,6 +83,28 @@ pub fn MonthlyResetPage() -> impl IntoView {
                 </div>
                 <input type="month" class="yc-input" prop:value=month_key on:input=move |ev| set_month_key.set(event_target_value(&ev))/>
             </header>
+
+            <Show when=move || summary.get().is_some()>
+                {move || {
+                    let s = summary.get()?;
+                    Some(view! {
+                        <div class="yc-kpi-grid">
+                            <Card class="yc-card-tight">
+                                <div class="yc-eyebrow">"Tasks Done"</div>
+                                <div class="yc-kpi-value">{s.tasks_completed}</div>
+                            </Card>
+                            <Card class="yc-card-tight">
+                                <div class="yc-eyebrow">"Habit Check-ins"</div>
+                                <div class="yc-kpi-value">{s.habit_checkins}</div>
+                            </Card>
+                            <Card class="yc-card-tight">
+                                <div class="yc-eyebrow">"Moods Logged"</div>
+                                <div class="yc-kpi-value">{s.moods_logged}</div>
+                            </Card>
+                        </div>
+                    })
+                }}
+            </Show>
 
             <Card>
                 <div class="yc-prompt-block">

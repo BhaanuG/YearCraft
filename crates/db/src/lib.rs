@@ -1758,3 +1758,291 @@ pub async fn upsert_monthly_reset_full(
         updated_at: r.get("updated_at"),
     })
 }
+
+/// Update ONLY today's water glasses without overwriting sleep, quality, or steps.
+/// Fixes the cross-module data-loss bug between Today and Health.
+pub async fn upsert_water_only(
+    pool: &PgPool,
+    user_id: Uuid,
+    logged_on: NaiveDate,
+    water_glasses: i16,
+) -> Result<HealthLog, sqlx::Error> {
+    let r = sqlx::query(
+        r#"
+        INSERT INTO health_logs (user_id, logged_on, water_glasses)
+        VALUES ($1, $2, $3)
+        ON CONFLICT (user_id, logged_on)
+        DO UPDATE SET water_glasses = EXCLUDED.water_glasses,
+                      updated_at = NOW()
+        RETURNING id, user_id, logged_on, water_glasses, sleep_hours, sleep_quality, steps, notes
+        "#,
+    )
+    .bind(user_id)
+    .bind(logged_on)
+    .bind(water_glasses.clamp(0, 30))
+    .fetch_one(pool)
+    .await?;
+
+    Ok(HealthLog {
+        id: r.get("id"),
+        user_id: r.get("user_id"),
+        logged_on: r.get("logged_on"),
+        water_glasses: r.get("water_glasses"),
+        sleep_hours: r.get("sleep_hours"),
+        sleep_quality: r.get("sleep_quality"),
+        steps: r.get("steps"),
+        notes: r.get("notes"),
+    })
+}
+
+/// Create a milestone on a goal owned by `user_id`.
+pub async fn create_goal_milestone(
+    pool: &PgPool,
+    user_id: Uuid,
+    goal_id: Uuid,
+    title: &str,
+) -> Result<Option<GoalMilestone>, sqlx::Error> {
+    let owns = sqlx::query("SELECT 1 FROM goals WHERE id = $1 AND user_id = $2")
+        .bind(goal_id)
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await?
+        .is_some();
+    if !owns {
+        return Ok(None);
+    }
+    let r = sqlx::query(
+        r#"
+        INSERT INTO goal_milestones (user_id, goal_id, title)
+        VALUES ($1, $2, $3)
+        RETURNING id, goal_id, title, completed, sort_order
+        "#,
+    )
+    .bind(user_id)
+    .bind(goal_id)
+    .bind(title)
+    .fetch_one(pool)
+    .await?;
+    Ok(Some(GoalMilestone {
+        id: r.get("id"),
+        goal_id: r.get("goal_id"),
+        title: r.get("title"),
+        completed: r.get("completed"),
+        sort_order: r.get("sort_order"),
+    }))
+}
+
+/// Toggle a milestone completion state strictly scoped by `user_id`.
+pub async fn toggle_goal_milestone(
+    pool: &PgPool,
+    user_id: Uuid,
+    milestone_id: Uuid,
+    completed: bool,
+) -> Result<bool, sqlx::Error> {
+    let res = sqlx::query(
+        r#"
+        UPDATE goal_milestones
+        SET completed = $3,
+            completed_at = CASE WHEN $3 THEN COALESCE(completed_at, NOW()) ELSE NULL END
+        WHERE id = $1 AND user_id = $2
+        "#,
+    )
+    .bind(milestone_id)
+    .bind(user_id)
+    .bind(completed)
+    .execute(pool)
+    .await?;
+    Ok(res.rows_affected() > 0)
+}
+
+/// Delete a milestone strictly scoped by `user_id`.
+pub async fn delete_goal_milestone(
+    pool: &PgPool,
+    user_id: Uuid,
+    milestone_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let res = sqlx::query("DELETE FROM goal_milestones WHERE id = $1 AND user_id = $2")
+        .bind(milestone_id)
+        .bind(user_id)
+        .execute(pool)
+        .await?;
+    Ok(res.rows_affected() > 0)
+}
+
+/// Fetch real user currency and planning year preferences.
+pub async fn get_user_locale_prefs(
+    pool: &PgPool,
+    user_id: Uuid,
+) -> Result<(String, i16), sqlx::Error> {
+    let row =
+        sqlx::query("SELECT currency, planning_year FROM user_preferences WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_optional(pool)
+            .await?;
+    Ok(row
+        .map(|r| (r.get("currency"), r.get("planning_year")))
+        .unwrap_or_else(|| ("INR".to_string(), 2027)))
+}
+
+/// Persist user currency and planning year preferences.
+pub async fn update_user_locale_prefs(
+    pool: &PgPool,
+    user_id: Uuid,
+    currency: &str,
+    planning_year: i16,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE user_preferences SET currency = $2, planning_year = $3, updated_at = NOW() WHERE user_id = $1",
+    )
+    .bind(user_id)
+    .bind(currency)
+    .bind(planning_year.clamp(2024, 2035))
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Compute real monthly activity summary for Monthly Reset.
+pub async fn get_monthly_summary(
+    pool: &PgPool,
+    user_id: Uuid,
+    month_year: &str,
+    start: NaiveDate,
+    end: NaiveDate,
+) -> Result<yearcraft_shared::MonthlySummary, sqlx::Error> {
+    let tasks_completed: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM tasks WHERE user_id = $1 AND completed = TRUE AND COALESCE(due_date, created_at::date) BETWEEN $2 AND $3",
+    )
+    .bind(user_id)
+    .bind(start)
+    .bind(end)
+    .fetch_one(pool)
+    .await?;
+
+    let habit_checkins: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM habit_logs WHERE user_id = $1 AND completed = TRUE AND logged_on BETWEEN $2 AND $3",
+    )
+    .bind(user_id)
+    .bind(start)
+    .bind(end)
+    .fetch_one(pool)
+    .await?;
+
+    let goals_completed: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM goals WHERE user_id = $1 AND progress = 100 AND completed_at::date BETWEEN $2 AND $3",
+    )
+    .bind(user_id)
+    .bind(start)
+    .bind(end)
+    .fetch_one(pool)
+    .await?;
+
+    let moods_logged: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM daily_moods WHERE user_id = $1 AND logged_on BETWEEN $2 AND $3",
+    )
+    .bind(user_id)
+    .bind(start)
+    .bind(end)
+    .fetch_one(pool)
+    .await?;
+
+    let tx_rows = sqlx::query(
+        "SELECT amount, is_income FROM transactions WHERE user_id = $1 AND occurred_on BETWEEN $2 AND $3",
+    )
+    .bind(user_id)
+    .bind(start)
+    .bind(end)
+    .fetch_all(pool)
+    .await?;
+
+    let mut total_income = Decimal::ZERO;
+    let mut total_expenses = Decimal::ZERO;
+    for r in tx_rows {
+        let amt: Decimal = r.get("amount");
+        let inc: bool = r.get("is_income");
+        if inc {
+            total_income += amt;
+        } else {
+            total_expenses += amt;
+        }
+    }
+
+    Ok(yearcraft_shared::MonthlySummary {
+        month_year: month_year.to_string(),
+        tasks_completed,
+        habit_checkins,
+        goals_completed,
+        moods_logged,
+        total_income,
+        total_expenses,
+        net_balance: total_income - total_expenses,
+    })
+}
+
+/// Build real authenticated dashboard snapshot from Neon PostgreSQL.
+pub async fn get_dashboard_snapshot(
+    pool: &PgPool,
+    user_id: Uuid,
+    today: NaiveDate,
+) -> Result<yearcraft_shared::DashboardSnapshot, sqlx::Error> {
+    let tasks = list_tasks(pool, user_id, None).await?;
+    let open_tasks = tasks.iter().filter(|t| !t.completed).count() as i64;
+    let completed_tasks_today = tasks
+        .iter()
+        .filter(|t| t.completed && t.due_date == Some(today))
+        .count() as i64;
+
+    let habits = list_habits(pool, user_id, today).await?;
+    let active_habits = habits.len() as i64;
+    let habits_done_today = habits.iter().filter(|h| h.completed_today).count() as i64;
+
+    let events = list_calendar_events(pool, user_id).await?;
+    let upcoming_events: Vec<CalendarEvent> = events
+        .into_iter()
+        .filter(|e| e.event_date >= today)
+        .take(5)
+        .collect();
+
+    let goals = list_goals(pool, user_id).await?;
+    let active_goals = goals.iter().filter(|g| g.progress < 100).count() as i64;
+    let vals: Vec<i16> = goals.iter().map(|g| g.progress).collect();
+    let overall_goal_progress = yearcraft_shared::calc::overall_goal_progress(&vals);
+
+    let txs = list_transactions(pool, user_id).await?;
+    let finance_summary = yearcraft_shared::calc::compute_finance_summary(&txs);
+
+    let health = get_health_log(pool, user_id, today).await?;
+    let (water_today, steps_today, sleep_hours_today) = match health {
+        Some(h) => (h.water_glasses, h.steps, h.sleep_hours),
+        None => (0, 0, None),
+    };
+
+    let journal = get_journal_by_date(pool, user_id, today).await?;
+    let latest_journal_excerpt = journal.and_then(|j| {
+        let t = j.content.trim();
+        if t.is_empty() {
+            None
+        } else {
+            Some(t.chars().take(160).collect())
+        }
+    });
+
+    let (currency, planning_year) = get_user_locale_prefs(pool, user_id).await?;
+
+    Ok(yearcraft_shared::DashboardSnapshot {
+        open_tasks,
+        completed_tasks_today,
+        active_habits,
+        habits_done_today,
+        upcoming_events,
+        overall_goal_progress,
+        active_goals,
+        finance_summary,
+        water_today,
+        steps_today,
+        sleep_hours_today,
+        latest_journal_excerpt,
+        currency,
+        planning_year,
+    })
+}

@@ -4,7 +4,7 @@ use crate::{api, components::Card, AuthState};
 use chrono::{Datelike, NaiveDate};
 use leptos::prelude::*;
 use std::collections::BTreeMap;
-use yearcraft_shared::{calc::build_year_dots, DailyMood, MoodLevel};
+use yearcraft_shared::{calc::build_year_dots, DailyMood, MoodLevel, UpsertMoodRequest};
 
 #[component]
 pub fn YearInDotsPage() -> impl IntoView {
@@ -89,16 +89,44 @@ pub fn YearInDotsPage() -> impl IntoView {
             </div>
             <Show when=move || selected_dot.get().is_some()>
                 <div class="yc-guest-bar yc-mt-3">
-                    <span class="yc-num">
-                        {move || {
-                            if let Some((d, m)) = selected_dot.get() {
-                                format!("{} — {}", d.format("%A, %d %B %Y"), m.map(|x| x.label()).unwrap_or("Unrecorded"))
-                            } else {
-                                String::new()
-                            }
-                        }}
-                    </span>
-                    <button type="button" class="yc-btn yc-btn-sm yc-btn-ghost" on:click=move |_| set_selected_dot.set(None)>"Clear"</button>
+                    <div class="yc-stack" style="gap:8px;flex:1">
+                        <span class="yc-num" style="font-weight:600">
+                            {move || {
+                                if let Some((d, m)) = selected_dot.get() {
+                                    format!("{} — {}", d.format("%A, %d %B %Y"), m.map(|x| x.label()).unwrap_or("Unrecorded"))
+                                } else {
+                                    String::new()
+                                }
+                            }}
+                        </span>
+                        <div class="yc-row">
+                            {MoodLevel::ALL.into_iter().map(|m| view! {
+                                <button
+                                    type="button"
+                                    class="yc-btn yc-btn-sm"
+                                    on:click=move |_| {
+                                        if let Some((d, _)) = selected_dot.get() {
+                                            api::spawn(async move {
+                                                let body = UpsertMoodRequest { logged_on: d, mood: m, note: None };
+                                                match api::send_json::<_, DailyMood>("PUT", "/api/mood", &body).await {
+                                                    Ok(_) => {
+                                                        set_mood_map.update(|mp| { mp.insert(d, m); });
+                                                        set_selected_dot.set(Some((d, Some(m))));
+                                                        auth.show_toast(format!("Mood updated for {}.", d.format("%d %b")));
+                                                    }
+                                                    Err(e) => auth.show_toast(e),
+                                                }
+                                            });
+                                        }
+                                    }
+                                >
+                                    <span class="yc-mood-swatch" style=format!("--mood-color:{};width:9px;height:9px", m.color_hex())></span>
+                                    <span>{m.label()}</span>
+                                </button>
+                            }).collect_view()}
+                        </div>
+                    </div>
+                    <button type="button" class="yc-btn yc-btn-sm yc-btn-ghost" on:click=move |_| set_selected_dot.set(None)>"Close"</button>
                 </div>
             </Show>
         </Card>
