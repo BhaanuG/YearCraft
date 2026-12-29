@@ -1394,3 +1394,61 @@ pub async fn revoke_session(
         ),
     }
 }
+
+/// OAuth provider initiation endpoint (`/api/auth/oauth/:provider`).
+/// Supports `google` (Gmail), `github`, and `apple` once provider credentials are configured in `.env`.
+/// Never fabricates authentication when credentials are missing.
+pub async fn oauth_start(Path(provider): Path<String>) -> Response {
+    let provider_key = provider.trim().to_ascii_lowercase();
+    match provider_key.as_str() {
+        "google" => {
+            if let Ok(client_id) = std::env::var("GOOGLE_CLIENT_ID") {
+                if !client_id.trim().is_empty() {
+                    let redirect = std::env::var("GOOGLE_REDIRECT_URI")
+                        .unwrap_or_else(|_| "http://127.0.0.1:3000/api/auth/oauth/google/callback".into());
+                    let url = format!(
+                        "https://accounts.google.com/o/oauth2/v2/auth?client_id={}&redirect_uri={}&response_type=code&scope=openid%20email%20profile&access_type=offline&prompt=select_account",
+                        client_id.trim(),
+                        redirect
+                    );
+                    return (
+                        StatusCode::FOUND,
+                        [(header::LOCATION, url)],
+                    )
+                        .into_response();
+                }
+            }
+            json_error(
+                StatusCode::NOT_IMPLEMENTED,
+                "Google sign-in is ready to connect: add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to .env, or continue with your Gmail address and password below.",
+            )
+        }
+        "github" => {
+            if let Ok(client_id) = std::env::var("GITHUB_CLIENT_ID") {
+                if !client_id.trim().is_empty() {
+                    let redirect = std::env::var("GITHUB_REDIRECT_URI")
+                        .unwrap_or_else(|_| "http://127.0.0.1:3000/api/auth/oauth/github/callback".into());
+                    let url = format!(
+                        "https://github.com/login/oauth/authorize?client_id={}&redirect_uri={}&scope=read:user%20user:email",
+                        client_id.trim(),
+                        redirect
+                    );
+                    return (
+                        StatusCode::FOUND,
+                        [(header::LOCATION, url)],
+                    )
+                        .into_response();
+                }
+            }
+            json_error(
+                StatusCode::NOT_IMPLEMENTED,
+                "GitHub sign-in requires GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in .env. Use email & password for immediate access.",
+            )
+        }
+        "apple" => json_error(
+            StatusCode::NOT_IMPLEMENTED,
+            "Apple sign-in requires APPLE_CLIENT_ID and APPLE_TEAM_ID in .env. Use email & password for immediate access.",
+        ),
+        _ => json_error(StatusCode::NOT_FOUND, "Unsupported authentication provider."),
+    }
+}

@@ -121,6 +121,7 @@ async fn main() {
         .route("/api/auth/login", post(api::login))
         .route("/api/auth/logout", post(api::logout))
         .route("/api/auth/me", get(api::me))
+        .route("/api/auth/oauth/:provider", get(api::oauth_start))
         .route("/api/auth/sessions", get(api::list_sessions))
         .route("/api/auth/sessions/:id", delete(api::revoke_session))
         .route("/api/preferences", put(api::update_preferences))

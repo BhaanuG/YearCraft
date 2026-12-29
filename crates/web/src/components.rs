@@ -120,13 +120,14 @@ pub fn Sidebar() -> impl IntoView {
                 <Show
                     when=move || auth.user_id.get().is_some()
                     fallback=move || view! {
-                        <button
-                            type="button"
-                            class="yc-btn yc-btn-primary yc-btn-full"
-                            on:click=move |_| auth.auth_modal_open.set(true)
-                        >
-                            "Sign in"
-                        </button>
+                        <div class="yc-stack" style="gap:6px">
+                            <A href="/signin" attr:class="yc-btn yc-btn-primary yc-btn-full">
+                                "Sign in"
+                            </A>
+                            <A href="/signup" attr:class="yc-btn yc-btn-full yc-btn-sm">
+                                "Create account"
+                            </A>
+                        </div>
                     }
                 >
                     <div class="yc-account-row">

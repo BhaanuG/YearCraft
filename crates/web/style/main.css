@@ -1125,6 +1125,39 @@ h3 {
   font-size: 0.84rem;
 }
 
+/* Dedicated Auth Pages (/signin, /signup) & OAuth Buttons */
+.yc-auth-page {
+  width: 100%;
+  max-width: 440px;
+  margin: 28px auto;
+}
+
+.yc-oauth-btn {
+  justify-content: center;
+  gap: 10px;
+  padding: 10px 14px;
+  font-weight: 500;
+}
+
+.yc-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 18px 0;
+  color: var(--yc-ink-muted);
+  font-size: 0.76rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.yc-divider::before,
+.yc-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--yc-border);
+}
+
 /* Reduced Motion */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
