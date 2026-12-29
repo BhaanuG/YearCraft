@@ -112,7 +112,7 @@ pub fn GoalsPage() -> impl IntoView {
                             </div>
                         </div>
                         <h3 class="yc-mt-2" style="font-size:1.02rem">
-                            <a href=format!("/goals/{}", goal.id) style="color:inherit;text-decoration:none">
+                            <a href=format!("/Goals/{}", goal.id) style="color:inherit;text-decoration:none">
                                 {goal.title.clone()}
                             </a>
                         </h3>

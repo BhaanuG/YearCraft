@@ -38,7 +38,7 @@ pub fn SignUpPage() -> impl IntoView {
                         auth.user_id.set(Some(uid));
                         auth.apply_prefs(me.preferences);
                         auth.show_toast("Your personal workspace is ready.");
-                        nav(&format!("/u/{uid}/today"), Default::default());
+                        nav(&format!("/U/{uid}/Today"), Default::default());
                     } else {
                         nav("/", Default::default());
                     }
@@ -72,7 +72,7 @@ pub fn SignUpPage() -> impl IntoView {
                 </form>
                 <p class="yc-subtle yc-mt-3" style="text-align:center">
                     "Already have an account? "
-                    <a href="/signin" style="color:var(--yc-accent);font-weight:600;text-decoration:none">"Sign in"</a>
+                    <a href="/Sign-In" style="color:var(--yc-accent);font-weight:600;text-decoration:none">"Sign in"</a>
                 </p>
             </Card>
         </div>

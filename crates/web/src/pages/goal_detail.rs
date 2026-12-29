@@ -35,7 +35,7 @@ pub fn GoalDetailPage() -> impl IntoView {
                     <div class="yc-eyebrow">"Goal Detail"</div>
                     <h1>{move || goal.get().map(|g| g.title).unwrap_or_else(|| "Goal".to_string())}</h1>
                 </div>
-                <a href="/goals" class="yc-btn yc-btn-sm">"← All goals"</a>
+                <a href="/Goals" class="yc-btn yc-btn-sm">"← All goals"</a>
             </header>
 
             <Show
@@ -45,7 +45,7 @@ pub fn GoalDetailPage() -> impl IntoView {
                         <div class="yc-empty-title">
                             {move || if !loaded.get() { "Loading goal..." } else if auth.user_id.get().is_none() { "Sign in to view your goal" } else { "Goal not found" }}
                         </div>
-                        <a href="/goals" class="yc-btn yc-btn-sm yc-mt-2">"Back to Goals"</a>
+                        <a href="/Goals" class="yc-btn yc-btn-sm yc-mt-2">"Back to Goals"</a>
                     </div>
                 }
             >

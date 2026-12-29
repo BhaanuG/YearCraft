@@ -45,19 +45,19 @@ pub fn Sidebar() -> impl IntoView {
     let auth = expect_context::<AuthState>();
 
     let daily = [
-        ("/", "Today", "today"),
-        ("/calendar", "Calendar", "calendar"),
-        ("/health", "Health", "health"),
+        ("/Today", "Today", "today"),
+        ("/Calendar", "Calendar", "calendar"),
+        ("/Health", "Health", "health"),
     ];
     let growth = [
-        ("/goals", "Goals", "goals"),
-        ("/year-in-dots", "Year in Dots", "dots"),
-        ("/monthly-reset", "Reset", "reset"),
+        ("/Goals", "Goals", "goals"),
+        ("/Year-In-Dots", "Year in Dots", "dots"),
+        ("/Monthly-Reset", "Reset", "reset"),
     ];
     let studio = [
-        ("/finances", "Finances", "finances"),
-        ("/content", "Content", "content"),
-        ("/vision-board", "Vision", "vision"),
+        ("/Finances", "Finances", "finances"),
+        ("/Content", "Content", "content"),
+        ("/Vision-Board", "Vision", "vision"),
     ];
 
     let on_logout = move |_| {
@@ -112,7 +112,7 @@ pub fn Sidebar() -> impl IntoView {
             </div>
 
             <div class="yc-sidebar-bottom">
-                <A href="/settings" attr:class="yc-nav-link">
+                <A href="/Settings" attr:class="yc-nav-link">
                     {nav_icon("settings")}
                     <span>"Settings"</span>
                 </A>
@@ -121,10 +121,10 @@ pub fn Sidebar() -> impl IntoView {
                     when=move || auth.user_id.get().is_some()
                     fallback=move || view! {
                         <div class="yc-stack" style="gap:6px">
-                            <A href="/signin" attr:class="yc-btn yc-btn-primary yc-btn-full">
+                            <A href="/Sign-In" attr:class="yc-btn yc-btn-primary yc-btn-full">
                                 "Sign in"
                             </A>
-                            <A href="/signup" attr:class="yc-btn yc-btn-full yc-btn-sm">
+                            <A href="/Sign-Up" attr:class="yc-btn yc-btn-full yc-btn-sm">
                                 "Create account"
                             </A>
                         </div>

@@ -169,55 +169,59 @@ pub fn App() -> impl IntoView {
                             </div>
                         </Show>
                         <Routes fallback=|| view! { <Card><h2>"Page not found"</h2><p class="yc-muted">"We couldn't find that page."</p></Card> }>
-                            // Dedicated authentication routes
+                            // Primary Title-Case routes (canonical)
+                            <Route path=StaticSegment("") view=TodayPage/>
+                            <Route path=StaticSegment("Home") view=TodayPage/>
+                            <Route path=StaticSegment("Today") view=TodayPage/>
+                            <Route path=StaticSegment("Sign-In") view=SignInPage/>
+                            <Route path=StaticSegment("Sign-Up") view=SignUpPage/>
+                            <Route path=StaticSegment("Calendar") view=CalendarPage/>
+                            <Route path=(StaticSegment("Calendar"), StaticSegment("Events"), StaticSegment("New")) view=CalendarPage/>
+                            <Route path=StaticSegment("Health") view=HealthPage/>
+                            <Route path=(StaticSegment("Health"), StaticSegment("Workouts")) view=HealthPage/>
+                            <Route path=(StaticSegment("Health"), StaticSegment("Meals")) view=HealthPage/>
+                            <Route path=StaticSegment("Goals") view=GoalsPage/>
+                            <Route path=(StaticSegment("Goals"), StaticSegment("New")) view=GoalsPage/>
+                            <Route path=(StaticSegment("Goals"), ParamSegment("id")) view=GoalDetailPage/>
+                            <Route path=StaticSegment("Finances") view=FinancesPage/>
+                            <Route path=(StaticSegment("Finances"), StaticSegment("Transactions")) view=FinancesPage/>
+                            <Route path=(StaticSegment("Finances"), StaticSegment("Savings")) view=FinancesPage/>
+                            <Route path=StaticSegment("Content") view=ContentPage/>
+                            <Route path=(StaticSegment("Content"), StaticSegment("New")) view=ContentPage/>
+                            <Route path=StaticSegment("Vision-Board") view=VisionBoardPage/>
+                            <Route path=StaticSegment("Year-In-Dots") view=YearInDotsPage/>
+                            <Route path=StaticSegment("Monthly-Reset") view=MonthlyResetPage/>
+                            <Route path=StaticSegment("Settings") view=SettingsPage/>
+                            <Route path=(StaticSegment("Settings"), StaticSegment("Profile")) view=SettingsPage/>
+                            <Route path=(StaticSegment("Settings"), StaticSegment("Appearance")) view=SettingsPage/>
+                            <Route path=(StaticSegment("Settings"), StaticSegment("Security")) view=SettingsPage/>
+
+                            // User-scoped Title-Case routes
+                            <Route path=(StaticSegment("U"), ParamSegment("user_id"), StaticSegment("Today")) view=TodayPage/>
+                            <Route path=(StaticSegment("U"), ParamSegment("user_id"), StaticSegment("Calendar")) view=CalendarPage/>
+                            <Route path=(StaticSegment("U"), ParamSegment("user_id"), StaticSegment("Goals")) view=GoalsPage/>
+                            <Route path=(StaticSegment("U"), ParamSegment("user_id"), StaticSegment("Finances")) view=FinancesPage/>
+                            <Route path=(StaticSegment("U"), ParamSegment("user_id"), StaticSegment("Health")) view=HealthPage/>
+                            <Route path=(StaticSegment("U"), ParamSegment("user_id"), StaticSegment("Content")) view=ContentPage/>
+                            <Route path=(StaticSegment("U"), ParamSegment("user_id"), StaticSegment("Vision-Board")) view=VisionBoardPage/>
+                            <Route path=(StaticSegment("U"), ParamSegment("user_id"), StaticSegment("Year-In-Dots")) view=YearInDotsPage/>
+                            <Route path=(StaticSegment("U"), ParamSegment("user_id"), StaticSegment("Monthly-Reset")) view=MonthlyResetPage/>
+                            <Route path=(StaticSegment("U"), ParamSegment("user_id"), StaticSegment("Settings")) view=SettingsPage/>
+
+                            // Lowercase compatibility aliases
                             <Route path=StaticSegment("signin") view=SignInPage/>
                             <Route path=StaticSegment("signup") view=SignUpPage/>
-
-                            // Core module routes
-                            <Route path=StaticSegment("") view=TodayPage/>
                             <Route path=StaticSegment("today") view=TodayPage/>
-                            <Route path=(StaticSegment("u"), ParamSegment("user_id"), StaticSegment("today")) view=TodayPage/>
-                            <Route path=(StaticSegment("u"), ParamSegment("user_id"), StaticSegment("calendar")) view=CalendarPage/>
-                            <Route path=(StaticSegment("u"), ParamSegment("user_id"), StaticSegment("goals")) view=GoalsPage/>
-                            <Route path=(StaticSegment("u"), ParamSegment("user_id"), StaticSegment("finances")) view=FinancesPage/>
-                            <Route path=(StaticSegment("u"), ParamSegment("user_id"), StaticSegment("health")) view=HealthPage/>
-                            <Route path=(StaticSegment("u"), ParamSegment("user_id"), StaticSegment("content")) view=ContentPage/>
-                            <Route path=(StaticSegment("u"), ParamSegment("user_id"), StaticSegment("vision-board")) view=VisionBoardPage/>
-                            <Route path=(StaticSegment("u"), ParamSegment("user_id"), StaticSegment("year-in-dots")) view=YearInDotsPage/>
-                            <Route path=(StaticSegment("u"), ParamSegment("user_id"), StaticSegment("monthly-reset")) view=MonthlyResetPage/>
-                            <Route path=(StaticSegment("u"), ParamSegment("user_id"), StaticSegment("settings")) view=SettingsPage/>
-
-                            // Calendar feature routes
                             <Route path=StaticSegment("calendar") view=CalendarPage/>
-                            <Route path=(StaticSegment("calendar"), StaticSegment("events"), StaticSegment("new")) view=CalendarPage/>
-
-                            // Health feature routes
                             <Route path=StaticSegment("health") view=HealthPage/>
-                            <Route path=(StaticSegment("health"), StaticSegment("workouts")) view=HealthPage/>
-                            <Route path=(StaticSegment("health"), StaticSegment("meals")) view=HealthPage/>
-
-                            // Goals & individual goal detail routes
                             <Route path=StaticSegment("goals") view=GoalsPage/>
-                            <Route path=(StaticSegment("goals"), StaticSegment("new")) view=GoalsPage/>
                             <Route path=(StaticSegment("goals"), ParamSegment("id")) view=GoalDetailPage/>
-
-                            // Finances feature routes
                             <Route path=StaticSegment("finances") view=FinancesPage/>
-                            <Route path=(StaticSegment("finances"), StaticSegment("transactions")) view=FinancesPage/>
-                            <Route path=(StaticSegment("finances"), StaticSegment("savings")) view=FinancesPage/>
-
-                            // Content & Vision routes
                             <Route path=StaticSegment("content") view=ContentPage/>
-                            <Route path=(StaticSegment("content"), StaticSegment("new")) view=ContentPage/>
                             <Route path=StaticSegment("vision-board") view=VisionBoardPage/>
-
-                            // Reflection & Settings routes
                             <Route path=StaticSegment("year-in-dots") view=YearInDotsPage/>
                             <Route path=StaticSegment("monthly-reset") view=MonthlyResetPage/>
                             <Route path=StaticSegment("settings") view=SettingsPage/>
-                            <Route path=(StaticSegment("settings"), StaticSegment("profile")) view=SettingsPage/>
-                            <Route path=(StaticSegment("settings"), StaticSegment("appearance")) view=SettingsPage/>
-                            <Route path=(StaticSegment("settings"), StaticSegment("security")) view=SettingsPage/>
                         </Routes>
                     </div>
                 </main>

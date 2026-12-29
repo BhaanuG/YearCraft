@@ -76,7 +76,7 @@ pub fn SignInPage() -> impl IntoView {
                         auth.user_id.set(Some(uid));
                         auth.apply_prefs(me.preferences);
                         auth.show_toast("Welcome back to YearCraft.");
-                        nav(&format!("/u/{uid}/today"), Default::default());
+                        nav(&format!("/U/{uid}/Today"), Default::default());
                     } else {
                         nav("/", Default::default());
                     }
@@ -109,7 +109,7 @@ pub fn SignInPage() -> impl IntoView {
                 </form>
                 <p class="yc-subtle yc-mt-3" style="text-align:center">
                     "New to YearCraft? "
-                    <a href="/signup" style="color:var(--yc-accent);font-weight:600;text-decoration:none">"Create an account"</a>
+                    <a href="/Sign-Up" style="color:var(--yc-accent);font-weight:600;text-decoration:none">"Create an account"</a>
                 </p>
             </Card>
         </div>
