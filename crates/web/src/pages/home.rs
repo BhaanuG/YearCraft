@@ -170,39 +170,60 @@ pub fn HomePage() -> impl IntoView {
         </section>
 
         <section class="yc-home-highlights">
-            <a href=move || route_for("/Today") class="yc-highlight-card">
+            <div class="yc-highlight-card">
                 <span class="yc-eyebrow">"Daily Rhythm"</span>
                 <h2 class="yc-mt-1">"Focus & Habits"</h2>
                 <p class="yc-muted yc-mt-1">"Capture intentions, tick daily habits with 7-day dots, log mood & water, and journal freely."</p>
-            </a>
-            <a href=move || route_for("/Finances") class="yc-highlight-card">
+            </div>
+            <div class="yc-highlight-card">
                 <span class="yc-eyebrow">"Exact Decimal"</span>
                 <h2 class="yc-mt-1">"Multi-Currency Finances"</h2>
                 <p class="yc-muted yc-mt-1">"Track income, expenses, and balance in INR, USD, EUR, GBP, JPY, and more with a live savings jar."</p>
-            </a>
-            <a href=move || route_for("/Year-In-Dots") class="yc-highlight-card">
+            </div>
+            <div class="yc-highlight-card">
                 <span class="yc-eyebrow">"Annual Poster"</span>
                 <h2 class="yc-mt-1">"Year in Dots"</h2>
                 <p class="yc-muted yc-mt-1">"Watch every day of 2027 take color month by month with aligned 1–31 date columns."</p>
-            </a>
+            </div>
         </section>
 
         <Card>
             <div class="yc-card-head">
                 <div>
-                    <h2>"Your Workspace"</h2>
-                    <p class="yc-subtle">"Jump straight into any module."</p>
+                    <h2>{move || if auth.user_id.get().is_some() { "Your Workspace" } else { "What's Inside YearCraft" }}</h2>
+                    <p class="yc-subtle">
+                        {move || if auth.user_id.get().is_some() {
+                            "Jump straight into any module."
+                        } else {
+                            "Ten focused modules unlocked when you sign in."
+                        }}
+                    </p>
                 </div>
             </div>
             <div class="yc-home-grid">
-                {modules.into_iter().map(|(name, desc, href)| view! {
-                    <a href=move || route_for(href) class="yc-home-tile">
-                        <div class="yc-row-between">
-                            <h3>{name}</h3>
-                            <span class="yc-subtle">"→"</span>
-                        </div>
-                        <p class="yc-subtle yc-mt-1">{desc}</p>
-                    </a>
+                {modules.into_iter().map(|(name, desc, href)| {
+                    view! {
+                        <Show
+                            when=move || auth.user_id.get().is_some()
+                            fallback=move || view! {
+                                <div class="yc-home-tile">
+                                    <div class="yc-row-between">
+                                        <h3>{name}</h3>
+                                        <span class="yc-subtle">"Private"</span>
+                                    </div>
+                                    <p class="yc-subtle yc-mt-1">{desc}</p>
+                                </div>
+                            }
+                        >
+                            <a href=move || route_for(href) class="yc-home-tile">
+                                <div class="yc-row-between">
+                                    <h3>{name}</h3>
+                                    <span class="yc-subtle">"→"</span>
+                                </div>
+                                <p class="yc-subtle yc-mt-1">{desc}</p>
+                            </a>
+                        </Show>
+                    }
                 }).collect_view()}
             </div>
         </Card>
