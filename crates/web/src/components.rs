@@ -71,7 +71,11 @@ pub fn Sidebar() -> impl IntoView {
 
     let make_href = move |base: &'static str| {
         if auth.user_id.get().is_some() {
-            format!("{base}/{}/2027", auth.username_slug())
+            format!(
+                "{base}/{}/{}",
+                auth.username_slug(),
+                AuthState::date_path_suffix()
+            )
         } else {
             base.to_string()
         }

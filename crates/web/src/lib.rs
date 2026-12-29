@@ -106,6 +106,12 @@ impl AuthState {
             .collect::<Vec<_>>()
             .join("-")
     }
+
+    /// Current planner path suffix: `2027/{MonthName}/{Day}` (e.g. `2027/December/29`).
+    pub fn date_path_suffix() -> String {
+        let now = chrono::Local::now().date_naive();
+        format!("2027/{}/{}", now.format("%B"), now.format("%d"))
+    }
 }
 
 impl Default for AuthState {
@@ -228,6 +234,19 @@ pub fn App() -> impl IntoView {
                             <Route path=(StaticSegment("Settings"), StaticSegment("Profile")) view=SettingsPage/>
                             <Route path=(StaticSegment("Settings"), StaticSegment("Appearance")) view=SettingsPage/>
                             <Route path=(StaticSegment("Settings"), StaticSegment("Security")) view=SettingsPage/>
+
+                            // Signed-in dated per-user routes: /PageName/:username/2027/:month/:day
+                            <Route path=(StaticSegment("Today"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=TodayPage/>
+                            <Route path=(StaticSegment("Home"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=TodayPage/>
+                            <Route path=(StaticSegment("Calendar"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=CalendarPage/>
+                            <Route path=(StaticSegment("Health"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=HealthPage/>
+                            <Route path=(StaticSegment("Goals"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=GoalsPage/>
+                            <Route path=(StaticSegment("Finances"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=FinancesPage/>
+                            <Route path=(StaticSegment("Content"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=ContentPage/>
+                            <Route path=(StaticSegment("Vision-Board"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=VisionBoardPage/>
+                            <Route path=(StaticSegment("Year-In-Dots"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=YearInDotsPage/>
+                            <Route path=(StaticSegment("Monthly-Reset"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=MonthlyResetPage/>
+                            <Route path=(StaticSegment("Settings"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=SettingsPage/>
 
                             // Signed-in per-user routes: /PageName/:username/:section (e.g. /Today/Bhaanu/2027)
                             <Route path=(StaticSegment("Today"), ParamSegment("username"), ParamSegment("section")) view=TodayPage/>
