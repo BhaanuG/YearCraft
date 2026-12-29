@@ -4,7 +4,7 @@ pub mod api;
 pub mod components;
 pub mod pages;
 
-use components::{AuthModal, GlassCard, Sidebar};
+use components::{AuthModal, Card, Sidebar};
 use leptos::prelude::*;
 use leptos_meta::{provide_meta_context, MetaTags, Stylesheet, Title};
 use leptos_router::{
@@ -140,34 +140,46 @@ pub fn App() -> impl IntoView {
 
     view! {
         <Stylesheet id="leptos" href="/pkg/yearcraft-web.css"/>
-        <Title text="Year Craft — 2027 Life Planner"/>
+        <Title text="YearCraft — Personal Life Planner"/>
         <Router>
-            <div class="yc-layout">
+            <div class="yc-shell">
                 <Sidebar/>
-                <main class="yc-main">
-                    <Show when=move || auth.toast.get().is_some()>
-                        <div class="yc-glass yc-toast" role="status">
-                            <span>{move || auth.toast.get().unwrap_or_default()}</span>
-                            <button
-                                type="button"
-                                class="yc-icon-btn"
-                                aria-label="Dismiss notification"
-                                on:click=move |_| auth.toast.set(None)
-                            >"×"</button>
-                        </div>
-                    </Show>
-                    <Routes fallback=|| view! { <GlassCard><h2>"Page not found"</h2></GlassCard> }>
-                        <Route path=StaticSegment("") view=TodayPage/>
-                        <Route path=StaticSegment("calendar") view=CalendarPage/>
-                        <Route path=StaticSegment("health") view=HealthPage/>
-                        <Route path=StaticSegment("goals") view=GoalsPage/>
-                        <Route path=StaticSegment("finances") view=FinancesPage/>
-                        <Route path=StaticSegment("content") view=ContentPage/>
-                        <Route path=StaticSegment("vision-board") view=VisionBoardPage/>
-                        <Route path=StaticSegment("year-in-dots") view=YearInDotsPage/>
-                        <Route path=StaticSegment("monthly-reset") view=MonthlyResetPage/>
-                        <Route path=StaticSegment("settings") view=SettingsPage/>
-                    </Routes>
+                <main class="yc-workspace">
+                    <div class="yc-container yc-container-wide">
+                        <Show when=move || auth.toast.get().is_some()>
+                            <div class="yc-toast" role="status">
+                                <span>{move || auth.toast.get().unwrap_or_default()}</span>
+                                <button
+                                    type="button"
+                                    class="yc-icon-btn"
+                                    aria-label="Dismiss notification"
+                                    on:click=move |_| auth.toast.set(None)
+                                >"×"</button>
+                            </div>
+                        </Show>
+                        <Show when=move || auth.auth_checked.get() && auth.user_id.get().is_none()>
+                            <div class="yc-guest-bar" role="note">
+                                <span>"You're viewing a preview. Sign in to save your plans, habits, journal, and finances."</span>
+                                <button
+                                    type="button"
+                                    class="yc-btn yc-btn-sm yc-btn-primary"
+                                    on:click=move |_| auth.auth_modal_open.set(true)
+                                >"Sign in"</button>
+                            </div>
+                        </Show>
+                        <Routes fallback=|| view! { <Card><h2>"Page not found"</h2><p class="yc-muted">"We couldn't find that page."</p></Card> }>
+                            <Route path=StaticSegment("") view=TodayPage/>
+                            <Route path=StaticSegment("calendar") view=CalendarPage/>
+                            <Route path=StaticSegment("health") view=HealthPage/>
+                            <Route path=StaticSegment("goals") view=GoalsPage/>
+                            <Route path=StaticSegment("finances") view=FinancesPage/>
+                            <Route path=StaticSegment("content") view=ContentPage/>
+                            <Route path=StaticSegment("vision-board") view=VisionBoardPage/>
+                            <Route path=StaticSegment("year-in-dots") view=YearInDotsPage/>
+                            <Route path=StaticSegment("monthly-reset") view=MonthlyResetPage/>
+                            <Route path=StaticSegment("settings") view=SettingsPage/>
+                        </Routes>
+                    </div>
                 </main>
             </div>
             <AuthModal/>

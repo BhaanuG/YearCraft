@@ -1,3 +1,5 @@
+//! Application shell, grouped navigation with crisp inline icons, and authentication modal.
+
 use crate::{api, AuthState};
 use leptos::prelude::*;
 use leptos_router::components::A;
@@ -5,32 +7,57 @@ use serde::Deserialize;
 use uuid::Uuid;
 use yearcraft_shared::{LoginRequest, RegisterRequest, UserPreferences};
 
-/// Reusable frosted-glass container card.
+/// Minimal clean paper surface container.
 #[component]
-pub fn GlassCard(#[prop(optional, into)] class: String, children: Children) -> impl IntoView {
+pub fn Card(#[prop(optional, into)] class: String, children: Children) -> impl IntoView {
+    let cls = if class.is_empty() {
+        "yc-card".to_string()
+    } else {
+        format!("yc-card {class}")
+    };
+    view! { <section class=cls>{children()}</section> }
+}
+
+fn nav_icon(name: &'static str) -> impl IntoView {
+    let path = match name {
+        "today" => "M12 3v2m0 14v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M3 12h2m14 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z",
+        "calendar" => "M8 2v4m8-4v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z",
+        "health" => "M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78L12 21.23l8.84-8.84a5.5 5.5 0 0 0 0-7.78z",
+        "goals" => "M3 20l6-11 4 7 3-5 5 9H3z",
+        "dots" => "M5 5h3v3H5zm5.5 0h3v3h-3zM16 5h3v3h-3zM5 10.5h3v3H5zm5.5 0h3v3h-3zM16 10.5h3v3h-3zM5 16h3v3H5zm5.5 0h3v3h-3zM16 16h3v3h-3z",
+        "reset" => "M4 19.5A2.5 2.5 0 0 1 6.5 17H20M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z",
+        "finances" => "M2 7h20v12H2zM2 11h20M6 15h4",
+        "content" => "M4 4h6v16H4zM14 4h6v9h-6z",
+        "vision" => "M3 3h8v10H3zM13 3h8v6h-8zM13 11h8v10h-8zM3 15h8v6H3z",
+        "settings" => "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.2.6.75 1 1.4 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z",
+        _ => "M12 12m-4 0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0",
+    };
     view! {
-        <section class=format!("yc-glass {}", class)>
-            {children()}
-        </section>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d=path/>
+        </svg>
     }
 }
 
-/// Primary navigation sidebar (sticky on desktop, bottom bar on mobile).
+/// Primary grouped navigation rail (sticky on desktop, bottom bar on mobile).
 #[component]
 pub fn Sidebar() -> impl IntoView {
     let auth = expect_context::<AuthState>();
 
-    let nav_items = [
-        ("/", "Today"),
-        ("/calendar", "Calendar"),
-        ("/health", "Health"),
-        ("/goals", "Goals"),
-        ("/finances", "Finances"),
-        ("/content", "Content"),
-        ("/vision-board", "Vision Board"),
-        ("/year-in-dots", "Year in Dots"),
-        ("/monthly-reset", "Monthly Reset"),
-        ("/settings", "Settings"),
+    let daily = [
+        ("/", "Today", "today"),
+        ("/calendar", "Calendar", "calendar"),
+        ("/health", "Health", "health"),
+    ];
+    let growth = [
+        ("/goals", "Goals", "goals"),
+        ("/year-in-dots", "Year in Dots", "dots"),
+        ("/monthly-reset", "Reset", "reset"),
+    ];
+    let studio = [
+        ("/finances", "Finances", "finances"),
+        ("/content", "Content", "content"),
+        ("/vision-board", "Vision", "vision"),
     ];
 
     let on_logout = move |_| {
@@ -38,60 +65,88 @@ pub fn Sidebar() -> impl IntoView {
             let _ = api::send_empty("POST", "/api/auth/logout").await;
             auth.user_id.set(None);
             auth.display_name.set(String::new());
-            auth.show_toast("Signed out securely.");
+            auth.show_toast("Signed out.");
         });
     };
 
     view! {
-        <aside class="yc-glass yc-sidebar" aria-label="Primary Navigation">
-            <div class="yc-brand">
-                <div class="yc-brand-name">"Year Craft"</div>
-                <div class="yc-brand-meta">
-                    <span class="yc-brand-year">"2027"</span>
-                </div>
+        <aside class="yc-sidebar" aria-label="Primary navigation">
+            <a href="/" class="yc-brand">
+                <span class="yc-brand-mark" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M3 19l6-10 4 6 3-5 5 9"/>
+                    </svg>
+                </span>
+                <span class="yc-brand-name">"YearCraft"</span>
+                <span class="yc-brand-year">"2027"</span>
+            </a>
+
+            <div class="yc-nav-group">
+                <div class="yc-nav-group-label">"Daily"</div>
+                {daily.into_iter().map(|(href, label, icon)| view! {
+                    <A href=href attr:class="yc-nav-link">
+                        {nav_icon(icon)}
+                        <span>{label}</span>
+                    </A>
+                }).collect_view()}
             </div>
-            {nav_items
-                .into_iter()
-                .map(|(href, label)| {
-                    view! {
-                        <A href=href attr:class="yc-nav-link">
-                            <span>{label}</span>
-                        </A>
-                    }
-                })
-                .collect_view()}
-            <div class="yc-sidebar-footer">
+
+            <div class="yc-nav-group">
+                <div class="yc-nav-group-label">"Growth"</div>
+                {growth.into_iter().map(|(href, label, icon)| view! {
+                    <A href=href attr:class="yc-nav-link">
+                        {nav_icon(icon)}
+                        <span>{label}</span>
+                    </A>
+                }).collect_view()}
+            </div>
+
+            <div class="yc-nav-group">
+                <div class="yc-nav-group-label">"Life & Studio"</div>
+                {studio.into_iter().map(|(href, label, icon)| view! {
+                    <A href=href attr:class="yc-nav-link">
+                        {nav_icon(icon)}
+                        <span>{label}</span>
+                    </A>
+                }).collect_view()}
+            </div>
+
+            <div class="yc-sidebar-bottom">
+                <A href="/settings" attr:class="yc-nav-link">
+                    {nav_icon("settings")}
+                    <span>"Settings"</span>
+                </A>
+
                 <Show
                     when=move || auth.user_id.get().is_some()
-                    fallback=move || {
-                        view! {
-                            <button
-                                type="button"
-                                class="yc-btn yc-btn-primary yc-full-btn"
-                                on:click=move |_| auth.auth_modal_open.set(true)
-                            >
-                                "Sign in / Register"
-                            </button>
-                        }
-                    }
-                >
-                    <div class="yc-account-chip">
-                        <span class="yc-muted yc-ellipsis">
-                            {move || {
-                                let name = auth.display_name.get();
-                                if name.trim().is_empty() {
-                                    "Cloud synced".to_string()
-                                } else {
-                                    name
-                                }
-                            }}
-                        </span>
+                    fallback=move || view! {
                         <button
                             type="button"
-                            class="yc-btn yc-btn-sm"
-                            on:click=on_logout
+                            class="yc-btn yc-btn-primary yc-btn-full"
+                            on:click=move |_| auth.auth_modal_open.set(true)
                         >
-                            "Sign out"
+                            "Sign in"
+                        </button>
+                    }
+                >
+                    <div class="yc-account-row">
+                        <div class="yc-account-info">
+                            <span class="yc-avatar">
+                                {move || {
+                                    auth.display_name.get().chars().next()
+                                        .map(|c| c.to_ascii_uppercase().to_string())
+                                        .unwrap_or_else(|| "Y".to_string())
+                                }}
+                            </span>
+                            <span class="yc-ellipsis">
+                                {move || {
+                                    let n = auth.display_name.get();
+                                    if n.trim().is_empty() { "Account".to_string() } else { n }
+                                }}
+                            </span>
+                        </div>
+                        <button type="button" class="yc-btn yc-btn-sm yc-btn-ghost" on:click=on_logout>
+                            "Out"
                         </button>
                     </div>
                 </Show>
@@ -112,7 +167,7 @@ struct AuthOk {
     user_id: Option<Uuid>,
 }
 
-/// Accessible authentication modal for signing in or creating a Year Craft account.
+/// Editorial authentication modal for signing in or creating a YearCraft account.
 #[component]
 pub fn AuthModal() -> impl IntoView {
     let auth = expect_context::<AuthState>();
@@ -163,14 +218,12 @@ pub fn AuthModal() -> impl IntoView {
                     set_password.set(String::new());
                     auth.auth_modal_open.set(false);
                     auth.show_toast(if reg {
-                        "Account created — synced with Neon PostgreSQL."
+                        "Welcome to YearCraft. Your workspace is ready."
                     } else {
-                        "Welcome back — workspace synced."
+                        "Welcome back."
                     });
                 }
-                Err(e) => {
-                    set_error_msg.set(Some(e));
-                }
+                Err(e) => set_error_msg.set(Some(e)),
             }
             set_submitting.set(false);
         });
@@ -179,70 +232,33 @@ pub fn AuthModal() -> impl IntoView {
     view! {
         <Show when=move || auth.auth_modal_open.get()>
             <div class="yc-modal-backdrop" role="dialog" aria-modal="true" aria-label="Account sign in">
-                <div class="yc-glass yc-modal-card">
-                    <div class="yc-card-header">
-                        <h2>{move || if is_register.get() { "Create your account" } else { "Sign in to Year Craft" }}</h2>
-                        <button
-                            type="button"
-                            class="yc-icon-btn"
-                            aria-label="Close modal"
-                            on:click=move |_| auth.auth_modal_open.set(false)
-                        >"×"</button>
+                <div class="yc-modal-card">
+                    <div class="yc-row-between">
+                        <h2 class="yc-serif">{move || if is_register.get() { "Create your space" } else { "Sign in to YearCraft" }}</h2>
+                        <button type="button" class="yc-icon-btn" aria-label="Close" on:click=move |_| auth.auth_modal_open.set(false)>"×"</button>
                     </div>
-                    <p class="yc-muted">
-                        "Your tasks, habits, goals, journal, and finances are encrypted in transit and stored strictly under your account in Neon PostgreSQL."
+                    <p class="yc-muted yc-mt-1">
+                        {move || if is_register.get() {
+                            "Keep your plans, habits, journal, and finances private and synced everywhere."
+                        } else {
+                            "Pick up right where you left off."
+                        }}
                     </p>
-                    <div class="yc-tabs yc-spacer-top">
-                        <button
-                            type="button"
-                            class=move || if !is_register.get() { "yc-tab active" } else { "yc-tab" }
-                            on:click=move |_| { set_is_register.set(false); set_error_msg.set(None); }
-                        >"Sign in"</button>
-                        <button
-                            type="button"
-                            class=move || if is_register.get() { "yc-tab active" } else { "yc-tab" }
-                            on:click=move |_| { set_is_register.set(true); set_error_msg.set(None); }
-                        >"Create account"</button>
+                    <div class="yc-seg yc-mt-2">
+                        <button type="button" class=move || if !is_register.get() { "yc-seg-btn active" } else { "yc-seg-btn" } on:click=move |_| { set_is_register.set(false); set_error_msg.set(None); }>"Sign in"</button>
+                        <button type="button" class=move || if is_register.get() { "yc-seg-btn active" } else { "yc-seg-btn" } on:click=move |_| { set_is_register.set(true); set_error_msg.set(None); }>"Create account"</button>
                     </div>
-                    <form class="yc-stack yc-spacer-top" on:submit=on_submit>
+                    <form class="yc-stack yc-mt-2" on:submit=on_submit>
                         <Show when=move || is_register.get()>
-                            <input
-                                type="text"
-                                class="yc-input"
-                                placeholder="Display name"
-                                prop:value=display_name
-                                on:input=move |ev| set_display_name.set(event_target_value(&ev))
-                            />
+                            <input type="text" class="yc-input" placeholder="Your name" prop:value=display_name on:input=move |ev| set_display_name.set(event_target_value(&ev))/>
                         </Show>
-                        <input
-                            type="email"
-                            class="yc-input"
-                            placeholder="Email address"
-                            required
-                            prop:value=email
-                            on:input=move |ev| set_email.set(event_target_value(&ev))
-                        />
-                        <input
-                            type="password"
-                            class="yc-input"
-                            placeholder="Password (10+ characters)"
-                            required
-                            prop:value=password
-                            on:input=move |ev| set_password.set(event_target_value(&ev))
-                        />
+                        <input type="email" class="yc-input" placeholder="Email address" required prop:value=email on:input=move |ev| set_email.set(event_target_value(&ev))/>
+                        <input type="password" class="yc-input" placeholder="Password (10+ characters)" required prop:value=password on:input=move |ev| set_password.set(event_target_value(&ev))/>
                         <Show when=move || error_msg.get().is_some()>
-                            <div class="yc-error-box" role="alert">
-                                {move || error_msg.get().unwrap_or_default()}
-                            </div>
+                            <div class="yc-error-box" role="alert">{move || error_msg.get().unwrap_or_default()}</div>
                         </Show>
-                        <button type="submit" class="yc-btn yc-btn-primary" disabled=submitting>
-                            {move || if submitting.get() {
-                                "Please wait..."
-                            } else if is_register.get() {
-                                "Create account"
-                            } else {
-                                "Sign in"
-                            }}
+                        <button type="submit" class="yc-btn yc-btn-primary yc-btn-full" disabled=submitting>
+                            {move || if submitting.get() { "Please wait..." } else if is_register.get() { "Create account" } else { "Continue" }}
                         </button>
                     </form>
                 </div>

@@ -106,9 +106,9 @@ pub async fn send_empty(_method: &str, _url: &str) -> Result<(), String> {
     Err("Client-only call".into())
 }
 
-/// Apply theme mode (`light` / `dark`), custom 2-color gradient, and reduced-motion on `<html>`.
+/// Apply theme mode (`light` / `dark`), curated accent color, and reduced-motion on `<html>`.
 #[cfg(feature = "hydrate")]
-pub fn apply_theme_to_dom(theme_mode: &str, color_1: &str, color_2: &str, reduced_motion: bool) {
+pub fn apply_theme_to_dom(theme_mode: &str, color_1: &str, _color_2: &str, reduced_motion: bool) {
     use wasm_bindgen::JsCast;
     let Some(window) = web_sys::window() else {
         return;
@@ -126,8 +126,24 @@ pub fn apply_theme_to_dom(theme_mode: &str, color_1: &str, color_2: &str, reduce
     );
     if let Ok(html_el) = root.dyn_into::<web_sys::HtmlElement>() {
         let style = html_el.style();
-        let _ = style.set_property("--yc-color-1", color_1);
-        let _ = style.set_property("--yc-color-2", color_2);
+        // Map legacy pastel hex values cleanly to the refined botanical default accent.
+        let lower = color_1.to_ascii_lowercase();
+        let accent = match lower.as_str() {
+            "#e0c3fc" | "#ffecd2" | "#d4fc79" | "#a1c4fd" | "#fbc2eb" => {
+                if theme_mode == "dark" {
+                    "#6da588"
+                } else {
+                    "#2d5a43"
+                }
+            }
+            other => other,
+        };
+        let _ = style.set_property("--yc-accent", accent);
+        let _ = style.set_property("--yc-accent-hover", accent);
+        let _ = style.set_property(
+            "--yc-accent-soft",
+            &format!("color-mix(in srgb, {accent} 13%, transparent)"),
+        );
     }
 }
 
