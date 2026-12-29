@@ -1,0 +1,44 @@
+# Rust & Cargo
+/target/
+**/*.rs.bk
+*.pdb
+Cargo.lock
+
+# Leptos / WebAssembly / Frontend build artifacts
+/pkg/
+/site/
+*.wasm
+node_modules/
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.p12
+
+# Private reference documents & personal data
+*.pdf
+2027 Planner.pdf
+*.sqlite
+*.db
+*.sql.gz
+*.dump
+
+# Uploads & user media
+/uploads/
+/media/
+
+# IDE & OS
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Logs
+*.log
