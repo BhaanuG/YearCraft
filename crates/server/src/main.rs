@@ -1,16 +1,33 @@
 //! Axum HTTP server and Leptos SSR entrypoint for YearCraft.
 
-use axum::{routing::get, Json, Router};
+pub mod api;
+pub mod auth;
+pub mod security;
+
+use api::AppState;
+use axum::{
+    middleware,
+    routing::{delete, get, patch, post, put},
+    Json, Router,
+};
 use leptos::prelude::*;
 use leptos_axum::{generate_route_list, LeptosRoutes};
 use serde_json::json;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 use yearcraft_web::{shell, App};
 
-async fn health_check() -> Json<serde_json::Value> {
+async fn health_check(
+    axum::extract::State(state): axum::extract::State<AppState>,
+) -> Json<serde_json::Value> {
+    let db_status = if state.pool.is_some() {
+        "configured"
+    } else {
+        "unconfigured"
+    };
     Json(json!({
         "status": "ok",
-        "service": "yearcraft-server"
+        "service": "yearcraft-server",
+        "database": db_status
     }))
 }
 
@@ -26,19 +43,72 @@ async fn main() {
         .with(tracing_subscriber::fmt::layer())
         .init();
 
+    let cookie_secure = std::env::var("COOKIE_SECURE")
+        .map(|v| v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+
+    let pool = match std::env::var("DATABASE_URL") {
+        Ok(url) if !url.trim().is_empty() => {
+            let max_conn = std::env::var("DATABASE_MAX_CONNECTIONS")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(10);
+            match yearcraft_db::create_pool(&url, max_conn).await {
+                Ok(p) => {
+                    if let Err(err) = yearcraft_db::run_migrations(&p).await {
+                        tracing::error!("Database migration failed: {err}");
+                        panic!("aborting startup due to failed migration");
+                    }
+                    tracing::info!("PostgreSQL connected and migrations applied.");
+                    Some(p)
+                }
+                Err(err) => {
+                    tracing::warn!("Could not connect to PostgreSQL: {err}");
+                    None
+                }
+            }
+        }
+        _ => {
+            tracing::warn!("DATABASE_URL not set; running without database persistence.");
+            None
+        }
+    };
+
+    let api_state = AppState {
+        pool,
+        cookie_secure,
+    };
+
+    let api_router = Router::new()
+        .route("/health", get(health_check))
+        .route("/api/auth/register", post(api::register))
+        .route("/api/auth/login", post(api::login))
+        .route("/api/auth/logout", post(api::logout))
+        .route("/api/auth/me", get(api::me))
+        .route("/api/tasks", get(api::list_tasks).post(api::create_task))
+        .route("/api/tasks/:id", delete(api::delete_task))
+        .route("/api/mood", put(api::upsert_mood))
+        .route("/api/journal", put(api::upsert_journal))
+        .route("/api/goals", get(api::list_goals))
+        .route("/api/goals/:id/progress", patch(api::update_goal_progress))
+        .route("/api/finances/summary", get(api::finance_summary))
+        .route("/api/finances/transactions", post(api::create_transaction))
+        .with_state(api_state);
+
     let conf = get_configuration(None).expect("failed to load Leptos configuration");
     let addr = conf.leptos_options.site_addr;
     let leptos_options = conf.leptos_options;
     let routes = generate_route_list(App);
 
     let app = Router::new()
-        .route("/health", get(health_check))
+        .merge(api_router)
         .leptos_routes(&leptos_options, routes, {
             let leptos_options = leptos_options.clone();
             move || shell(leptos_options.clone())
         })
         .fallback(leptos_axum::file_and_error_handler(shell))
-        .with_state(leptos_options);
+        .with_state(leptos_options)
+        .layer(middleware::from_fn(security::security_headers));
 
     tracing::info!("YearCraft listening on http://{}", &addr);
     let listener = tokio::net::TcpListener::bind(&addr)

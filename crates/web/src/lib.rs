@@ -1,6 +1,7 @@
 //! Leptos frontend application (SSR + WASM hydration) for YearCraft.
 
 pub mod components;
+pub mod pages;
 
 use components::{GlassCard, Sidebar};
 use leptos::prelude::*;
@@ -8,6 +9,10 @@ use leptos_meta::{provide_meta_context, MetaTags, Stylesheet, Title};
 use leptos_router::{
     components::{Route, Router, Routes},
     StaticSegment,
+};
+use pages::{
+    CalendarPage, ContentPage, FinancesPage, GoalsPage, HealthPage, MonthlyResetPage, SettingsPage,
+    TodayPage, VisionBoardPage, YearInDotsPage,
 };
 
 pub fn shell(options: LeptosOptions) -> impl IntoView {
@@ -41,39 +46,19 @@ pub fn App() -> impl IntoView {
                 <main class="yc-main">
                     <Routes fallback=|| view! { <GlassCard><h2>"Page not found"</h2></GlassCard> }>
                         <Route path=StaticSegment("") view=TodayPage/>
-                        <Route path=StaticSegment("calendar") view=|| view! { <ModuleStub title="Calendar" subtitle="Monthly & annual planning"/> }/>
-                        <Route path=StaticSegment("health") view=|| view! { <ModuleStub title="Health" subtitle="Water, sleep, steps & workouts"/> }/>
-                        <Route path=StaticSegment("goals") view=|| view! { <ModuleStub title="Goals" subtitle="Milestones & mountain progression"/> }/>
-                        <Route path=StaticSegment("finances") view=|| view! { <ModuleStub title="Finances" subtitle="Budgets, transactions & savings jar"/> }/>
-                        <Route path=StaticSegment("content") view=|| view! { <ModuleStub title="Content" subtitle="Ideas, drafts & publishing calendar"/> }/>
-                        <Route path=StaticSegment("vision-board") view=|| view! { <ModuleStub title="Vision Board" subtitle="Visual inspiration & goal links"/> }/>
-                        <Route path=StaticSegment("year-in-dots") view=|| view! { <ModuleStub title="Year in Dots" subtitle="365 days of mood"/> }/>
-                        <Route path=StaticSegment("monthly-reset") view=|| view! { <ModuleStub title="Monthly Reset" subtitle="Guided reflection & archive"/> }/>
-                        <Route path=StaticSegment("settings") view=|| view! { <ModuleStub title="Settings" subtitle="Profile, themes & data export"/> }/>
+                        <Route path=StaticSegment("calendar") view=CalendarPage/>
+                        <Route path=StaticSegment("health") view=HealthPage/>
+                        <Route path=StaticSegment("goals") view=GoalsPage/>
+                        <Route path=StaticSegment("finances") view=FinancesPage/>
+                        <Route path=StaticSegment("content") view=ContentPage/>
+                        <Route path=StaticSegment("vision-board") view=VisionBoardPage/>
+                        <Route path=StaticSegment("year-in-dots") view=YearInDotsPage/>
+                        <Route path=StaticSegment("monthly-reset") view=MonthlyResetPage/>
+                        <Route path=StaticSegment("settings") view=SettingsPage/>
                     </Routes>
                 </main>
             </div>
         </Router>
-    }
-}
-
-#[component]
-fn TodayPage() -> impl IntoView {
-    view! {
-        <GlassCard>
-            <h1>"Good morning"</h1>
-            <p>"Your 2027 daily workspace is ready."</p>
-        </GlassCard>
-    }
-}
-
-#[component]
-fn ModuleStub(title: &'static str, subtitle: &'static str) -> impl IntoView {
-    view! {
-        <GlassCard>
-            <h1>{title}</h1>
-            <p>{subtitle}</p>
-        </GlassCard>
     }
 }
 

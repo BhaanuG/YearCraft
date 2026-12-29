@@ -3,12 +3,9 @@ use leptos_router::components::A;
 
 /// Reusable frosted-glass container card.
 #[component]
-pub fn GlassCard(
-    #[prop(optional, into)] class: String,
-    children: Children,
-) -> impl IntoView {
+pub fn GlassCard(#[prop(optional, into)] class: String, children: Children) -> impl IntoView {
     view! {
-        <section class=format!("yc-glass p-6 {}", class)>
+        <section class=format!("yc-glass {}", class)>
             {children()}
         </section>
     }
@@ -16,9 +13,7 @@ pub fn GlassCard(
 
 /// Primary navigation sidebar (sticky on desktop, bottom bar on mobile).
 #[component]
-pub fn Sidebar(
-    #[prop(default = "BLOOM".to_string())] year_word: String,
-) -> impl IntoView {
+pub fn Sidebar(#[prop(default = "BLOOM".to_string())] year_word: String) -> impl IntoView {
     let nav_items = [
         ("/", "Today"),
         ("/calendar", "Calendar"),

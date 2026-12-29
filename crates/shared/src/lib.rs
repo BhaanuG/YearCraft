@@ -1,12 +1,22 @@
-//! Shared domain models, DTOs, and validation for YearCraft.
+//! Shared domain models, DTOs, validation, and pure calculations for YearCraft.
 
-use chrono::{DateTime, NaiveDate, Utc};
+pub mod calc;
+pub mod validation;
+
+use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
+use thiserror::Error;
 use uuid::Uuid;
 
+#[derive(Debug, Error, Clone, PartialEq, Eq)]
+pub enum ValidationError {
+    #[error("{0}")]
+    Invalid(String),
+}
+
 /// Five-option mood scale matching the annual "Year in Dots" visualization.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MoodLevel {
     Radiant,
@@ -14,6 +24,100 @@ pub enum MoodLevel {
     Okay,
     Low,
     Rough,
+}
+
+impl MoodLevel {
+    pub const ALL: [MoodLevel; 5] = [
+        MoodLevel::Radiant,
+        MoodLevel::Good,
+        MoodLevel::Okay,
+        MoodLevel::Low,
+        MoodLevel::Rough,
+    ];
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            MoodLevel::Radiant => "radiant",
+            MoodLevel::Good => "good",
+            MoodLevel::Okay => "okay",
+            MoodLevel::Low => "low",
+            MoodLevel::Rough => "rough",
+        }
+    }
+
+    pub fn label(&self) -> &'static str {
+        match self {
+            MoodLevel::Radiant => "Radiant",
+            MoodLevel::Good => "Good",
+            MoodLevel::Okay => "Okay",
+            MoodLevel::Low => "Low",
+            MoodLevel::Rough => "Rough",
+        }
+    }
+
+    pub fn color_hex(&self) -> &'static str {
+        match self {
+            MoodLevel::Radiant => "#10b981",
+            MoodLevel::Good => "#6366f1",
+            MoodLevel::Okay => "#f59e0b",
+            MoodLevel::Low => "#f97316",
+            MoodLevel::Rough => "#ef4444",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "radiant" => Some(MoodLevel::Radiant),
+            "good" => Some(MoodLevel::Good),
+            "okay" => Some(MoodLevel::Okay),
+            "low" => Some(MoodLevel::Low),
+            "rough" => Some(MoodLevel::Rough),
+            _ => None,
+        }
+    }
+}
+
+/// Time-of-day atmospheric scenes for the mountain backdrop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SceneKind {
+    Auto,
+    Dawn,
+    Morning,
+    Afternoon,
+    Sunset,
+    Night,
+}
+
+impl SceneKind {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            SceneKind::Auto => "auto",
+            SceneKind::Dawn => "dawn",
+            SceneKind::Morning => "morning",
+            SceneKind::Afternoon => "afternoon",
+            SceneKind::Sunset => "sunset",
+            SceneKind::Night => "night",
+        }
+    }
+
+    pub fn from_hour(hour: u32) -> Self {
+        match hour {
+            5..=7 => SceneKind::Dawn,
+            8..=11 => SceneKind::Morning,
+            12..=16 => SceneKind::Afternoon,
+            17..=20 => SceneKind::Sunset,
+            _ => SceneKind::Night,
+        }
+    }
+}
+
+/// Authenticated user summary (never contains password hash).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UserPublic {
+    pub id: Uuid,
+    pub email: String,
+    pub created_at: DateTime<Utc>,
 }
 
 /// User-level preferences collected during onboarding and editable in Settings.
@@ -25,8 +129,23 @@ pub struct UserPreferences {
     pub primary_color: String,
     pub secondary_color: String,
     pub theme_mode: String,
+    pub scene_preference: String,
     pub reduced_motion: bool,
     pub timezone: String,
+    pub onboarding_completed: bool,
+    pub notifications_enabled: bool,
+}
+
+/// Onboarding submission collected before entering the main planner.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OnboardingRequest {
+    pub display_name: String,
+    pub year_word: String,
+    pub goals: Vec<String>,
+    pub habits: Vec<String>,
+    pub primary_color: String,
+    pub secondary_color: String,
+    pub timezone: Option<String>,
 }
 
 /// A daily task item.
@@ -35,12 +154,211 @@ pub struct TaskItem {
     pub id: Uuid,
     pub user_id: Uuid,
     pub title: String,
+    pub notes: Option<String>,
     pub completed: bool,
+    pub priority: i16,
     pub due_date: Option<NaiveDate>,
+    pub completed_at: Option<DateTime<Utc>>,
+    pub sort_order: i32,
     pub created_at: DateTime<Utc>,
 }
 
-/// A financial transaction using exact decimal arithmetic.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateTaskRequest {
+    pub title: String,
+    pub notes: Option<String>,
+    pub priority: Option<i16>,
+    pub due_date: Option<NaiveDate>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateTaskRequest {
+    pub title: Option<String>,
+    pub notes: Option<String>,
+    pub completed: Option<bool>,
+    pub priority: Option<i16>,
+    pub due_date: Option<NaiveDate>,
+}
+
+/// A trackable daily habit.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HabitItem {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub name: String,
+    pub icon: String,
+    pub color: String,
+    pub target_per_week: i16,
+    pub active: bool,
+    pub sort_order: i32,
+    pub current_streak: u32,
+    pub completed_today: bool,
+    pub week_dots: Vec<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateHabitRequest {
+    pub name: String,
+    pub icon: Option<String>,
+    pub color: Option<String>,
+    pub target_per_week: Option<i16>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ToggleHabitRequest {
+    pub logged_on: NaiveDate,
+    pub completed: bool,
+}
+
+/// Daily mood log entry.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DailyMood {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub logged_on: NaiveDate,
+    pub mood: MoodLevel,
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpsertMoodRequest {
+    pub logged_on: NaiveDate,
+    pub mood: MoodLevel,
+    pub note: Option<String>,
+}
+
+/// Personal journal entry.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct JournalEntry {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub entry_date: NaiveDate,
+    pub title: String,
+    pub content: String,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpsertJournalRequest {
+    pub entry_date: NaiveDate,
+    pub title: String,
+    pub content: String,
+}
+
+/// Calendar event.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CalendarEvent {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub title: String,
+    pub description: Option<String>,
+    pub event_date: NaiveDate,
+    pub start_time: Option<NaiveTime>,
+    pub end_time: Option<NaiveTime>,
+    pub category: String,
+    pub color: String,
+    pub all_day: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateCalendarEventRequest {
+    pub title: String,
+    pub description: Option<String>,
+    pub event_date: NaiveDate,
+    pub start_time: Option<NaiveTime>,
+    pub end_time: Option<NaiveTime>,
+    pub category: Option<String>,
+    pub color: Option<String>,
+    pub all_day: Option<bool>,
+}
+
+/// Daily health metrics (water, sleep, steps).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HealthLog {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub logged_on: NaiveDate,
+    pub water_glasses: i16,
+    pub sleep_hours: Option<Decimal>,
+    pub sleep_quality: Option<i16>,
+    pub steps: i32,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpsertHealthLogRequest {
+    pub logged_on: NaiveDate,
+    pub water_glasses: i16,
+    pub sleep_hours: Option<Decimal>,
+    pub sleep_quality: Option<i16>,
+    pub steps: i32,
+    pub notes: Option<String>,
+}
+
+/// Workout entry.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorkoutItem {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub logged_on: NaiveDate,
+    pub workout_type: String,
+    pub duration_minutes: i32,
+    pub calories: Option<i32>,
+    pub notes: Option<String>,
+}
+
+pub const WORKOUT_TYPES: [&str; 9] = [
+    "Walk", "Run", "Gym", "Yoga", "Pilates", "Dance", "Cycle", "Swim", "Other",
+];
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateWorkoutRequest {
+    pub logged_on: NaiveDate,
+    pub workout_type: String,
+    pub duration_minutes: i32,
+    pub calories: Option<i32>,
+    pub notes: Option<String>,
+}
+
+/// Goal and milestone items.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GoalMilestone {
+    pub id: Uuid,
+    pub goal_id: Uuid,
+    pub title: String,
+    pub completed: bool,
+    pub sort_order: i32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GoalItem {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub title: String,
+    pub description: Option<String>,
+    pub category: String,
+    pub progress: i16,
+    pub is_primary: bool,
+    pub target_date: Option<NaiveDate>,
+    pub completed_at: Option<DateTime<Utc>>,
+    pub milestones: Vec<GoalMilestone>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateGoalRequest {
+    pub title: String,
+    pub description: Option<String>,
+    pub category: Option<String>,
+    pub is_primary: Option<bool>,
+    pub target_date: Option<NaiveDate>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateGoalProgressRequest {
+    pub progress: i16,
+}
+
+/// Financial transaction using exact decimal arithmetic.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FinancialTransaction {
     pub id: Uuid,
@@ -48,6 +366,120 @@ pub struct FinancialTransaction {
     pub amount: Decimal,
     pub category: String,
     pub is_income: bool,
-    pub note: Option<String>,
+    pub description: Option<String>,
     pub occurred_on: NaiveDate,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateTransactionRequest {
+    pub amount: Decimal,
+    pub category: String,
+    pub is_income: bool,
+    pub description: Option<String>,
+    pub occurred_on: NaiveDate,
+}
+
+/// Monthly budget category limit.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BudgetItem {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub month_year: String,
+    pub category: String,
+    pub limit_amount: Decimal,
+}
+
+/// Savings goal powering the interactive savings jar.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SavingsGoal {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub title: String,
+    pub target_amount: Decimal,
+    pub current_amount: Decimal,
+    pub target_date: Option<NaiveDate>,
+}
+
+/// Summary computed strictly with `Decimal`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FinanceSummary {
+    pub total_income: Decimal,
+    pub total_expenses: Decimal,
+    pub net_balance: Decimal,
+}
+
+/// Content planning item.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ContentItem {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub title: String,
+    pub body: String,
+    pub platform: String,
+    pub status: String,
+    pub scheduled_date: Option<NaiveDate>,
+    pub notes: Option<String>,
+}
+
+/// Vision board card.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VisionBoardItem {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub title: String,
+    pub note: String,
+    pub image_url: Option<String>,
+    pub goal_id: Option<Uuid>,
+    pub pos_x: Decimal,
+    pub pos_y: Decimal,
+    pub width: i32,
+    pub height: i32,
+}
+
+/// Guided monthly reflection.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MonthlyReset {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub month_year: String,
+    pub achievements: String,
+    pub challenges: String,
+    pub habit_reflection: String,
+    pub goal_reflection: String,
+    pub financial_reflection: String,
+    pub lessons: String,
+    pub next_priorities: String,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// Aggregated "Year in Dots" summary for a calendar year.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct YearDot {
+    pub date: NaiveDate,
+    pub mood: Option<MoodLevel>,
+}
+
+/// Authentication request payloads.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RegisterRequest {
+    pub email: String,
+    pub password: String,
+    pub display_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LoginRequest {
+    pub email: String,
+    pub password: String,
+}
+
+/// Public session info displayed in Settings (never contains token or hash).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SessionInfo {
+    pub id: Uuid,
+    pub user_agent: Option<String>,
+    pub ip_hint: Option<String>,
+    pub expires_at: DateTime<Utc>,
+    pub last_seen_at: DateTime<Utc>,
+    pub is_current: bool,
 }
