@@ -1179,6 +1179,21 @@ h3 {
   background: var(--yc-border);
 }
 
+/* Live Digital Clock (Today / Home) */
+.yc-clock {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 12px;
+  border-radius: var(--yc-radius-control);
+  background: var(--yc-surface);
+  border: 1px solid var(--yc-border);
+  color: var(--yc-ink);
+  font-size: 0.9rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  box-shadow: var(--yc-shadow-sm);
+}
+
 /* Reduced Motion */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

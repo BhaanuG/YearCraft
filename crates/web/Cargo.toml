@@ -19,6 +19,7 @@ rust_decimal.workspace = true
 wasm-bindgen = { workspace = true, optional = true }
 console_error_panic_hook = { workspace = true, optional = true }
 gloo-net = { version = "0.6", optional = true, features = ["http", "json"] }
+js-sys = { version = "0.3", optional = true }
 wasm-bindgen-futures = { version = "0.4", optional = true }
 web-sys = { version = "0.3", optional = true, features = [
     "Window",
@@ -36,6 +37,7 @@ hydrate = [
     "dep:wasm-bindgen",
     "dep:console_error_panic_hook",
     "dep:gloo-net",
+    "dep:js-sys",
     "dep:wasm-bindgen-futures",
     "dep:web-sys",
 ]

@@ -25,6 +25,35 @@ pub fn TodayPage() -> impl IntoView {
     let (journal, set_journal) = signal(String::new());
     let (saving_journal, set_saving_journal) = signal(false);
 
+    // Live digital clock with seconds (tabular numerals, updates every second in browser).
+    #[allow(unused_variables)]
+    let (clock_time, set_clock_time) =
+        signal(chrono::Local::now().format("%I:%M:%S %p").to_string());
+    #[cfg(feature = "hydrate")]
+    {
+        let format_js_now = || {
+            let d = js_sys::Date::new_0();
+            let h24 = d.get_hours();
+            let m = d.get_minutes();
+            let s = d.get_seconds();
+            let ampm = if h24 >= 12 { "PM" } else { "AM" };
+            let h12 = match h24 % 12 {
+                0 => 12,
+                x => x,
+            };
+            format!("{h12:02}:{m:02}:{s:02} {ampm}")
+        };
+        Effect::new(move |_| {
+            set_clock_time.set(format_js_now());
+            set_interval(
+                move || {
+                    set_clock_time.set(format_js_now());
+                },
+                std::time::Duration::from_secs(1),
+            );
+        });
+    }
+
     Effect::new(move |_| {
         if auth.user_id.get().is_some() {
             api::spawn(async move {
@@ -203,6 +232,7 @@ pub fn TodayPage() -> impl IntoView {
                 }}</h1>
             </div>
             <div class="yc-row">
+                <span class="yc-clock yc-num" aria-live="off" aria-label="Current time">{clock_time}</span>
                 <span class="yc-badge yc-badge-accent yc-num">{move || format!("{}% habits today", habit_pct())}</span>
             </div>
         </header>
