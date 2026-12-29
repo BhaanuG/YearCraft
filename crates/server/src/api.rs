@@ -1971,6 +1971,13 @@ pub async fn get_recommendations(State(state): State<AppState>, headers: HeaderM
         .into_iter()
         .next()
         .map(|s| (s.title, s.target_amount));
+    let (sleep_sample_count, avg_sleep_hours) = if prefs.wellness_enabled {
+        yearcraft_db::get_recent_sleep_stats(pool, user_id, today - Duration::days(14))
+            .await
+            .unwrap_or((0, None))
+    } else {
+        (0, None)
+    };
 
     let recs = yearcraft_shared::intelligence::generate_recommendations(
         &yearcraft_shared::intelligence::IntelligenceInput {
@@ -1984,8 +1991,8 @@ pub async fn get_recommendations(State(state): State<AppState>, headers: HeaderM
             savings_target,
             monthly_income: summary.total_income,
             monthly_expenses: summary.total_expenses,
-            sleep_sample_count: 0,
-            avg_sleep_hours: None,
+            sleep_sample_count,
+            avg_sleep_hours,
         },
     )
     .into_iter()
@@ -2036,4 +2043,65 @@ pub async fn simulate_savings(
 ) -> Response {
     let res = yearcraft_shared::intelligence::simulate_savings(&input);
     (StatusCode::OK, Json(res)).into_response()
+}
+
+pub async fn get_intelligence_prefs(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::get_intelligence_prefs(pool, user_id).await {
+        Ok(prefs) => (StatusCode::OK, Json(prefs)).into_response(),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to load intelligence preferences.",
+        ),
+    }
+}
+
+pub async fn update_intelligence_prefs(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<yearcraft_shared::intelligence::IntelligencePreferences>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::upsert_intelligence_prefs(pool, user_id, &req).await {
+        Ok(prefs) => (StatusCode::OK, Json(prefs)).into_response(),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to save intelligence preferences.",
+        ),
+    }
+}
+
+pub async fn reset_recommendation_feedback(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::clear_recommendation_feedback(pool, user_id).await {
+        Ok(removed) => (StatusCode::OK, Json(json!({ "removed": removed }))).into_response(),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to reset recommendation history.",
+        ),
+    }
 }

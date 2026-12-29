@@ -2216,3 +2216,93 @@ pub async fn upsert_recommendation_feedback(
     .await?;
     Ok(())
 }
+
+/// Update per-user Personal Intelligence consent flags scoped strictly by `user_id`.
+pub async fn upsert_intelligence_prefs(
+    pool: &PgPool,
+    user_id: Uuid,
+    prefs: &yearcraft_shared::intelligence::IntelligencePreferences,
+) -> Result<yearcraft_shared::intelligence::IntelligencePreferences, sqlx::Error> {
+    let r = sqlx::query(
+        r#"
+        INSERT INTO intelligence_prefs (
+            user_id, enabled, finance_enabled, goals_enabled,
+            scheduling_enabled, habits_enabled, wellness_enabled, updated_at
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+        ON CONFLICT (user_id)
+        DO UPDATE SET enabled = EXCLUDED.enabled,
+                      finance_enabled = EXCLUDED.finance_enabled,
+                      goals_enabled = EXCLUDED.goals_enabled,
+                      scheduling_enabled = EXCLUDED.scheduling_enabled,
+                      habits_enabled = EXCLUDED.habits_enabled,
+                      wellness_enabled = EXCLUDED.wellness_enabled,
+                      updated_at = NOW()
+        RETURNING enabled, finance_enabled, goals_enabled, scheduling_enabled,
+                  habits_enabled, wellness_enabled
+        "#,
+    )
+    .bind(user_id)
+    .bind(prefs.enabled)
+    .bind(prefs.finance_enabled)
+    .bind(prefs.goals_enabled)
+    .bind(prefs.scheduling_enabled)
+    .bind(prefs.habits_enabled)
+    .bind(prefs.wellness_enabled)
+    .fetch_one(pool)
+    .await?;
+
+    Ok(yearcraft_shared::intelligence::IntelligencePreferences {
+        enabled: r.get("enabled"),
+        finance_enabled: r.get("finance_enabled"),
+        goals_enabled: r.get("goals_enabled"),
+        scheduling_enabled: r.get("scheduling_enabled"),
+        habits_enabled: r.get("habits_enabled"),
+        wellness_enabled: r.get("wellness_enabled"),
+    })
+}
+
+/// Reset all recommendation feedback for `user_id` (undo dismissed/snoozed insights).
+pub async fn clear_recommendation_feedback(
+    pool: &PgPool,
+    user_id: Uuid,
+) -> Result<u64, sqlx::Error> {
+    let res = sqlx::query("DELETE FROM recommendation_feedback WHERE user_id = $1")
+        .bind(user_id)
+        .execute(pool)
+        .await?;
+    Ok(res.rows_affected())
+}
+
+/// Aggregate real sleep logs over the recent window strictly for `user_id`.
+pub async fn get_recent_sleep_stats(
+    pool: &PgPool,
+    user_id: Uuid,
+    since_date: NaiveDate,
+) -> Result<(usize, Option<Decimal>), sqlx::Error> {
+    let rows = sqlx::query(
+        r#"
+        SELECT sleep_hours FROM health_logs
+        WHERE user_id = $1 AND logged_on >= $2 AND sleep_hours IS NOT NULL
+        "#,
+    )
+    .bind(user_id)
+    .bind(since_date)
+    .fetch_all(pool)
+    .await?;
+
+    let mut total = Decimal::ZERO;
+    let mut count: usize = 0;
+    for r in rows {
+        if let Ok(Some(h)) = r.try_get::<Option<Decimal>, _>("sleep_hours") {
+            total += h;
+            count += 1;
+        }
+    }
+    let avg = if count > 0 {
+        Some((total / Decimal::from(count as u64)).round_dp(2))
+    } else {
+        None
+    };
+    Ok((count, avg))
+}

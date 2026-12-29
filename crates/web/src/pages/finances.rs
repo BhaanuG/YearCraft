@@ -5,8 +5,10 @@ use crate::{api, components::Card, AuthState};
 use leptos::prelude::*;
 use rust_decimal::Decimal;
 use yearcraft_shared::{
-    calc::savings_fill_percent, format_money, CreateTransactionRequest, FinancialTransaction,
-    SavingsGoal, CURRENCIES,
+    calc::savings_fill_percent,
+    format_money,
+    intelligence::{simulate_savings, SavingsSimulationInput},
+    CreateTransactionRequest, FinancialTransaction, SavingsGoal, CURRENCIES,
 };
 #[component]
 fn SavingsJarIllustration(percent: Signal<Decimal>) -> impl IntoView {
@@ -68,6 +70,8 @@ pub fn FinancesPage() -> impl IntoView {
     let (amount_str, set_amount_str) = signal(String::new());
     let (is_income, set_is_income) = signal(true);
     let (target_str, set_target_str) = signal("50000.00".to_string());
+    let (sim_monthly, set_sim_monthly) = signal("10000".to_string());
+    let (sim_months, set_sim_months) = signal("4".to_string());
     let (currency, set_currency) = signal("INR".to_string());
 
     Effect::new(move |_| {
@@ -294,5 +298,64 @@ pub fn FinancesPage() -> impl IntoView {
                 </form>
             </Card>
         </div>
+
+        <Card>
+            <div class="yc-card-head">
+                <div>
+                    <div class="yc-eyebrow">"What-If Scenario"</div>
+                    <h2>"Savings Feasibility Simulator"</h2>
+                </div>
+                <span class="yc-badge">"Read-only simulation"</span>
+            </div>
+            <p class="yc-subtle">
+                "Explore whether your current contribution pace meets your savings target using exact decimal arithmetic. Changes here never modify your saved records."
+            </p>
+            <div class="yc-row yc-mt-2">
+                <div>
+                    <label class="yc-eyebrow">"Monthly contribution"</label>
+                    <input type="text" class="yc-input yc-num" style="display:block;width:160px;margin-top:4px" prop:value=sim_monthly on:input=move |ev| set_sim_monthly.set(event_target_value(&ev))/>
+                </div>
+                <div>
+                    <label class="yc-eyebrow">"Months remaining"</label>
+                    <input type="number" min="1" max="120" class="yc-input yc-num" style="display:block;width:120px;margin-top:4px" prop:value=sim_months on:input=move |ev| set_sim_months.set(event_target_value(&ev))/>
+                </div>
+            </div>
+            {move || {
+                let target = Decimal::from_str_exact(target_str.get().trim()).unwrap_or(Decimal::ZERO);
+                let monthly = Decimal::from_str_exact(sim_monthly.get().trim()).unwrap_or(Decimal::ZERO);
+                let months = sim_months.get().trim().parse::<u32>().unwrap_or(1).clamp(1, 120);
+                let (_, _, net) = totals();
+                let res = simulate_savings(&SavingsSimulationInput {
+                    target_amount: target,
+                    current_saved: net.max(Decimal::ZERO),
+                    monthly_contribution: monthly,
+                    months_remaining: months,
+                });
+                let cur = currency.get();
+                view! {
+                    <div class="yc-kpi-grid yc-mt-2">
+                        <div class="yc-home-step">
+                            <div class="yc-eyebrow">"Projected total"</div>
+                            <div class="yc-kpi-value" style="font-size:1.25rem">{format_money(res.projected_total, &cur)}</div>
+                            <div class="yc-subtle yc-num">{format!("Target: {}", format_money(target, &cur))}</div>
+                        </div>
+                        <div class="yc-home-step">
+                            <div class="yc-eyebrow">{if res.is_on_track { "Projected surplus" } else { "Projected shortfall" }}</div>
+                            <div class=if res.is_on_track { "yc-kpi-value yc-amount-in" } else { "yc-kpi-value yc-amount-out" } style="font-size:1.25rem">
+                                {format_money(if res.is_on_track { res.surplus } else { res.shortfall }, &cur)}
+                            </div>
+                            <div class="yc-subtle yc-num">{format!("Required/mo: {}", format_money(res.required_monthly_contribution, &cur))}</div>
+                        </div>
+                        <div class="yc-home-step">
+                            <div class="yc-eyebrow">"At current pace"</div>
+                            <div class="yc-kpi-value" style="font-size:1.25rem">
+                                {res.projected_months_at_current_rate.map(|m| format!("{m} mo")).unwrap_or_else(|| "—".into())}
+                            </div>
+                            <div class="yc-subtle yc-num">{format!("Remaining: {}", format_money(res.remaining_needed, &cur))}</div>
+                        </div>
+                    </div>
+                }
+            }}
+        </Card>
     }
 }

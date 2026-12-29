@@ -204,7 +204,11 @@ async fn main() {
         )
         .route(
             "/api/intelligence/feedback",
-            put(api::submit_recommendation_feedback),
+            put(api::submit_recommendation_feedback).delete(api::reset_recommendation_feedback),
+        )
+        .route(
+            "/api/intelligence/preferences",
+            get(api::get_intelligence_prefs).put(api::update_intelligence_prefs),
         )
         .route(
             "/api/intelligence/simulate-savings",

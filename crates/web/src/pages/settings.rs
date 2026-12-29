@@ -13,6 +13,8 @@ pub fn SettingsPage() -> impl IntoView {
     let auth = expect_context::<AuthState>();
     let env_ctx = expect_context::<environment::EnvironmentContext>();
     let (sessions, set_sessions) = signal(Vec::<SessionInfo>::new());
+    let (intel_prefs, set_intel_prefs) =
+        signal(yearcraft_shared::intelligence::IntelligencePreferences::default());
     let (city_query, set_city_query) = signal(String::new());
     let (city_results, set_city_results) = signal(Vec::<GeocodedCity>::new());
     let (searching_city, set_searching_city) = signal(false);
@@ -23,9 +25,34 @@ pub fn SettingsPage() -> impl IntoView {
                 if let Ok(list) = api::get_json::<Vec<SessionInfo>>("/api/auth/sessions").await {
                     set_sessions.set(list);
                 }
+                if let Ok(ip) = api::get_json::<
+                    yearcraft_shared::intelligence::IntelligencePreferences,
+                >("/api/intelligence/preferences")
+                .await
+                {
+                    set_intel_prefs.set(ip);
+                }
             });
         }
     });
+
+    let save_intel_prefs = move |next: yearcraft_shared::intelligence::IntelligencePreferences| {
+        set_intel_prefs.set(next.clone());
+        if auth.user_id.get_untracked().is_some() {
+            api::spawn(async move {
+                match api::send_json::<_, yearcraft_shared::intelligence::IntelligencePreferences>(
+                    "PUT",
+                    "/api/intelligence/preferences",
+                    &next,
+                )
+                .await
+                {
+                    Ok(saved) => set_intel_prefs.set(saved),
+                    Err(e) => auth.show_toast(e),
+                }
+            });
+        }
+    };
 
     let persist_env = move |next: yearcraft_shared::environment::EnvironmentPreferences| {
         env_ctx.apply_preferences(next.clone());
@@ -476,6 +503,67 @@ pub fn SettingsPage() -> impl IntoView {
                             <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer" style="color:var(--yc-accent);text-decoration:underline">"Open-Meteo.com"</a>
                             " (free, non-commercial use · no API key required)."
                         </p>
+                    </div>
+                </Card>
+
+                <Card>
+                    <div id="intelligence">
+                        <h2>"Personal Intelligence & Consent"</h2>
+                        <p class="yc-subtle yc-mt-1">
+                            "Choose which modules YearCraft may analyze locally on the server to generate explainable suggestions. Disabling a category immediately stops it from contributing."
+                        </p>
+                        <div class="yc-stack yc-mt-2">
+                            <label class="yc-check-label">
+                                <input type="checkbox" class="yc-checkbox" prop:checked=move || intel_prefs.get().enabled on:change=move |_| {
+                                    let mut p = intel_prefs.get_untracked(); p.enabled = !p.enabled; save_intel_prefs(p);
+                                }/>
+                                <span>"Enable Insights & Next Steps"</span>
+                            </label>
+                            <label class="yc-check-label">
+                                <input type="checkbox" class="yc-checkbox" prop:checked=move || intel_prefs.get().finance_enabled on:change=move |_| {
+                                    let mut p = intel_prefs.get_untracked(); p.finance_enabled = !p.finance_enabled; save_intel_prefs(p);
+                                }/>
+                                <span>"Finances & savings feasibility"</span>
+                            </label>
+                            <label class="yc-check-label">
+                                <input type="checkbox" class="yc-checkbox" prop:checked=move || intel_prefs.get().goals_enabled on:change=move |_| {
+                                    let mut p = intel_prefs.get_untracked(); p.goals_enabled = !p.goals_enabled; save_intel_prefs(p);
+                                }/>
+                                <span>"Goals & approaching deadlines"</span>
+                            </label>
+                            <label class="yc-check-label">
+                                <input type="checkbox" class="yc-checkbox" prop:checked=move || intel_prefs.get().scheduling_enabled on:change=move |_| {
+                                    let mut p = intel_prefs.get_untracked(); p.scheduling_enabled = !p.scheduling_enabled; save_intel_prefs(p);
+                                }/>
+                                <span>"Schedule workload & overdue tasks"</span>
+                            </label>
+                            <label class="yc-check-label">
+                                <input type="checkbox" class="yc-checkbox" prop:checked=move || intel_prefs.get().habits_enabled on:change=move |_| {
+                                    let mut p = intel_prefs.get_untracked(); p.habits_enabled = !p.habits_enabled; save_intel_prefs(p);
+                                }/>
+                                <span>"Habits & gentle momentum"</span>
+                            </label>
+                            <label class="yc-check-label">
+                                <input type="checkbox" class="yc-checkbox" prop:checked=move || intel_prefs.get().wellness_enabled on:change=move |_| {
+                                    let mut p = intel_prefs.get_untracked(); p.wellness_enabled = !p.wellness_enabled; save_intel_prefs(p);
+                                }/>
+                                <span>"Wellness & sleep observations (requires 5+ logs; never medical advice)"</span>
+                            </label>
+                        </div>
+                        <div class="yc-row yc-mt-2">
+                            <button
+                                type="button"
+                                class="yc-btn yc-btn-sm"
+                                on:click=move |_| {
+                                    api::spawn(async move {
+                                        match api::send_empty("DELETE", "/api/intelligence/feedback").await {
+                                            Ok(_) => auth.show_toast("Dismissed recommendations restored."),
+                                            Err(e) => auth.show_toast(e),
+                                        }
+                                    });
+                                }
+                            >"Reset dismissed insights"</button>
+                        </div>
                     </div>
                 </Card>
 
