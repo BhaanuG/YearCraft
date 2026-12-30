@@ -61,15 +61,15 @@ impl EnvironmentPhase {
     }
 
     /// Contextually accurate greeting synchronized with the environmental phase.
-    /// Never returns "Good evening" at midnight or "Good morning" during the night.
+    /// Never returns "Good Evening" at midnight or "Good Morning" during the night.
     pub fn greeting(&self) -> &'static str {
         match self {
-            EnvironmentPhase::Dawn => "Early light",
-            EnvironmentPhase::Morning => "Good morning",
-            EnvironmentPhase::Midday => "Good afternoon",
-            EnvironmentPhase::Afternoon => "Good afternoon",
-            EnvironmentPhase::Sunset => "Good evening",
-            EnvironmentPhase::Night => "Quiet night",
+            EnvironmentPhase::Dawn => "Early Light",
+            EnvironmentPhase::Morning => "Good Morning",
+            EnvironmentPhase::Midday => "Good Afternoon",
+            EnvironmentPhase::Afternoon => "Good Afternoon",
+            EnvironmentPhase::Sunset => "Good Evening",
+            EnvironmentPhase::Night => "Quiet Night",
         }
     }
 
@@ -935,13 +935,13 @@ mod tests {
     #[test]
     fn all_six_phases_resolve_correctly_with_synchronized_greetings() {
         let cases = [
-            (60.0, EnvironmentPhase::Night, "Quiet night"),
-            (360.0, EnvironmentPhase::Dawn, "Early light"),
-            (510.0, EnvironmentPhase::Morning, "Good morning"),
-            (750.0, EnvironmentPhase::Midday, "Good afternoon"),
-            (990.0, EnvironmentPhase::Afternoon, "Good afternoon"),
-            (1110.0, EnvironmentPhase::Sunset, "Good evening"),
-            (1380.0, EnvironmentPhase::Night, "Quiet night"),
+            (60.0, EnvironmentPhase::Night, "Quiet Night"),
+            (360.0, EnvironmentPhase::Dawn, "Early Light"),
+            (510.0, EnvironmentPhase::Morning, "Good Morning"),
+            (750.0, EnvironmentPhase::Midday, "Good Afternoon"),
+            (990.0, EnvironmentPhase::Afternoon, "Good Afternoon"),
+            (1110.0, EnvironmentPhase::Sunset, "Good Evening"),
+            (1380.0, EnvironmentPhase::Night, "Quiet Night"),
         ];
         for (min, expected_phase, expected_greeting) in cases {
             let state = resolve_environment(min, None, None);
@@ -956,8 +956,8 @@ mod tests {
             let state = resolve_environment(min, None, None);
             assert_eq!(state.phase, EnvironmentPhase::Night);
             assert!(state.palette.is_dark);
-            assert_ne!(state.phase.greeting(), "Good evening");
-            assert_ne!(state.phase.greeting(), "Good morning");
+            assert_ne!(state.phase.greeting(), "Good Evening");
+            assert_ne!(state.phase.greeting(), "Good Morning");
         }
     }
 
