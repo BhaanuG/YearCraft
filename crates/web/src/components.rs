@@ -377,11 +377,41 @@ pub fn WellnessCompanion() -> impl IntoView {
     let (prompt_idx, set_prompt_idx) = signal(0usize);
 
     let prompts = [
-        ("Hydration", "Did you drink a glass of water?", true, "drinking_water", "hydration"),
-        ("Stretch", "Take 30 seconds to stand up and stretch.", false, "stretching", "stretch"),
-        ("Mood Check", "How are you feeling right now?", false, "mood_check", "mood_check"),
-        ("Eye Rest", "Look 20 feet away for 20 seconds.", false, "eye_rest", "eye_rest"),
-        ("Breathing", "Inhale 4s, exhale 6s — three calm breaths.", false, "breathing", "breathing"),
+        (
+            "Hydration",
+            "Did you drink a glass of water?",
+            true,
+            "drinking_water",
+            "hydration",
+        ),
+        (
+            "Stretch",
+            "Take 30 seconds to stand up and stretch.",
+            false,
+            "stretching",
+            "stretch",
+        ),
+        (
+            "Mood Check",
+            "How are you feeling right now?",
+            false,
+            "mood_check",
+            "mood_check",
+        ),
+        (
+            "Eye Rest",
+            "Look 20 feet away for 20 seconds.",
+            false,
+            "eye_rest",
+            "eye_rest",
+        ),
+        (
+            "Breathing",
+            "Inhale 4s, exhale 6s — three calm breaths.",
+            false,
+            "breathing",
+            "breathing",
+        ),
     ];
 
     #[cfg(feature = "hydrate")]
@@ -391,8 +421,7 @@ pub fn WellnessCompanion() -> impl IntoView {
                 if auth.user_id.get_untracked().is_none() {
                     return;
                 }
-                let storage =
-                    web_sys::window().and_then(|w| w.local_storage().ok().flatten());
+                let storage = web_sys::window().and_then(|w| w.local_storage().ok().flatten());
                 let enabled = storage
                     .as_ref()
                     .and_then(|s| s.get_item("yc_wellness_enabled").ok().flatten())
@@ -453,7 +482,11 @@ pub fn WellnessCompanion() -> impl IntoView {
             .flatten()
             .map(|h| h.water_glasses)
             .unwrap_or(0);
-            let max_g = auth.targets.get_untracked().water_target_glasses.clamp(1, 30);
+            let max_g = auth
+                .targets
+                .get_untracked()
+                .water_target_glasses
+                .clamp(1, 30);
             let next = (cur + 1).min(max_g);
             #[derive(serde::Serialize)]
             struct WaterBody {

@@ -362,6 +362,7 @@ pub fn HealthPage() -> impl IntoView {
                     on:click=move |_| {
                         if auth.user_id.get().is_none() {
                             auth.auth_modal_open.set(true);
+                            #[cfg(feature = "hydrate")]
                             return;
                         }
                         #[cfg(feature = "hydrate")]

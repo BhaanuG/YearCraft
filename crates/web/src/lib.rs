@@ -206,10 +206,11 @@ pub fn App() -> impl IntoView {
                     auth.apply_prefs(me.preferences);
                     // Load environment & personal targets in parallel (zero extra waterfall latency).
                     api::spawn(async move {
-                        if let Ok(env_prefs) = api::get_json::<
-                            yearcraft_shared::environment::EnvironmentPreferences,
-                        >("/api/preferences/environment")
-                        .await
+                        if let Ok(env_prefs) =
+                            api::get_json::<yearcraft_shared::environment::EnvironmentPreferences>(
+                                "/api/preferences/environment",
+                            )
+                            .await
                         {
                             env_ctx.apply_preferences(env_prefs);
                             environment::fetch_weather_if_needed(env_ctx, false);

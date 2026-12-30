@@ -2586,7 +2586,14 @@ pub async fn list_wellness_events(
     .await?;
     Ok(rows
         .into_iter()
-        .map(|r| (r.get("id"), r.get("kind"), r.get("action"), r.get("created_at")))
+        .map(|r| {
+            (
+                r.get("id"),
+                r.get("kind"),
+                r.get("action"),
+                r.get("created_at"),
+            )
+        })
         .collect())
 }
 

@@ -114,6 +114,20 @@ pub async fn apply(
                 .await?
             }
         }
+        ("event", InsightCategory::Finance)
+            if matches!(rec.action, RecommendationAction::CashReview { .. }) =>
+        {
+            let date = value
+                .ok_or(invalid)?
+                .parse::<NaiveDate>()
+                .map_err(|_| Error::RowNotFound)?;
+            let today = rec.as_of.ok_or(Error::RowNotFound)?;
+            if date < today || date > today + chrono::Duration::days(365) {
+                return Err(Error::RowNotFound);
+            }
+            sqlx::query_as("INSERT INTO calendar_events AS e(user_id,title,event_date) SELECT $1,'Review financial plan',$2
+                WHERE NOT EXISTS(SELECT FROM intelligence_prefs WHERE user_id=$1 AND NOT scheduling_enabled) RETURNING e.id,to_jsonb(e)").bind(user).bind(date).fetch_one(&mut *tx).await?
+        }
         ("event", InsightCategory::Scheduling) => {
             if let RecommendationAction::Schedule { starts, minutes } = rec.action {
                 let choice = value.ok_or(invalid)?;

@@ -4,7 +4,7 @@
 //! - Explicit explainability, minimum sample sizes, and consent enforcement.
 
 use crate::{format_money, GoalItem, HabitItem};
-use chrono::{Datelike, NaiveDate};
+use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
@@ -52,6 +52,9 @@ impl InsightUrgency {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum RecommendationAction {
+    CashReview {
+        date: NaiveDate,
+    },
     Schedule {
         starts: Vec<String>,
         minutes: i32,
@@ -285,17 +288,8 @@ pub fn generate_recommendations(input: &IntelligenceInput<'_>) -> Vec<Recommenda
                 continue;
             };
             // Contributions occur at month end, including today if it is a month end.
-            let months = (12 * (date.year() - input.today.year()) + date.month() as i32
-                - input.today.month() as i32
-                + i32::from(date.succ_opt().is_some_and(|d| d.day() == 1)))
-            .max(0) as u32;
             let remaining = goal.target_amount - goal.current_amount;
-            let needed = if months == 0 {
-                Decimal::ZERO
-            } else {
-                (remaining / Decimal::from(months))
-                    .round_dp_with_strategy(2, rust_decimal::RoundingStrategy::ToPositiveInfinity)
-            };
+            let (months, needed) = crate::cash::installment(input.today, date, remaining);
             total += needed;
             dated.push((goal, date, months, remaining, needed));
         }

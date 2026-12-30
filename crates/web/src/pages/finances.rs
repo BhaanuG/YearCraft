@@ -87,7 +87,9 @@ pub fn FinancesPage() -> impl IntoView {
     let (sim_months, set_sim_months) = signal("4".to_string());
     let (currency, set_currency) = signal("INR".to_string());
 
+    let reload = RwSignal::new(0u32);
     Effect::new(move |_| {
+        reload.track();
         if auth.user_id.get().is_some() {
             api::spawn(async move {
                 if let Ok(list) =
@@ -172,6 +174,7 @@ pub fn FinancesPage() -> impl IntoView {
             .await
             {
                 Ok(tx) => {
+                    reload.update(|n| *n += 1);
                     set_txs.update(|l| l.insert(0, tx));
                     set_category.set(String::new());
                     set_amount_str.set(String::new());
@@ -182,204 +185,336 @@ pub fn FinancesPage() -> impl IntoView {
     };
 
     view! {
-        <header class="yc-page-head">
-            <div>
-                <div class="yc-eyebrow">"Money"</div>
-                <h1>"Finances"</h1>
-            </div>
-            <div class="yc-row">
-                <a href="/api/finances/export.csv" class="yc-btn yc-btn-sm" download="yearcraft-finances.csv">"Export CSV"</a>
-                <select
-                    class="yc-select"
-                    aria-label="Display currency"
-                    prop:value=currency
-                    on:change=move |ev| {
-                        let code = event_target_value(&ev);
-                        set_currency.set(code.clone());
-                        if auth.user_id.get().is_some() {
-                            api::spawn(async move {
-                                #[derive(serde::Serialize)]
-                                struct LocaleBody {
-                                    currency: String,
-                                    planning_year: i16,
-                                }
-                                let _ = api::send_json::<_, serde_json::Value>(
-                                    "PUT",
-                                    "/api/preferences/locale",
-                                    &LocaleBody { currency: code, planning_year: 2027 },
-                                )
-                                .await;
-                            });
-                        }
-                    }
-                >
-                    {CURRENCIES.into_iter().map(|(code, _sym, label, _dp)| view! { <option value=code>{label}</option> }).collect_view()}
-                </select>
-            </div>
-        </header>
-
-        <div class="yc-kpi-grid">
-            <Card class="yc-card-tight">
-                <div class="yc-eyebrow">"Income"</div>
-                <div class="yc-kpi-value yc-amount-in">{move || format_money(totals().0, &currency.get())}</div>
-            </Card>
-            <Card class="yc-card-tight">
-                <div class="yc-eyebrow">"Expenses"</div>
-                <div class="yc-kpi-value yc-amount-out">{move || format_money(totals().1, &currency.get())}</div>
-            </Card>
-            <Card class="yc-card-tight">
-                <div class="yc-eyebrow">"Balance"</div>
-                <div class="yc-kpi-value">{move || format_money(totals().2, &currency.get())}</div>
-            </Card>
+    <header class="yc-page-head">
+        <div>
+            <div class="yc-eyebrow">"Money"</div>
+            <h1>"Finances"</h1>
         </div>
-
-        <div class="yc-fin-layout">
-            <Card>
-                <h2>"Transactions"</h2>
-                <form class="yc-inline-form yc-mt-2" on:submit=add_tx>
-                    <input type="text" class="yc-input" placeholder="Category (e.g. Salary, Groceries)" prop:value=category on:input=move |ev| set_category.set(event_target_value(&ev))/>
-                    <input type="text" class="yc-input" style="max-width:135px" placeholder="Amount" prop:value=amount_str on:input=move |ev| set_amount_str.set(event_target_value(&ev))/>
-                    <select class="yc-select" on:change=move |ev| set_is_income.set(event_target_value(&ev) == "income")>
-                        <option value="income">"Income"</option>
-                        <option value="expense">"Expense"</option>
-                    </select>
-                    <button type="submit" class="yc-btn yc-btn-primary">"Add"</button>
-                </form>
-                <div class="yc-mt-2">
-                    <Show
-                        when=move || !txs.get().is_empty()
-                        fallback=|| view! { <div class="yc-empty">"No transactions recorded yet."</div> }
-                    >
-                        <ul class="yc-list">
-                            <For each=move || txs.get() key=|tx| tx.id let:tx>
-                                <li class="yc-task-row">
-                                    <div>
-                                        <div style="font-weight:500">{tx.category.clone()}</div>
-                                        <div class="yc-subtle yc-num">{tx.occurred_on.format("%d %b %Y").to_string()}</div>
-                                    </div>
-                                    <div class="yc-row">
-                                        <span class=if tx.is_income { "yc-amount-in" } else { "yc-amount-out" }>
-                                            {move || {
-                                                let f = format_money(tx.amount, &currency.get());
-                                                if tx.is_income { format!("+{f}") } else { format!("−{f}") }
-                                            }}
-                                        </span>
-                                        <button type="button" class="yc-icon-btn" on:click=move |_| {
-                                            let tid = tx.id;
-                                            api::spawn(async move {
-                                                if api::send_empty("DELETE", &format!("/api/finances/transactions/{tid}")).await.is_ok() {
-                                                    set_txs.update(|l| l.retain(|x| x.id != tid));
-                                                }
-                                            });
-                                        }>"×"</button>
-                                    </div>
-                                </li>
-                            </For>
-                        </ul>
-                    </Show>
-                </div>
-            </Card>
-
-            <Card>
-                <div class="yc-row-between">
-                    <h2>"Savings Jar"</h2>
-                    <span class="yc-badge yc-badge-accent yc-num">{move || format!("{}%", fill_pct.get())}</span>
-                </div>
-                <div style="display:flex;justify-content:center;padding:16px 0 10px">
-                    <SavingsJarIllustration percent=fill_pct/>
-                </div>
-                <form
-                    class="yc-inline-form"
-                    on:submit=move |ev: leptos::ev::SubmitEvent| {
-                        ev.prevent_default();
-                        if auth.user_id.get().is_none() {
-                            auth.auth_modal_open.set(true);
-                            return;
-                        }
-                        let Ok(target) = Decimal::from_str_exact(target_str.get().trim()) else {
-                            auth.show_toast("Please enter a valid savings target.");
-                            return;
-                        };
-                        let Some(current_amount)=recorded() else{auth.show_toast("Check the saved amount.");return};
-                        let target_date=deadline.get_untracked().parse().ok();
-                        let body=UpsertSavingsBody{title:Some(name.get_untracked()),target_amount:target,current_amount,target_date,clear_deadline:deadline.get_untracked().is_empty()};
+        <div class="yc-row">
+            <a href="/api/finances/export.csv" class="yc-btn yc-btn-sm" download="yearcraft-finances.csv">"Export CSV"</a>
+            <select
+                class="yc-select"
+                aria-label="Display currency"
+                prop:value=currency
+                on:change=move |ev| {
+                    let code = event_target_value(&ev);
+                    set_currency.set(code.clone());
+                    if auth.user_id.get().is_some() {
                         api::spawn(async move {
-                            match api::send_json::<_, SavingsGoal>("PUT", "/api/finances/savings-goals", &body).await {
-                                Ok(_) => auth.show_toast("Savings target updated."),
-                                Err(e) => auth.show_toast(e),
+                            #[derive(serde::Serialize)]
+                            struct LocaleBody {
+                                currency: String,
+                                planning_year: i16,
                             }
+                            let _ = api::send_json::<_, serde_json::Value>(
+                                "PUT",
+                                "/api/preferences/locale",
+                                &LocaleBody { currency: code, planning_year: 2027 },
+                            )
+                            .await;
                         });
                     }
-                >
-                    <label>"Goal"<input required maxlength="160" class="yc-input" prop:value=name on:input=move |ev|name.set(event_target_value(&ev))/></label>
-                    <label>"Already saved"<input type="number" required min="0" step="0.01" class="yc-input" prop:value=saved on:input=move |ev|saved.set(event_target_value(&ev))/></label>
-                    <label>"Deadline (optional)"<input type="date" class="yc-input" prop:value=deadline on:input=move |ev|deadline.set(event_target_value(&ev))/></label>
-                    <label>"Target amount"<input type="number" min="0.01" step="0.01" required aria-label="Target amount" class="yc-input" placeholder="Target amount" prop:value=target_str on:input=move |ev| set_target_str.set(event_target_value(&ev))/></label>
-                    <button type="submit" disabled=move || !ready.get() class="yc-btn yc-btn-sm yc-btn-primary">"Save goal"</button>
-                </form>
-            </Card>
+                }
+            >
+                {CURRENCIES.into_iter().map(|(code, _sym, label, _dp)| view! { <option value=code>{label}</option> }).collect_view()}
+            </select>
         </div>
+    </header>
+
+    <div class="yc-kpi-grid">
+        <Card class="yc-card-tight">
+            <div class="yc-eyebrow">"Income"</div>
+            <div class="yc-kpi-value yc-amount-in">{move || format_money(totals().0, &currency.get())}</div>
+        </Card>
+        <Card class="yc-card-tight">
+            <div class="yc-eyebrow">"Expenses"</div>
+            <div class="yc-kpi-value yc-amount-out">{move || format_money(totals().1, &currency.get())}</div>
+        </Card>
+        <Card class="yc-card-tight">
+            <div class="yc-eyebrow">"Balance"</div>
+            <div class="yc-kpi-value">{move || format_money(totals().2, &currency.get())}</div>
+        </Card>
+    </div>
+
+    <div class="yc-fin-layout">
+        <Card>
+            <h2>"Transactions"</h2>
+            <form class="yc-inline-form yc-mt-2" on:submit=add_tx>
+                <input type="text" class="yc-input" placeholder="Category (e.g. Salary, Groceries)" prop:value=category on:input=move |ev| set_category.set(event_target_value(&ev))/>
+                <input type="text" class="yc-input" style="max-width:135px" placeholder="Amount" prop:value=amount_str on:input=move |ev| set_amount_str.set(event_target_value(&ev))/>
+                <select class="yc-select" on:change=move |ev| set_is_income.set(event_target_value(&ev) == "income")>
+                    <option value="income">"Income"</option>
+                    <option value="expense">"Expense"</option>
+                </select>
+                <button type="submit" class="yc-btn yc-btn-primary">"Add"</button>
+            </form>
+            <div class="yc-mt-2">
+                <Show
+                    when=move || !txs.get().is_empty()
+                    fallback=|| view! { <div class="yc-empty">"No transactions recorded yet."</div> }
+                >
+                    <ul class="yc-list">
+                        <For each=move || txs.get() key=|tx| tx.id let:tx>
+                            <li class="yc-task-row">
+                                <div>
+                                    <div style="font-weight:500">{tx.category.clone()}</div>
+                                    <div class="yc-subtle yc-num">{tx.occurred_on.format("%d %b %Y").to_string()}</div>
+                                </div>
+                                <div class="yc-row">
+                                    <span class=if tx.is_income { "yc-amount-in" } else { "yc-amount-out" }>
+                                        {move || {
+                                            let f = format_money(tx.amount, &currency.get());
+                                            if tx.is_income { format!("+{f}") } else { format!("−{f}") }
+                                        }}
+                                    </span>
+                                    <button type="button" class="yc-icon-btn" on:click=move |_| {
+                                        let tid = tx.id;
+                                        api::spawn(async move {
+                                            if api::send_empty("DELETE", &format!("/api/finances/transactions/{tid}")).await.is_ok() {
+                                                reload.update(|n|*n+=1);set_txs.update(|l| l.retain(|x| x.id != tid));
+                                            }
+                                        });
+                                    }>"×"</button>
+                                </div>
+                            </li>
+                        </For>
+                    </ul>
+                </Show>
+            </div>
+        </Card>
 
         <Card>
-            <div class="yc-card-head">
-                <div>
-                    <div class="yc-eyebrow">"What-If Scenario"</div>
-                    <h2>"Savings Feasibility Simulator"</h2>
-                </div>
-                <span class="yc-badge">"Read-only simulation"</span>
+            <div class="yc-row-between">
+                <h2>"Savings Jar"</h2>
+                <span class="yc-badge yc-badge-accent yc-num">{move || format!("{}%", fill_pct.get())}</span>
             </div>
-            <p class="yc-subtle">
-                "Explore whether your current contribution pace meets your savings target using exact decimal arithmetic. Changes here never modify your saved records."
-            </p>
-            <div class="yc-row yc-mt-2">
-                <div>
-                    <label class="yc-eyebrow">"Monthly contribution"</label>
-                    <input type="text" class="yc-input yc-num" style="display:block;width:160px;margin-top:4px" prop:value=sim_monthly on:input=move |ev| set_sim_monthly.set(event_target_value(&ev))/>
-                </div>
-                <div>
-                    <label class="yc-eyebrow">"Months remaining"</label>
-                    <input type="number" min="1" max="120" class="yc-input yc-num" style="display:block;width:120px;margin-top:4px" prop:value=sim_months on:input=move |ev| set_sim_months.set(event_target_value(&ev))/>
-                </div>
+            <div style="display:flex;justify-content:center;padding:16px 0 10px">
+                <SavingsJarIllustration percent=fill_pct/>
             </div>
-            {move || {
-                let target = Decimal::from_str_exact(target_str.get().trim()).unwrap_or(Decimal::ZERO);
-                let Ok(monthly)=Decimal::from_str_exact(sim_monthly.get().trim()) else{return view!{<p>"Enter a monthly contribution."</p>}.into_any()};
-                let Some(months)=sim_months.get().trim().parse::<u32>().ok().filter(|n|(1..=120).contains(n)) else{return view!{<p>"Choose 1 to 120 months."</p>}.into_any()};
-                let Some(current_saved)=recorded() else{return view!{<p>"Enter a valid saved amount."</p>}.into_any()};
-                if monthly<Decimal::ZERO || monthly>=Decimal::from(1_000_000_000_000i64)||target.round_dp(2)!=target||target<=Decimal::ZERO||target>=Decimal::from(1_000_000_000_000i64)||monthly.round_dp(2)!=monthly {
-                    return view!{<p>"Check the target and monthly contribution."</p>}.into_any()
+            <form
+                class="yc-inline-form"
+                on:submit=move |ev: leptos::ev::SubmitEvent| {
+                    ev.prevent_default();
+                    if auth.user_id.get().is_none() {
+                        auth.auth_modal_open.set(true);
+                        return;
+                    }
+                    let Ok(target) = Decimal::from_str_exact(target_str.get().trim()) else {
+                        auth.show_toast("Please enter a valid savings target.");
+                        return;
+                    };
+                    let Some(current_amount)=recorded() else{auth.show_toast("Check the saved amount.");return};
+                    let target_date=deadline.get_untracked().parse().ok();
+                    let body=UpsertSavingsBody{title:Some(name.get_untracked()),target_amount:target,current_amount,target_date,clear_deadline:deadline.get_untracked().is_empty()};
+                    api::spawn(async move {
+                        match api::send_json::<_, SavingsGoal>("PUT", "/api/finances/savings-goals", &body).await {
+                            Ok(_) => {reload.update(|n|*n+=1);auth.show_toast("Savings target updated.");},
+                            Err(e) => auth.show_toast(e),
+                        }
+                    });
                 }
-                let res = simulate_savings(&SavingsSimulationInput {
-                    target_amount: target,
-                    current_saved,
-                    monthly_contribution: monthly,
-                    months_remaining: months,
-                });
-                let cur = currency.get();
-                view! {
-                    <div class="yc-kpi-grid yc-mt-2">
-                        <div class="yc-home-step">
-                            <div class="yc-eyebrow">"Projected total"</div>
-                            <div class="yc-kpi-value" style="font-size:1.25rem">{format_money(res.projected_total, &cur)}</div>
-                            <div class="yc-subtle yc-num">{format!("Target: {}", format_money(target, &cur))}</div>
-                        </div>
-                        <div class="yc-home-step">
-                            <div class="yc-eyebrow">{if res.is_on_track { "Projected surplus" } else { "Projected shortfall" }}</div>
-                            <div class=if res.is_on_track { "yc-kpi-value yc-amount-in" } else { "yc-kpi-value yc-amount-out" } style="font-size:1.25rem">
-                                {format_money(if res.is_on_track { res.surplus } else { res.shortfall }, &cur)}
-                            </div>
-                            <div class="yc-subtle yc-num">{format!("Required/mo: {}", format_money(res.required_monthly_contribution, &cur))}</div>
-                        </div>
-                        <div class="yc-home-step">
-                            <div class="yc-eyebrow">"At current pace"</div>
-                            <div class="yc-kpi-value" style="font-size:1.25rem">
-                                {res.projected_months_at_current_rate.map(|m| format!("{m} mo")).unwrap_or_else(|| "—".into())}
-                            </div>
-                            <div class="yc-subtle yc-num">{format!("Remaining: {}", format_money(res.remaining_needed, &cur))}</div>
-                        </div>
-                    </div>
-                }.into_any()
-            }}
+            >
+                <label>"Goal"<input required maxlength="160" class="yc-input" prop:value=name on:input=move |ev|name.set(event_target_value(&ev))/></label>
+                <label>"Already saved"<input type="number" required min="0" step="0.01" class="yc-input" prop:value=saved on:input=move |ev|saved.set(event_target_value(&ev))/></label>
+                <label>"Deadline (optional)"<input type="date" class="yc-input" prop:value=deadline on:input=move |ev|deadline.set(event_target_value(&ev))/></label>
+                <label>"Target amount"<input type="number" min="0.01" step="0.01" required aria-label="Target amount" class="yc-input" placeholder="Target amount" prop:value=target_str on:input=move |ev| set_target_str.set(event_target_value(&ev))/></label>
+                <button type="submit" disabled=move || !ready.get() class="yc-btn yc-btn-sm yc-btn-primary">"Save goal"</button>
+            </form>
         </Card>
-    }
+    </div>
+
+    <Card>
+        <div class="yc-card-head">
+            <div>
+                <div class="yc-eyebrow">"What-If Scenario"</div>
+                <h2>"Savings Feasibility Simulator"</h2>
+            </div>
+            <span class="yc-badge">"Read-only simulation"</span>
+        </div>
+        <p class="yc-subtle">
+            "Explore whether your current contribution pace meets your savings target using exact decimal arithmetic. Changes here never modify your saved records."
+        </p>
+        <div class="yc-row yc-mt-2">
+            <div>
+                <label class="yc-eyebrow">"Monthly contribution"</label>
+                <input type="text" class="yc-input yc-num" style="display:block;width:160px;margin-top:4px" prop:value=sim_monthly on:input=move |ev| set_sim_monthly.set(event_target_value(&ev))/>
+            </div>
+            <div>
+                <label class="yc-eyebrow">"Months remaining"</label>
+                <input type="number" min="1" max="120" class="yc-input yc-num" style="display:block;width:120px;margin-top:4px" prop:value=sim_months on:input=move |ev| set_sim_months.set(event_target_value(&ev))/>
+            </div>
+        </div>
+        {move || {
+            let target = Decimal::from_str_exact(target_str.get().trim()).unwrap_or(Decimal::ZERO);
+            let Ok(monthly)=Decimal::from_str_exact(sim_monthly.get().trim()) else{return view!{<p>"Enter a monthly contribution."</p>}.into_any()};
+            let Some(months)=sim_months.get().trim().parse::<u32>().ok().filter(|n|(1..=120).contains(n)) else{return view!{<p>"Choose 1 to 120 months."</p>}.into_any()};
+            let Some(current_saved)=recorded() else{return view!{<p>"Enter a valid saved amount."</p>}.into_any()};
+            if monthly<Decimal::ZERO || monthly>=Decimal::from(1_000_000_000_000i64)||target.round_dp(2)!=target||target<=Decimal::ZERO||target>=Decimal::from(1_000_000_000_000i64)||monthly.round_dp(2)!=monthly {
+                return view!{<p>"Check the target and monthly contribution."</p>}.into_any()
+            }
+            let res = simulate_savings(&SavingsSimulationInput {
+                target_amount: target,
+                current_saved,
+                monthly_contribution: monthly,
+                months_remaining: months,
+            });
+            let cur = currency.get();
+            view! {
+                <div class="yc-kpi-grid yc-mt-2">
+                    <div class="yc-home-step">
+                        <div class="yc-eyebrow">"Projected total"</div>
+                        <div class="yc-kpi-value" style="font-size:1.25rem">{format_money(res.projected_total, &cur)}</div>
+                        <div class="yc-subtle yc-num">{format!("Target: {}", format_money(target, &cur))}</div>
+                    </div>
+                    <div class="yc-home-step">
+                        <div class="yc-eyebrow">{if res.is_on_track { "Projected surplus" } else { "Projected shortfall" }}</div>
+                        <div class=if res.is_on_track { "yc-kpi-value yc-amount-in" } else { "yc-kpi-value yc-amount-out" } style="font-size:1.25rem">
+                            {format_money(if res.is_on_track { res.surplus } else { res.shortfall }, &cur)}
+                        </div>
+                        <div class="yc-subtle yc-num">{format!("Required/mo: {}", format_money(res.required_monthly_contribution, &cur))}</div>
+                    </div>
+                    <div class="yc-home-step">
+                        <div class="yc-eyebrow">"At current pace"</div>
+                        <div class="yc-kpi-value" style="font-size:1.25rem">
+                            {res.projected_months_at_current_rate.map(|m| format!("{m} mo")).unwrap_or_else(|| "—".into())}
+                        </div>
+                        <div class="yc-subtle yc-num">{format!("Remaining: {}", format_money(res.remaining_needed, &cur))}</div>
+                    </div>
+                </div>
+            }.into_any()
+        }}
+    </Card><CashPlanner currency reload/>}
+}
+#[component]
+fn CashPlanner(currency: ReadSignal<String>, reload: RwSignal<u32>) -> impl IntoView {
+    use yearcraft_shared::{cash::*, intelligence::IntelligencePreferences};
+    let book = RwSignal::new(None::<CashBook>);
+    let allowed = RwSignal::new(false);
+    let status = RwSignal::new(String::new());
+    let busy = RwSignal::new(false);
+    let mode = RwSignal::new("account".to_string());
+    let name = RwSignal::new(String::new());
+    let amount = RwSignal::new(String::new());
+    let reserve = RwSignal::new("0".to_string());
+    let due = RwSignal::new(String::new());
+    let account = RwSignal::new(String::new());
+    let goal = RwSignal::new(String::new());
+    let monthly = RwSignal::new(false);
+    let extra = RwSignal::new("0".to_string());
+    let token = RwSignal::new(None);
+    Effect::new(move |_| {
+        let generation = reload.get();
+        api::spawn(async move {
+            let prefs =
+                api::get_json::<IntelligencePreferences>("/api/intelligence/preferences").await;
+            let result = api::get_json::<CashBook>("/api/cash").await;
+            if reload.try_get_untracked() != Some(generation) {
+                return;
+            }
+            allowed.set(prefs.is_ok_and(|p| p.enabled && p.finance_enabled));
+            match result {
+                Ok(b) => book.set(Some(b)),
+                Err(_) => {
+                    book.set(None);
+                    status.set("Could not load the cash plan.".into())
+                }
+            }
+        });
+    });
+    let save = move |change: CashChange| {
+        if busy.get_untracked() {
+            return;
+        }
+        busy.set(true);
+        api::spawn(async move {
+            match api::send_json::<_, serde_json::Value>("PUT", "/api/cash", &change).await {
+                Ok(_) => {
+                    token.set(None);
+                    amount.set(String::new());
+                    status.set("Cash plan saved.".into());
+                    reload.update(|n| *n += 1)
+                }
+                Err(e) => status.set(e.to_string()),
+            }
+            busy.set(false);
+        });
+    };
+    let change = move || -> Option<CashChange> {
+        let amount = Decimal::from_str_exact(amount.get_untracked().trim()).ok()?;
+        let name = name.get_untracked();
+        let date = || due.get_untracked().parse().ok();
+        let id = || {
+            let id = token.get_untracked().unwrap_or_else(uuid::Uuid::new_v4);
+            token.set(Some(id));
+            id
+        };
+        Some(match mode.get_untracked().as_str() {
+            "account" => CashChange::Account {
+                name,
+                balance: amount,
+                reserve: reserve.get_untracked().parse().ok()?,
+            },
+            "budget" => CashChange::Budget {
+                category: name,
+                limit: amount,
+            },
+            "goal" => CashChange::Goal {
+                id: id(),
+                title: name,
+                target: amount,
+                due: date()?,
+            },
+            "contribution" => CashChange::Contribution {
+                id: id(),
+                account: account.get_untracked().parse().ok()?,
+                goal: goal.get_untracked().parse().ok()?,
+                amount,
+            },
+            kind => CashChange::Rule {
+                name,
+                amount,
+                due: date()?,
+                kind: kind.into(),
+                monthly: monthly.get_untracked(),
+            },
+        })
+    };
+    view! {<Card><details><summary>"Cash plan & upcoming payments"</summary>
+    <p>"Use one currency. Account balances are snapshots excluding savings. Update them after transactions. Matching names replace an account, payment of the same type or current month’s category budget."</p>
+    <label>"Entry type"<select bind:value=mode>
+    <option value="account">"Account balance"</option><option value="income">"Expected income"</option><option value="bill">"Bill"</option><option value="expense">"Expected expense"</option><option value="subscription">"Subscription"</option><option value="budget">"Budget"</option><option value="goal">"New savings goal"</option><option value="contribution">"Savings contribution"</option></select></label>
+    {move ||if mode.get()=="contribution"{view!{
+    <p>"Recording reduces this account and increases saved funds. No money moves."</p>
+    <label>"From account"<select bind:value=account><option value="">"Choose account"</option>{book.get().into_iter().flat_map(|b|b.accounts).map(|a|view!{<option value=a.id.to_string()>{a.name}</option>}).collect_view()}</select></label>
+    <label>"To savings goal"<select bind:value=goal><option value="">"Choose goal"</option>{book.get().into_iter().flat_map(|b|b.goals).map(|a|view!{<option value=a.id.to_string()>{a.title}</option>}).collect_view()}</select></label>
+    }.into_any()}else{view!{<label>"Name or budget category"<input maxlength="80" bind:value=name/></label>}.into_any()}}
+    <label>"Plan amount"<input inputmode="decimal" bind:value=amount/></label>
+    <Show when=move ||mode.get()=="account"><label>"Keep in reserve"<input inputmode="decimal" bind:value=reserve/></label></Show>
+    <Show when=move ||matches!(mode.get().as_str(),"income"|"expense"|"subscription"|"bill"|"goal")>
+    <label>"First payment or target date"<input type="date" bind:value=due/></label>
+    <Show when=move ||mode.get()!="goal"><label><input type="checkbox" bind:checked=monthly/>"Repeat monthly"</label></Show></Show>
+    <button class="yc-btn" disabled=move ||busy.get() on:click=move |_|match change(){Some(c)=>save(c),None=>status.set("Check amount, date and selections.".into())}>"Confirm cash entry"</button>
+    <p role="status">{status}</p>
+    {move ||book.get().map(|b|{
+    let cur=currency.get();
+    let money=|v|format_money(v,&cur);
+    view!{
+    {b.accounts.iter().map(|a|view!{<p>{format!("{} · {} · reserve {}",a.name,money(a.balance),money(a.reserve))}</p>}).collect_view()}
+    {b.goals.iter().map(|a|view!{<p>{format!("{} · {} of {}",a.title,money(a.current_amount),money(a.target_amount))}</p>}).collect_view()}
+    {b.budgets.iter().map(|a|view!{<p>{format!("{} · {} of {} this month",a.category,money(a.spent),money(a.limit_amount))}</p>}).collect_view()}
+    {b.rules.iter().map(|r|{let id=r.id;view!{<p>{format!("{} · {} {} from {} {}",r.name,r.kind,money(r.amount),r.due,if r.monthly{"monthly"}else{"once"})}<button on:click=move |_|save(CashChange::RemoveRule(id))>"Remove payment"</button></p>}}).collect_view()}
+    }})}
+    <Show when=move ||allowed.get()>
+    <h3>"Next 30 days"</h3><p>"After reserves, assuming all listed payments are outstanding. Costs precede same-day income. Budgets and unscheduled spending are excluded."</p>
+    <label>"What if I set aside this much today? (preview only)"<input bind:value=extra inputmode="decimal"/></label>
+    {move ||book.get().map(|b|{
+    let Ok(v)=Decimal::from_str_exact(extra.get().trim()) else{return "Enter an amount.".into()};
+    if v<Decimal::ZERO||v>Decimal::from(1_000_000_000_000i64){return "Check the scenario amount.".into()}
+    let f=b.forecast(Decimal::ZERO);let alt=b.forecast(v);
+    let cur=currency.get();let money=|v|format_money(v,&cur);
+    let mut report=if f.opening.is_some(){format!("Lowest balance {} → {}. Closing balance {} → {}.",money(f.low),money(alt.low),money(f.end),money(alt.end))}else{"Add an account for a balance forecast.".into()};
+    for (d,i) in f.items{let r=&b.rules[i];report.push_str(&format!(" · {d} {} {} {}",r.name,r.kind,money(r.amount)))}
+    report
+    })}
+    </Show></details></Card>}
 }

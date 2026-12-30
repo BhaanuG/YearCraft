@@ -180,6 +180,12 @@ async fn analyse(
     {
         sleep.sources = sleep_ids;
     }
+    if prefs.finance_enabled {
+        rows.extend(crate::cash::alerts(
+            &crate::cash::book(pool, user_id).await?,
+            &currency,
+        ));
+    }
     if prefs.scheduling_enabled {
         rows.extend(crate::schedule::suggestions(pool, user_id, today).await?);
     }

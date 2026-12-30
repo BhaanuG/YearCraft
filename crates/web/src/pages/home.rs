@@ -283,7 +283,7 @@ pub fn HomePage() -> impl IntoView {
                                     <h3>"Today's Journal"</h3>
                                     <p class="yc-muted yc-mt-1" style="line-height:1.6">
                                         {snap.latest_journal_excerpt.unwrap_or_else(|| "No journal entry yet today. Capture a quick reflection when you're ready.".into())}
-                                    </ppp >
+                                    </p>
                                     <div class="yc-mt-2">
                                         <a href=move || route_for("/Today") class="yc-ed-row-link">"Write in Today →"</a>
                                     </div>

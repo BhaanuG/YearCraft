@@ -114,8 +114,8 @@ pub async fn send_encrypted_push(
     };
 
     validate_push_endpoint(endpoint).map_err(|e| e.to_string())?;
-    let priv_key = vapid_private_key()
-        .ok_or_else(|| "VAPID_PRIVATE_KEY is not configured.".to_string())?;
+    let priv_key =
+        vapid_private_key().ok_or_else(|| "VAPID_PRIVATE_KEY is not configured.".to_string())?;
 
     let sub = SubscriptionInfo::new(endpoint, p256dh, auth);
     let mut sig_builder = VapidSignatureBuilder::from_base64(&priv_key, &sub)
@@ -133,8 +133,8 @@ pub async fn send_encrypted_push(
         .build()
         .map_err(|_| "Failed to encrypt Web Push payload.".to_string())?;
 
-    let client =
-        HyperWebPushClient::new().map_err(|_| "Failed to initialize Web Push client.".to_string())?;
+    let client = HyperWebPushClient::new()
+        .map_err(|_| "Failed to initialize Web Push client.".to_string())?;
     match client.send(msg).await {
         Ok(()) => Ok(true),
         Err(WebPushError::EndpointNotFound(_)) | Err(WebPushError::EndpointNotValid(_)) => {
@@ -295,7 +295,8 @@ mod tests {
         assert!(validate_push_endpoint("https://wns2-bl2p.notify.windows.com/w/?token=x").is_ok());
         assert!(validate_push_endpoint("https://web.push.apple.com/token").is_ok());
         assert!(
-            validate_push_endpoint("https://updates.push.services.mozilla.com/wpush/v2/abc").is_ok()
+            validate_push_endpoint("https://updates.push.services.mozilla.com/wpush/v2/abc")
+                .is_ok()
         );
     }
 }

@@ -233,7 +233,11 @@ pub fn TodayPage() -> impl IntoView {
     };
 
     let save_water = move |val: i16| {
-        let max_g = auth.targets.get_untracked().water_target_glasses.clamp(1, 30);
+        let max_g = auth
+            .targets
+            .get_untracked()
+            .water_target_glasses
+            .clamp(1, 30);
         let v = val.clamp(0, max_g);
         set_water.set(v);
         if auth.user_id.get().is_none() {
