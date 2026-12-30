@@ -97,10 +97,10 @@ pub fn SettingsPage() -> impl IntoView {
             Vec::new()
         }
     });
-    let persist_custom_goals = move |items: &Vec<(String, String, String)>| {
+    let persist_custom_goals = move |_items: &Vec<(String, String, String)>| {
         #[cfg(feature = "hydrate")]
         if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
-            if let Ok(raw) = serde_json::to_string(items) {
+            if let Ok(raw) = serde_json::to_string(_items) {
                 let _ = s.set_item("yc_custom_targets_v1", &raw);
             }
         }
