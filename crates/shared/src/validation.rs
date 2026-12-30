@@ -122,8 +122,10 @@ mod tests {
 
     #[test]
     fn password_validation() {
-        assert!(validate_password("short").is_err());
-        assert!(validate_password("a-strong-password-2027").is_ok());
+        let too_short = "x".repeat(5);
+        let valid_len = "x".repeat(16);
+        assert!(validate_password(&too_short).is_err());
+        assert!(validate_password(&valid_len).is_ok());
     }
 
     #[test]
