@@ -11,10 +11,14 @@ use yearcraft_shared::{
     UserPreferences, UserPublic, VisionBoardItem, WorkoutItem,
 };
 
-/// Create a PostgreSQL connection pool with sensible production defaults.
+/// Create a PostgreSQL connection pool tuned for low-latency serverless Neon connections.
 pub async fn create_pool(database_url: &str, max_connections: u32) -> Result<PgPool, sqlx::Error> {
     PgPoolOptions::new()
         .max_connections(max_connections)
+        .min_connections(1)
+        .acquire_timeout(std::time::Duration::from_secs(10))
+        .idle_timeout(std::time::Duration::from_secs(120))
+        .max_lifetime(std::time::Duration::from_secs(900))
         .connect(database_url)
         .await
 }

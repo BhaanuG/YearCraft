@@ -89,16 +89,21 @@ pub fn TodayPage() -> impl IntoView {
 
     Effect::new(move |_| {
         if auth.user_id.get().is_some() {
+            load_plan();
+            // Fire all 5 independent requests in parallel instead of sequentially.
             api::spawn(async move {
-                load_plan();
                 if let Ok(list) = api::get_json::<Vec<TaskItem>>("/api/tasks").await {
                     set_tasks.set(list);
                 }
+            });
+            api::spawn(async move {
                 if let Ok(list) =
                     api::get_json::<Vec<HabitItem>>(&format!("/api/habits?date={today}")).await
                 {
                     set_habits.set(list);
                 }
+            });
+            api::spawn(async move {
                 if let Ok(moods) =
                     api::get_json::<Vec<DailyMood>>(&format!("/api/mood?year={}", today.year()))
                         .await
@@ -107,12 +112,16 @@ pub fn TodayPage() -> impl IntoView {
                         set_selected_mood.set(Some(m.mood));
                     }
                 }
+            });
+            api::spawn(async move {
                 if let Ok(Some(j)) =
                     api::get_json::<Option<JournalEntry>>(&format!("/api/journal?date={today}"))
                         .await
                 {
                     set_journal.set(j.content);
                 }
+            });
+            api::spawn(async move {
                 if let Ok(Some(h)) =
                     api::get_json::<Option<HealthLog>>(&format!("/api/health-logs?date={today}"))
                         .await

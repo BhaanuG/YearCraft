@@ -23,14 +23,19 @@ pub fn CalendarPage() -> impl IntoView {
 
     Effect::new(move |_| {
         if auth.user_id.get().is_some() {
+            // Fire all 3 independent fetches in parallel instead of sequentially.
             api::spawn(async move {
                 if let Ok(list) = api::get_json::<Vec<CalendarEvent>>("/api/calendar/events").await
                 {
                     set_events.set(list);
                 }
+            });
+            api::spawn(async move {
                 if let Ok(list) = api::get_json::<Vec<TaskItem>>("/api/tasks").await {
                     set_tasks.set(list);
                 }
+            });
+            api::spawn(async move {
                 if let Ok(list) = api::get_json::<Vec<GoalItem>>("/api/goals").await {
                     set_goals.set(list);
                 }
