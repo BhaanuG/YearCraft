@@ -89,6 +89,7 @@ fn nav_icon(name: &'static str) -> impl IntoView {
     let path = match name {
         "home" => "M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1v-9.5z",
         "today" => "M12 3v2m0 14v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M3 12h2m14 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z",
+        "focus" => "M10 2h4M12 14l3-3M12 6a8 8 0 1 0 0 16 8 8 0 0 0 0-16z",
         "calendar" => "M8 2v4m8-4v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z",
         "health" => "M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78L12 21.23l8.84-8.84a5.5 5.5 0 0 0 0-7.78z",
         "goals" => "M3 20l6-11 4 7 3-5 5 9H3z",
@@ -115,7 +116,7 @@ pub fn Sidebar() -> impl IntoView {
     let daily = [
         ("/Home", "Home", "home"),
         ("/Today", "Today", "today"),
-        ("/Focus", "Focus", "today"),
+        ("/Focus", "Focus", "focus"),
         ("/Calendar", "Calendar", "calendar"),
         ("/Health", "Health", "health"),
     ];
