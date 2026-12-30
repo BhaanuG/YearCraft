@@ -2,7 +2,7 @@
 // Lives exclusively in desktop/src/animations/ for clean separation and reuse.
 
 window.YearCraftCharacters = (function () {
-  const CHAR_ORDER = ["sprout", "rabbit", "lion", "tiger", "elephant", "panda"];
+  const CHAR_ORDER = ["sprout", "rabbit", "lion", "tiger", "elephant", "panda", "custom"];
 
   function accessories() {
     return `
@@ -17,7 +17,14 @@ window.YearCraftCharacters = (function () {
       </g>`;
   }
 
-  function render(svgEl, name) {
+  function render(svgEl, name, state = "idle") {
+    if (name === "custom" && window.YearCraftCustom) {
+      svgEl.setAttribute("data-char", "custom");
+      window.YearCraftCustom.renderInto(svgEl, state).then((ok) => {
+        if (!ok) render(svgEl, "sprout", state);
+      });
+      return;
+    }
     const char = CHAR_ORDER.includes(name) ? name : "sprout";
     svgEl.setAttribute("data-char", char);
 

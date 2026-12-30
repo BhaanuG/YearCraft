@@ -347,6 +347,7 @@
             <button class="char-btn" data-char="tiger">Tiger</button>
             <button class="char-btn" data-char="elephant">Elephant</button>
             <button class="char-btn" data-char="panda">Panda</button>
+            <button class="char-btn" data-char="custom">Custom</button>
           </div>
           <div class="grid-2">
             <button class="btn btn-sm" id="btnAutoRotate">Rotate: ON</button>
@@ -429,6 +430,7 @@
       </div>
     </div>
 
+    <script src="./animations/custom-loader.js"></script>
     <script src="./animations/characters.js"></script>
     <script src="./animations/motion.js"></script>
     <script>
@@ -462,7 +464,7 @@
         pos: null
       };
       const { CHAR_ORDER, render: renderCharacterSvg } = window.YearCraftCharacters;
-      const renderCharacter = (name) => renderCharacterSvg(svg, name);
+      const renderCharacter = (name) => renderCharacterSvg(svg, name, svg.getAttribute("data-state") || "idle");
       let charIdx = 0;
 
       function triggerDropIn(msg, state = "gentle_reminder", sticky = false) {
@@ -514,6 +516,9 @@
 
       const setState = (s, msg, sticky = false) => {
         svg.setAttribute("data-state", s);
+        if (prefs.character === "custom" && window.YearCraftCustom) {
+          window.YearCraftCustom.renderInto(svg, s).catch(() => {});
+        }
         if (msg) {
           bubble.textContent = msg;
           clearTimeout(cloudHideTimer);

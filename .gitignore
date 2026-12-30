@@ -55,3 +55,7 @@ desktop.ini
 # Logs
 *.log
 .neon
+
+# Private custom companion assets (keep personal licensed artwork local)
+desktop/src/animations/custom/*.svg
+desktop/src/animations/custom/*.png

@@ -17,7 +17,8 @@ window.YearCraftMotion = (function () {
     rabbit:   { speed: 2.8, hop: 14, pauseChance: 0.03, pauseLen: 36, walk: true  }, // hopping arcs + rests
     lion:     { speed: 1.4, hop: 1,  pauseChance: 0.02, pauseLen: 48, walk: true  }, // regal slow stride + pauses
     elephant: { speed: 0.9, hop: 3,  pauseChance: 0.01, pauseLen: 30, walk: true  }, // steady heavy march
-    panda:    { speed: 1.1, hop: 2,  pauseChance: 0.03, pauseLen: 55, walk: true  }  // cozy short wander
+    panda:    { speed: 1.1, hop: 2,  pauseChance: 0.03, pauseLen: 55, walk: true  }, // cozy short wander
+    custom:   { speed: 1.9, hop: 6,  pauseChance: 0.015, pauseLen: 32, walk: true } // smooth aerial glide
   };
 
   async function refreshBounds(invoke) {
