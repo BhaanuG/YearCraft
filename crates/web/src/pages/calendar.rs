@@ -204,7 +204,7 @@ pub fn CalendarPage() -> impl IntoView {
         <details>
         <summary>"Export events"</summary>
         <p>"Includes saved events and reminders. Times follow the importing calendar’s local clock. Task and goal deadlines stay in YearCraft."</p>
-        <a href="/api/calendar/export.ics" download="yearcraft.ics" rel="external">"Download calendar (.ics)"</a>
+        <a href="/api/calendar/export.ics" download="yearcraft.ics" rel="external">"Download calendar (.ics)"</a><CalendarImport set_events/>
         </details>
         <div class="yc-cal-layout">
             <Card>
@@ -431,4 +431,89 @@ pub fn CalendarPage() -> impl IntoView {
             </Card>
         </div>
     }
+}
+
+#[component]
+fn CalendarImport(set_events: WriteSignal<Vec<CalendarEvent>>) -> impl IntoView {
+    use yearcraft_shared::calendar_import::parse;
+    let source = RwSignal::new(String::new());
+    let message = RwSignal::new(String::new());
+    let busy = RwSignal::new(false);
+    let read = move |_ev: leptos::ev::Event| {
+        #[cfg(feature = "hydrate")]
+        {
+            use wasm_bindgen::JsCast;
+            source.set(String::new());
+            message.set(String::new());
+            let Some(file) = _ev
+                .target()
+                .and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok())
+                .and_then(|i| i.files())
+                .and_then(|f| f.get(0))
+            else {
+                return;
+            };
+            if file.size() > 262144.0 {
+                message.set("Choose a file up to 256 KiB.".into());
+                return;
+            }
+            busy.set(true);
+            wasm_bindgen_futures::spawn_local(async move {
+                match wasm_bindgen_futures::JsFuture::from(file.text())
+                    .await
+                    .ok()
+                    .and_then(|v| v.as_string())
+                {
+                    Some(s) if !s.is_empty() && !s.contains('�') => source.set(s),
+                    _ => message.set("Cannot read this file. Choose a UTF-8 calendar.".into()),
+                }
+                busy.set(false)
+            });
+        }
+    };
+    let save = move |_| {
+        if busy.get_untracked() {
+            return;
+        }
+        busy.set(true);
+        let raw = source.get_untracked();
+        api::spawn(async move {
+            match api::send_json::<_, u64>("POST", "/api/calendar/import", &raw).await {
+                Ok(n) => {
+                    source.set(String::new());
+                    match api::get_json::<Vec<CalendarEvent>>("/api/calendar/events").await {
+                        Ok(list) => {
+                            set_events.set(list);
+                            message.set(format!("Events added: {n}. Existing IDs were skipped."))
+                        }
+                        Err(_) => message.set(format!(
+                            "Events added: {n}. Reload to refresh your calendar."
+                        )),
+                    }
+                }
+                Err(e) => message.set(e),
+            }
+            busy.set(false)
+        });
+    };
+    view! {<details><summary>"Import calendar (.ics)"</summary>
+    <p>"Choose up to 200 single-day dates or local events under 24 hours. No recurrence, time zones or alarms. Review before saving. Existing event IDs are skipped."</p>
+    <label>"Calendar file"<input type="file" accept=".ics,text/calendar" disabled=busy on:change=read/></label>
+    <p role="status">{message}</p>
+    {move ||source.with(|s|{
+    if s.is_empty(){return ().into_any()}
+    match parse(s){
+    Err(err)=>view!{<p role="alert">{err}</p>}.into_any(),
+    Ok(rows)=>view!{<ol>{rows.into_iter().map(|e|{
+    let time=match e.times{
+    None=>"All day".into(),
+    Some((start,None))=>start.to_string(),
+    Some((start,Some(end)))=>format!("{start} – {end}{}",if end<start{" (next day)"}else{""})
+    };
+    view!{<li>{format!("{} · {time} · {} · {}",e.date,e.title,e.category)}<p>{e.description}</p></li>}
+    }).collect_view()}</ol>
+    <button class="yc-btn" disabled=busy on:click=save>"Import new events"</button>}.into_any()
+    }
+    })}
+    </details>}
 }

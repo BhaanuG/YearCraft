@@ -379,6 +379,7 @@ async fn main() {
         .route("/api/projects", get(api::projects).put(api::save_project))
         .route("/api/search", post(api::search_records))
         .route("/api/calendar/export.ics", get(api::calendar_file))
+        .route("/api/calendar/import", post(api::import_calendar))
         .route("/api/books", get(api::books).put(api::save_book))
         .route("/api/balance", get(api::balance).put(api::save_balance))
         .route(

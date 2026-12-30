@@ -63,6 +63,7 @@ pub struct LinkChoices {
     pub habits: Vec<(uuid::Uuid, String)>,
     pub savings: Vec<(uuid::Uuid, String)>,
 }
+pub mod calendar_import;
 pub mod environment;
 pub mod intelligence;
 pub mod nlp;

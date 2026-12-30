@@ -3344,3 +3344,29 @@ pub async fn change_study(
         ),
     }
 }
+
+pub async fn import_calendar(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(raw): Json<String>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, owner) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let events = match yearcraft_shared::calendar_import::parse(&raw) {
+        Ok(rows) => rows,
+        Err(msg) => return json_error(StatusCode::BAD_REQUEST, msg),
+    };
+    match crate::ical::save(pool, owner, events).await {
+        Ok(n) => Json(n).into_response(),
+        Err(_) => json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Import could not be confirmed. Retry the same file safely.",
+        ),
+    }
+}
