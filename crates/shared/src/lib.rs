@@ -119,6 +119,9 @@ impl Default for PersonalTargets {
 /// Recorded Focus Studio session (Pomodoro, deep work, break, or stopwatch).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FocusSession {
+    pub local_start: chrono::NaiveDateTime,
+    pub today: bool,
+    pub interruptions: i32,
     pub id: Uuid,
     pub user_id: Uuid,
     pub task_id: Option<Uuid>,
@@ -132,6 +135,10 @@ pub struct FocusSession {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CreateFocusSessionRequest {
+    pub session_id: Uuid,
+    pub owner: Uuid,
+    pub interruptions: i32,
+    pub paused_ms: i64,
     pub task_id: Option<Uuid>,
     pub mode: String,
     pub planned_minutes: i32,

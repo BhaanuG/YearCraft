@@ -168,6 +168,13 @@ pub fn shell(options: LeptosOptions) -> impl IntoView {
 pub fn App() -> impl IntoView {
     provide_meta_context();
     let auth = AuthState::new();
+    Effect::new(move |previous: Option<Option<Uuid>>| {
+        let current = auth.user_id.get();
+        if previous.flatten().is_some() && previous.flatten() != current {
+            pages::focus::clear_timer()
+        }
+        current
+    });
     let env_ctx = environment::EnvironmentContext::new();
     provide_context(auth);
     provide_context(env_ctx);

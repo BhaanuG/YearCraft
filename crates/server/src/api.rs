@@ -2198,8 +2198,27 @@ pub async fn create_focus_session(
     ) {
         return json_error(StatusCode::BAD_REQUEST, "Invalid focus mode.");
     }
+    let elapsed = (req.ended_at - req.started_at).num_milliseconds();
+    if req.owner != user_id
+        || !(60000..=172800000).contains(&elapsed)
+        || !(0..elapsed).contains(&req.paused_ms)
+        || !(0..=10000).contains(&req.interruptions)
+        || !(1..=1440).contains(&req.actual_minutes)
+        || (elapsed - req.paused_ms) / 60000 != i64::from(req.actual_minutes)
+        || !(0..=480).contains(&req.planned_minutes)
+        || req.ended_at > Utc::now() + chrono::Duration::minutes(2)
+        || req.notes.as_ref().is_some_and(|n| n.chars().count() > 2000)
+    {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "Check the timer, account and session length.",
+        );
+    }
     match yearcraft_db::create_focus_session(pool, user_id, &req).await {
         Ok(s) => (StatusCode::CREATED, Json(s)).into_response(),
+        Err(sqlx::Error::RowNotFound) => {
+            json_error(StatusCode::CONFLICT, "Check the linked task and session.")
+        }
         Err(_) => json_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "Failed to save focus session.",

@@ -2288,11 +2288,12 @@ pub async fn list_focus_sessions(
     let rows = sqlx::query(
         r#"
         SELECT id, user_id, task_id, mode, planned_minutes, actual_minutes,
-               started_at, ended_at, notes
-        FROM focus_sessions
+               started_at, ended_at, notes,interruptions,started_at AT TIME ZONE zone AS local_start,
+ (started_at AT TIME ZONE zone)::date=(now() AT TIME ZONE zone)::date AS today
+ FROM focus_sessions CROSS JOIN (SELECT coalesce(e.timezone,p.timezone,'UTC') zone FROM user_preferences p LEFT JOIN user_environment_prefs e USING(user_id) WHERE user_id=$1) z
         WHERE user_id = $1
         ORDER BY started_at DESC
-        LIMIT 50
+        LIMIT 1500
         "#,
     )
     .bind(user_id)
@@ -2301,6 +2302,9 @@ pub async fn list_focus_sessions(
     Ok(rows
         .into_iter()
         .map(|r| yearcraft_shared::FocusSession {
+            local_start: r.get("local_start"),
+            today: r.get("today"),
+            interruptions: r.get("interruptions"),
             id: r.get("id"),
             user_id: r.get("user_id"),
             task_id: r.get("task_id"),
@@ -2322,13 +2326,16 @@ pub async fn create_focus_session(
 ) -> Result<yearcraft_shared::FocusSession, sqlx::Error> {
     let r = sqlx::query(
         r#"
-        INSERT INTO focus_sessions (
+        WITH zone AS (SELECT coalesce(e.timezone,p.timezone,'UTC') tz FROM user_preferences p LEFT JOIN user_environment_prefs e USING(user_id) WHERE user_id=$1)
+ INSERT INTO focus_sessions AS f (id,interruptions,paused_ms,
             user_id, task_id, mode, planned_minutes, actual_minutes,
             started_at, ended_at, notes
         )
-        SELECT $1, $2, $3, $4, $5, $6, $7, $8
+        SELECT $9,$10,$11,$1, $2, $3, $4, $5, $6, $7, $8
         WHERE $2::uuid IS NULL OR EXISTS(SELECT FROM tasks WHERE user_id=$1 AND id=$2)
-        RETURNING id, user_id, task_id, mode, planned_minutes, actual_minutes,
+        ON CONFLICT(id) DO UPDATE SET id=f.id WHERE f.user_id=$1 AND f.started_at=$6 AND f.task_id IS NOT DISTINCT FROM $2
+ RETURNING interruptions,started_at AT TIME ZONE (SELECT tz FROM zone) AS local_start,
+ (started_at AT TIME ZONE (SELECT tz FROM zone))::date=(now() AT TIME ZONE (SELECT tz FROM zone))::date AS today,id, user_id, task_id, mode, planned_minutes, actual_minutes,
                   started_at, ended_at, notes
         "#,
     )
@@ -2340,9 +2347,12 @@ pub async fn create_focus_session(
     .bind(req.started_at)
     .bind(req.ended_at)
     .bind(req.notes.as_deref().unwrap_or("").trim())
-    .fetch_one(pool)
+    .bind(req.session_id).bind(req.interruptions).bind(req.paused_ms).fetch_one(pool)
     .await?;
     Ok(yearcraft_shared::FocusSession {
+        local_start: r.get("local_start"),
+        today: r.get("today"),
+        interruptions: r.get("interruptions"),
         id: r.get("id"),
         user_id: r.get("user_id"),
         task_id: r.get("task_id"),
