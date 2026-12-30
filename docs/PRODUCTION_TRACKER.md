@@ -121,7 +121,7 @@ Migration 27 adds study state to the existing task record. Under Goals, create a
 ### P3 calendar import
 Calendar previews local UTF-8 ICS files (up to 256 KiB and 200 VEVENTs). Confirming sends the file for the same server validation and one database transaction. Migration 28 deduplicates by account and source UID. Existing events are never overwritten. YearCraft exports use local record IDs, so reimporting your own live records skips them. A different source UID can represent the same commitment and deleting an event allows reimport.
 
-Supported fields include UID, summary, description, category, floating local time ranges shorter than a day, start-only reminders and single-day dates. Unsupported properties, recurrence, time zones and alarms reject the file. No calendar subscriptions or automatic updates. See calendar_import tests and the authenticated import, retry and round-trip checks in tests/insights.cjs.
+Supported fields include UID, summary, description, category, floating local time ranges shorter than a day, start-only reminders and single-day dates. UTC and named IANA times convert once to the selected local clock. Daily and weekly RRULEs require COUNT, support INTERVAL and expand to at most 200 individual events with stable occurrence IDs. Repeated imports skip existing IDs. DST gaps, ambiguous zoned times, embedded VTIMEZONE, alarms, exceptions, unbounded repeats and unsupported properties reject the file. Export preserves the resulting local dates and times as individual events, without ongoing zone or recurrence rules. No calendar subscriptions or automatic updates. See calendar_import tests and the authenticated import, retry and round-trip checks in tests/insights.cjs.
 
 
 ### P3 cash movements and outstanding debt

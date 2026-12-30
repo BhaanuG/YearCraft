@@ -3383,10 +3383,16 @@ pub async fn change_study(
     }
 }
 
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+pub enum CalendarFile {
+    Local(String),
+    Zoned { file: String, zone: String },
+}
 pub async fn import_calendar(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Json(raw): Json<String>,
+    Json(input): Json<CalendarFile>,
 ) -> Response {
     let pool = match require_pool(&state) {
         Ok(p) => p,
@@ -3396,7 +3402,11 @@ pub async fn import_calendar(
         Ok(u) => u,
         Err(r) => return r,
     };
-    let events = match yearcraft_shared::calendar_import::parse(&raw) {
+    let (raw, zone) = match input {
+        CalendarFile::Local(file) => (file, String::new()),
+        CalendarFile::Zoned { file, zone } => (file, zone),
+    };
+    let events = match yearcraft_shared::calendar_import::parse_in(&raw, &zone) {
         Ok(rows) => rows,
         Err(msg) => return json_error(StatusCode::BAD_REQUEST, msg),
     };

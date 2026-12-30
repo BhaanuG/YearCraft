@@ -436,7 +436,10 @@ pub fn CalendarPage() -> impl IntoView {
 
 #[component]
 fn CalendarImport(set_events: WriteSignal<Vec<CalendarEvent>>) -> impl IntoView {
-    use yearcraft_shared::calendar_import::parse;
+    use yearcraft_shared::calendar_import::parse_in;
+    #[cfg(feature = "hydrate")]
+    let env = expect_context::<crate::environment::EnvironmentContext>();
+    let zone = RwSignal::new(String::new());
     let source = RwSignal::new(String::new());
     let message = RwSignal::new(String::new());
     let busy = RwSignal::new(false);
@@ -465,7 +468,12 @@ fn CalendarImport(set_events: WriteSignal<Vec<CalendarEvent>>) -> impl IntoView 
                     .ok()
                     .and_then(|v| v.as_string())
                 {
-                    Some(s) if !s.is_empty() && !s.contains('�') => source.set(s),
+                    Some(s) if !s.is_empty() && !s.contains('�') => {
+                        if zone.get_untracked().is_empty() {
+                            zone.set(env.prefs.get_untracked().timezone)
+                        }
+                        source.set(s)
+                    }
                     _ => message.set("Cannot read this file. Choose a UTF-8 calendar.".into()),
                 }
                 busy.set(false)
@@ -477,7 +485,7 @@ fn CalendarImport(set_events: WriteSignal<Vec<CalendarEvent>>) -> impl IntoView 
             return;
         }
         busy.set(true);
-        let raw = source.get_untracked();
+        let raw = serde_json::json!({"file":source.get_untracked(),"zone":zone.get_untracked()});
         api::spawn(async move {
             match api::send_json::<_, u64>("POST", "/api/calendar/import", &raw).await {
                 Ok(n) => {
@@ -498,12 +506,13 @@ fn CalendarImport(set_events: WriteSignal<Vec<CalendarEvent>>) -> impl IntoView 
         });
     };
     view! {<details><summary>"Import calendar (.ics)"</summary>
-    <p>"Choose up to 200 single-day dates or local events under 24 hours. No recurrence, time zones or alarms. Review before saving. Existing event IDs are skipped."</p>
+    <p>"Choose up to 200 single-day dates or local events under 24 hours. Daily or weekly repeats require COUNT and become separate events. UTC and IANA times convert once to the zone below. Local times stay unchanged. Alarms and embedded zone definitions are unsupported. Review before saving. Existing event IDs are skipped."</p>
+    <label>"Convert to time zone"<input class="yc-input" disabled=busy placeholder="Asia/Kolkata" bind:value=zone/></label>
     <label>"Calendar file"<input type="file" accept=".ics,text/calendar" disabled=busy on:change=read/></label>
     <p role="status">{message}</p>
     {move ||source.with(|s|{
     if s.is_empty(){return ().into_any()}
-    match parse(s){
+    match parse_in(s,&zone.get()){
     Err(err)=>view!{<p role="alert">{err}</p>}.into_any(),
     Ok(rows)=>view!{<ol>{rows.into_iter().map(|e|{
     let time=match e.times{
