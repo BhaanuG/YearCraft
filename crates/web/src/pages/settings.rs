@@ -648,42 +648,65 @@ pub fn SettingsPage() -> impl IntoView {
                             "Optional. Used only to compute accurate local sunrise, sunset, and subtle weather tones. Coordinates are rounded to ~11 km and never stored as location history."
                         </p>
 
-                        <div class="yc-row yc-mt-2">
+                        <div class="yc-row yc-mt-2" style="gap:10px;flex-wrap:wrap">
                             <div class="yc-seg yc-seg-wrap">
                                 <button
                                     type="button"
-                                    class=move || if env_ctx.prefs.get().location_mode == "disabled" { "yc-seg-btn active" } else { "yc-seg-btn" }
+                                    class=move || if env_ctx.prefs.get().location_mode == "auto" { "yc-seg-btn active" } else { "yc-seg-btn" }
                                     on:click=move |_| {
                                         let mut p = env_ctx.prefs.get_untracked();
-                                        p.location_mode = "disabled".into();
-                                        p.approx_lat = None;
-                                        p.approx_lon = None;
-                                        p.city_label = String::new();
-                                        env_ctx.weather.set(None);
-                                        env_ctx.weather_error.set(None);
-                                        env_ctx.geo_status.set("Location personalization disabled.".into());
+                                        p.mode = "auto_time_weather".into();
                                         persist_env(p);
+                                        environment::request_browser_geolocation(env_ctx, move |updated| {
+                                            persist_env(updated);
+                                        });
+                                        env_ctx.geo_status.set("Auto sync enabled — updating location & weather automatically.".into());
                                     }
-                                >"Disabled"</button>
+                                >"Auto sync"</button>
                                 <button
                                     type="button"
                                     class=move || if env_ctx.prefs.get().location_mode == "manual" { "yc-seg-btn active" } else { "yc-seg-btn" }
                                     on:click=move |_| {
                                         let mut p = env_ctx.prefs.get_untracked();
                                         p.location_mode = "manual".into();
+                                        p.mode = "auto_time_weather".into();
+                                        env_ctx.geo_status.set("Manual sync — click Sync now whenever you want to update.".into());
                                         persist_env(p);
                                     }
-                                >"Manual city"</button>
+                                >"Manual sync"</button>
                                 <button
                                     type="button"
-                                    class=move || if env_ctx.prefs.get().location_mode == "auto" { "yc-seg-btn active" } else { "yc-seg-btn" }
+                                    class=move || if env_ctx.prefs.get().location_mode == "disabled" { "yc-seg-btn active" } else { "yc-seg-btn" }
                                     on:click=move |_| {
-                                        environment::request_browser_geolocation(env_ctx, move |updated| {
-                                            persist_env(updated);
-                                        });
+                                        let mut p = env_ctx.prefs.get_untracked();
+                                        p.location_mode = "disabled".into();
+                                        p.mode = "auto_time".into();
+                                        p.approx_lat = None;
+                                        p.approx_lon = None;
+                                        p.city_label = String::new();
+                                        env_ctx.weather.set(None);
+                                        env_ctx.weather_error.set(None);
+                                        env_ctx.geo_status.set("Location & weather sync turned off.".into());
+                                        persist_env(p);
                                     }
-                                >"Detect approximate location"</button>
+                                >"Off"</button>
                             </div>
+                            <Show when=move || env_ctx.prefs.get().location_mode != "disabled">
+                                <button
+                                    type="button"
+                                    class="yc-btn yc-btn-sm yc-btn-primary"
+                                    on:click=move |_| {
+                                        if env_ctx.prefs.get_untracked().approx_lat.is_none() {
+                                            environment::request_browser_geolocation(env_ctx, move |updated| {
+                                                persist_env(updated);
+                                            });
+                                        } else {
+                                            environment::fetch_weather_if_needed(env_ctx, true);
+                                        }
+                                        auth.show_toast("Syncing location & weather...");
+                                    }
+                                >"Sync now"</button>
+                            </Show>
                         </div>
 
                         <Show when=move || env_ctx.prefs.get().location_mode == "manual">
