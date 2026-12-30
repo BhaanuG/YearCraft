@@ -306,20 +306,15 @@ h3 {
   background:
     linear-gradient(
       180deg,
-      color-mix(in srgb, var(--yc-sky-top, #e9e4d8) 62%, transparent) 0%,
-      color-mix(in srgb, var(--yc-sky-bottom, #f5f2ea) 52%, transparent) 58%,
-      color-mix(in srgb, var(--yc-horizon, #f3e4cd) 44%, transparent) 100%
-    ),
-    radial-gradient(
-      ellipse at 50% 42%,
-      color-mix(in srgb, var(--yc-bg, #f7f6f2) 48%, transparent) 0%,
-      transparent 100%
+      color-mix(in srgb, var(--yc-sky-top, #e9e4d8) 38%, transparent) 0%,
+      color-mix(in srgb, var(--yc-sky-bottom, #f5f2ea) 26%, transparent) 58%,
+      color-mix(in srgb, var(--yc-horizon, #f3e4cd) 22%, transparent) 100%
     );
   transition: background 1.4s ease, filter 1.4s ease, opacity 1.4s ease;
 }
 
 .yc-backdrop-img {
-  opacity: var(--yc-backdrop-opacity, 0.085);
+  opacity: max(var(--yc-backdrop-opacity, 0.16), 0.14);
   transition: opacity 1.4s ease, filter 1.4s ease;
 }
 
