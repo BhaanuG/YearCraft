@@ -21,6 +21,18 @@ node_modules/
 
 # Private reference documents & personal data
 *.pdf
+
+# Android project-local tools & caches (never commit)
+android/.tools/
+android/.cache/
+android/.emulator/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.apk
+*.aab
+*.keystore
 2027 Planner.pdf
 *.sqlite
 *.db
