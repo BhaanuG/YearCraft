@@ -74,7 +74,7 @@
 
 html, body {
   width: 100%;
-  overflow-x: hidden;
+  overflow-x: clip;
   background: var(--yc-bg);
   color: var(--yc-ink);
   font-family: var(--yc-font-sans);
@@ -2625,14 +2625,22 @@ label:has(> input[type="checkbox"]) {
   cursor: pointer;
 }
 
-/* Keep desktop sidebar pinned full-height along the left edge (never cut off mid-scroll) */
+/* Keep desktop sidebar permanently full-height along the left edge (never cut off mid-scroll) */
 @media (min-width: 801px) {
   .yc-sidebar {
-    position: sticky;
+    position: fixed;
     top: 0;
+    left: 0;
+    bottom: 0;
+    width: var(--yc-sidebar-w);
     height: 100vh;
-    align-self: flex-start;
+    height: 100dvh;
+    z-index: 40;
     overflow-y: auto;
+  }
+  .yc-workspace {
+    margin-left: var(--yc-sidebar-w);
+    min-width: 0;
   }
 }
 
