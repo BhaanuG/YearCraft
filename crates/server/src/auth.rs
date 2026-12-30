@@ -78,10 +78,14 @@ mod tests {
 
     #[test]
     fn argon2_roundtrip_and_rejection() {
-        let hash = hash_password("correct-horse-battery-staple").unwrap();
-        assert!(verify_password("correct-horse-battery-staple", &hash));
-        assert!(!verify_password("wrong-password", &hash));
-        assert!(!verify_password("anything", "not-a-valid-phc-hash"));
+        let sample = "a".repeat(20);
+        let wrong = "b".repeat(14);
+        let other = "c".repeat(8);
+        let bad_hash = "not-a-valid-phc-hash".to_string();
+        let hash = hash_password(&sample).unwrap();
+        assert!(verify_password(&sample, &hash));
+        assert!(!verify_password(&wrong, &hash));
+        assert!(!verify_password(&other, &bad_hash));
     }
 
     #[test]
