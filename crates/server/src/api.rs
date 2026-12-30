@@ -2750,6 +2750,76 @@ pub async fn change_day_plan(
         ),
     }
 }
+pub async fn get_custom_targets(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let items: Option<serde_json::Value> = sqlx::query_scalar(
+        "SELECT items_json FROM user_custom_targets WHERE user_id = $1",
+    )
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await
+    .ok()
+    .flatten();
+    Json(items.unwrap_or_else(|| json!([]))).into_response()
+}
+
+pub async fn save_custom_targets(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(items): Json<Vec<(String, String, String)>>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let cleaned: Vec<(String, String, String)> = items
+        .into_iter()
+        .filter_map(|(name, amount, unit)| {
+            let n = name.trim().chars().take(120).collect::<String>();
+            if n.is_empty() {
+                return None;
+            }
+            let a = amount.trim().chars().take(24).collect::<String>();
+            let u = unit.trim().chars().take(32).collect::<String>();
+            Some((
+                n,
+                if a.is_empty() { "1".into() } else { a },
+                if u.is_empty() { "times".into() } else { u },
+            ))
+        })
+        .take(100)
+        .collect();
+    let payload = json!(cleaned);
+    match sqlx::query(
+        "INSERT INTO user_custom_targets (user_id, items_json, updated_at)
+         VALUES ($1, $2, now())
+         ON CONFLICT (user_id) DO UPDATE
+           SET items_json = EXCLUDED.items_json, updated_at = now()",
+    )
+    .bind(user_id)
+    .bind(&payload)
+    .execute(pool)
+    .await
+    {
+        Ok(_) => Json(payload).into_response(),
+        Err(_) => json_error(StatusCode::INTERNAL_SERVER_ERROR, "Could not save custom targets."),
+    }
+}
+
 pub async fn projects(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let pool = match require_pool(&state) {
         Ok(p) => p,

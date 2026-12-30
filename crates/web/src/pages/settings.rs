@@ -97,7 +97,7 @@ pub fn SettingsPage() -> impl IntoView {
             Vec::new()
         }
     });
-    let persist_custom_goals = move |_items: &Vec<(String, String, String)>| {
+    let persist_custom_goals_local = move |_items: &Vec<(String, String, String)>| {
         #[cfg(feature = "hydrate")]
         if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
             if let Ok(raw) = serde_json::to_string(_items) {
@@ -105,6 +105,34 @@ pub fn SettingsPage() -> impl IntoView {
             }
         }
     };
+    let persist_custom_goals = move |items: &Vec<(String, String, String)>| {
+        persist_custom_goals_local(items);
+        if auth.user_id.get_untracked().is_some() {
+            let payload = items.clone();
+            api::spawn(async move {
+                let _ = api::send_json::<_, Vec<(String, String, String)>>(
+                    "PUT",
+                    "/api/preferences/custom-targets",
+                    &payload,
+                )
+                .await;
+            });
+        }
+    };
+    Effect::new(move |_| {
+        if auth.user_id.get().is_some() {
+            api::spawn(async move {
+                if let Ok(ct) = api::get_json::<Vec<(String, String, String)>>(
+                    "/api/preferences/custom-targets",
+                )
+                .await
+                {
+                    custom_goals.set(ct.clone());
+                    persist_custom_goals_local(&ct);
+                }
+            });
+        }
+    });
     let add_custom_goal = move |name: String, amount: String, unit: String| {
         let name = name.trim().to_string();
         if name.is_empty() {

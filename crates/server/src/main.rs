@@ -368,6 +368,10 @@ async fn main() {
             get(api::day_plan).put(api::change_day_plan),
         )
         .route("/api/planning", get(api::planning).put(api::change_plan))
+        .route(
+            "/api/preferences/custom-targets",
+            get(api::get_custom_targets).put(api::save_custom_targets),
+        )
         .route("/api/tasks", get(api::list_tasks).post(api::create_task))
         .route(
             "/api/tasks/:id",
