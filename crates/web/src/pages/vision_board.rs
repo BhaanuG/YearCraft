@@ -103,18 +103,18 @@ pub fn VisionBoardPage() -> impl IntoView {
                     <h2>"Pin a new vision card"</h2>
                 </div>
                 <form class="yc-stack" style="gap:12px" on:submit=add_card>
-                    <div class="yc-field">
-                        <label for="vision_board-field-1">"Title"</label>
-                        <input id="vision_board-field-1" type="text" class="yc-input" placeholder="e.g. Morning runs by the sea" required prop:value=title on:input=move |ev| set_title.set(event_target_value(&ev))/>
-                    </div>
-                    <div class="yc-field">
-                        <label for="vision_board-field-2">"Affirmation or note"</label>
-                        <textarea id="vision_board-field-2" class="yc-textarea" rows="2" placeholder="Why this matters to you..." prop:value=note on:input=move |ev| set_note.set(event_target_value(&ev))></textarea>
-                    </div>
-                    <div class="yc-field">
-                        <label for="vision_board-field-3">"Image URL (optional)"</label>
-                        <input id="vision_board-field-3" type="url" class="yc-input" placeholder="https://..." prop:value=img_url on:input=move |ev| set_img_url.set(event_target_value(&ev))/>
-                    </div>
+                    <label class="yc-field">
+                        <span>"Title"</span>
+                        <input type="text" class="yc-input" placeholder="e.g. Morning runs by the sea" required prop:value=title on:input=move |ev| set_title.set(event_target_value(&ev))/>
+                    </label>
+                    <label class="yc-field">
+                        <span>"Affirmation or note"</span>
+                        <textarea class="yc-textarea" rows="2" placeholder="Why this matters to you..." prop:value=note on:input=move |ev| set_note.set(event_target_value(&ev))></textarea>
+                    </label>
+                    <label class="yc-field">
+                        <span>"Image URL (optional)"</span>
+                        <input type="url" class="yc-input" placeholder="https://..." prop:value=img_url on:input=move |ev| set_img_url.set(event_target_value(&ev))/>
+                    </label>
                     <div class="yc-row" style="gap:8px">
                         <button type="submit" class="yc-btn yc-btn-primary">"Pin to board"</button>
                         <button type="button" class="yc-btn yc-btn-ghost" on:click=move |_| set_composer_open.set(false)>"Cancel"</button>

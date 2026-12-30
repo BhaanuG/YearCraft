@@ -2952,7 +2952,8 @@ label:has(> input[type="checkbox"]) {
   flex-direction: column;
   gap: 5px;
 }
-.yc-card .yc-field > label {
+.yc-card .yc-field > label,
+.yc-card label.yc-field > span {
   font-size: 0.78rem;
   font-weight: 500;
   color: var(--yc-ink-secondary);

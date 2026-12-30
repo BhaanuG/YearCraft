@@ -78,13 +78,13 @@ pub fn ContentPage() -> impl IntoView {
                 <h2>"Capture an idea"</h2>
             </div>
             <form class="yc-content-form" on:submit=add_item>
-                <div class="yc-field">
-                    <label for="content-field-1">"Title"</label>
-                    <input id="content-field-1" type="text" class="yc-input" placeholder="e.g. Year in review video script" prop:value=title on:input=move |ev| set_title.set(event_target_value(&ev))/>
-                </div>
-                <div class="yc-field">
-                    <label for="content-field-2">"Platform"</label>
-                    <select id="content-field-2" class="yc-select" on:change=move |ev| set_platform.set(event_target_value(&ev))>
+                <label class="yc-field">
+                    <span>"Title"</span>
+                    <input type="text" class="yc-input" placeholder="e.g. Year in review video script" prop:value=title on:input=move |ev| set_title.set(event_target_value(&ev))/>
+                </label>
+                <label class="yc-field">
+                    <span>"Platform"</span>
+                    <select class="yc-select" on:change=move |ev| set_platform.set(event_target_value(&ev))>
                         <option>"YouTube"</option>
                         <option>"Instagram"</option>
                         <option>"TikTok"</option>
@@ -92,7 +92,7 @@ pub fn ContentPage() -> impl IntoView {
                         <option>"Newsletter"</option>
                         <option>"LinkedIn"</option>
                     </select>
-                </div>
+                </label>
                 <button type="submit" class="yc-btn yc-btn-primary">"Add idea"</button>
             </form>
         </Card>
