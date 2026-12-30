@@ -97,7 +97,7 @@ async fn web_manifest() -> impl IntoResponse {
 
 async fn service_worker() -> impl IntoResponse {
     // Safe static-shell Service Worker: NEVER caches private /api/* responses.
-    let sw = r##"const SHELL_CACHE = "yearcraft-shell-v1";
+    let sw = r##"const SHELL_CACHE = "yearcraft-shell-v2";
 const STATIC_ASSETS = ["/favicon.svg", "/pkg/yearcraft-web.css", "/assets/landscape-bg.webp", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
@@ -118,6 +118,19 @@ self.addEventListener("fetch", (event) => {
   const req = event.request;
   const url = new URL(req.url);
   if (req.method !== "GET" || url.origin !== self.location.origin || url.pathname.startsWith("/api/")) {
+    return;
+  }
+  // Always fetch CSS network-first so UI updates show up immediately; cache fallback for offline.
+  if (url.pathname === "/pkg/yearcraft-web.css") {
+    event.respondWith(
+      fetch(req).then((res) => {
+        if (res.ok) {
+          const copy = res.clone();
+          caches.open(SHELL_CACHE).then((c) => c.put(req, copy));
+        }
+        return res;
+      }).catch(() => caches.match(req))
+    );
     return;
   }
   if (STATIC_ASSETS.includes(url.pathname)) {

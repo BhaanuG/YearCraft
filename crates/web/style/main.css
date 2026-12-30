@@ -1601,6 +1601,7 @@ h3 {
   color: var(--yc-ink);
 }
 
+.yc-settings-nav a.active,
 .yc-settings-nav button.active {
   background: color-mix(in srgb, var(--yc-accent) 12%, transparent);
   color: var(--yc-accent);

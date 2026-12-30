@@ -176,18 +176,21 @@ pub fn SettingsPage() -> impl IntoView {
 
     let active_section = RwSignal::new("profile");
     let section_btn = move |id: &'static str, label: &'static str| {
+        let slug = label.replace(' ', "-").replace('&', "And");
+        let href = format!("#{id}");
         view! {
-            <button
-                type="button"
+            <a
+                href=href
                 class=move || if active_section.get() == id { "active" } else { "" }
-                on:click=move |_| {
+                style="display:block;padding:8px 12px;border-radius:8px;text-decoration:none;font-size:0.87rem;font-weight:500;white-space:nowrap;border:0;background:transparent;"
+                on:click=move |ev: leptos::ev::MouseEvent| {
+                    ev.prevent_default();
                     active_section.set(id);
                     profile_editing.set(false);
                     #[cfg(feature = "hydrate")]
                     {
                         if let Some(win) = web_sys::window() {
                             if let Ok(hist) = win.history() {
-                                let slug = label.replace(' ', "-").replace('&', "And");
                                 let user = auth.username_slug();
                                 let now = chrono::Local::now();
                                 let url = format!(
@@ -201,7 +204,7 @@ pub fn SettingsPage() -> impl IntoView {
                         }
                     }
                 }
-            >{label}</button>
+            >{label}</a>
         }
     };
 
