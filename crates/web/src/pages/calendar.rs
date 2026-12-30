@@ -4,7 +4,9 @@ use super::{today_naive, ToggleCompletedBody};
 use crate::{api, components::Card, AuthState};
 use chrono::{Datelike, NaiveDate};
 use leptos::prelude::*;
-use yearcraft_shared::{CalendarEvent, CreateCalendarEventRequest, GoalItem, TaskItem};
+use yearcraft_shared::{
+    CalendarEvent, CreateCalendarEventRequest, CreateTaskRequest, GoalItem, TaskItem,
+};
 
 #[component]
 pub fn CalendarPage() -> impl IntoView {
@@ -17,6 +19,7 @@ pub fn CalendarPage() -> impl IntoView {
     let (tasks, set_tasks) = signal(Vec::<TaskItem>::new());
     let (goals, set_goals) = signal(Vec::<GoalItem>::new());
     let (event_input, set_event_input) = signal(String::new());
+    let (item_kind, set_item_kind) = signal("event");
 
     Effect::new(move |_| {
         if auth.user_id.get().is_some() {
@@ -65,24 +68,49 @@ pub fn CalendarPage() -> impl IntoView {
             return;
         }
         let date = selected_date();
+        let kind = item_kind.get();
+        if kind == "task" {
+            api::spawn(async move {
+                let body = CreateTaskRequest {
+                    title: text,
+                    notes: None,
+                    priority: Some(1),
+                    due_date: Some(date),
+                };
+                match api::send_json::<_, TaskItem>("POST", "/api/tasks", &body).await {
+                    Ok(created) => {
+                        set_tasks.update(|l| l.insert(0, created));
+                        set_event_input.set(String::new());
+                        auth.show_toast("Task added to selected day.");
+                    }
+                    Err(e) => auth.show_toast(e),
+                }
+            });
+            return;
+        }
         let times = (start.get().parse().ok(), end.get().parse().ok());
-        let count = weeks.get().parse().unwrap_or(0);
+        let count = weeks.get().parse().unwrap_or(1);
+        let category = if kind == "reminder" {
+            "reminder"
+        } else {
+            "general"
+        };
         api::spawn(async move {
             let body = CreateCalendarEventRequest {
                 title: text,
                 description: None,
                 event_date: date,
                 start_time: times.0,
-                end_time: times.1,
-                weeks: Some(count),
-                category: Some("general".into()),
+                end_time: if kind == "reminder" { None } else { times.1 },
+                weeks: Some(if kind == "reminder" { 1 } else { count }),
+                category: Some(category.into()),
                 color: None,
                 all_day: Some(times.0.is_none() && times.1.is_none()),
             };
             match api::send_json::<_, CalendarEvent>("POST", "/api/calendar/events", &body).await {
                 Ok(created) => {
                     set_events.update(|l| l.push(created));
-                    if count > 1 {
+                    if kind != "reminder" && count > 1 {
                         if let Ok(list) =
                             api::get_json::<Vec<CalendarEvent>>("/api/calendar/events").await
                         {
@@ -92,6 +120,11 @@ pub fn CalendarPage() -> impl IntoView {
                         }
                     }
                     set_event_input.set(String::new());
+                    auth.show_toast(if kind == "reminder" {
+                        "Reminder added."
+                    } else {
+                        "Event added."
+                    });
                 }
                 Err(e) => auth.show_toast(e),
             }
@@ -157,17 +190,70 @@ pub fn CalendarPage() -> impl IntoView {
             <Card>
                 <div class="yc-eyebrow">"Selected Day"</div>
                 <h2 class="yc-mt-1">{move || selected_date().format("%A, %d %b").to_string()}</h2>
-                <form class="yc-inline-form yc-mt-2" on:submit=add_event>
-                    <input type="text" class="yc-input" placeholder="Add event or reminder..." prop:value=event_input on:input=move |ev| set_event_input.set(event_target_value(&ev))/>
-                    <label>"Start"<input type="time" class="yc-input" prop:value=start on:input=move |e|start.set(event_target_value(&e))/></label>
-                    <label>"End"<input type="time" class="yc-input" prop:value=end on:input=move |e|end.set(event_target_value(&e))/></label>
-                    <label>"Weekly occurrences"<input type="number" class="yc-input" min="1" max="52" required prop:value=weeks on:input=move |e|weeks.set(event_target_value(&e))/></label>
-                    <p class="yc-subtle">"Leave both times blank for all day. An earlier end means the next day. Repeats are separate events."</p>
-                    <button type="submit" class="yc-btn yc-btn-primary yc-btn-sm">"Add"</button>
+                <div class="yc-seg yc-mt-2" role="tablist" aria-label="Item type">
+                    <button
+                        type="button"
+                        role="tab"
+                        class=move || if item_kind.get() == "event" { "yc-seg-btn active" } else { "yc-seg-btn" }
+                        on:click=move |_| set_item_kind.set("event")
+                    >"Add Event"</button>
+                    <button
+                        type="button"
+                        role="tab"
+                        class=move || if item_kind.get() == "reminder" { "yc-seg-btn active" } else { "yc-seg-btn" }
+                        on:click=move |_| set_item_kind.set("reminder")
+                    >"Add Reminder"</button>
+                    <button
+                        type="button"
+                        role="tab"
+                        class=move || if item_kind.get() == "task" { "yc-seg-btn active" } else { "yc-seg-btn" }
+                        on:click=move |_| set_item_kind.set("task")
+                    >"Add Task"</button>
+                </div>
+                <form class="yc-stack yc-mt-2" style="gap:8px" on:submit=add_event>
+                    <input
+                        type="text"
+                        class="yc-input"
+                        placeholder=move || match item_kind.get() {
+                            "reminder" => "What should I remind you about?",
+                            "task" => "Task title for this day...",
+                            _ => "Event title...",
+                        }
+                        prop:value=event_input
+                        on:input=move |ev| set_event_input.set(event_target_value(&ev))
+                    />
+                    <Show when=move || item_kind.get() != "task">
+                        <div class="yc-row">
+                            <label class="yc-field" style="flex:1;min-width:110px">
+                                <span class="yc-eyebrow">{move || if item_kind.get() == "reminder" { "Time (optional)" } else { "Start" }}</span>
+                                <input type="time" class="yc-input" prop:value=start on:input=move |e| start.set(event_target_value(&e))/>
+                            </label>
+                            <Show when=move || item_kind.get() == "event">
+                                <label class="yc-field" style="flex:1;min-width:110px">
+                                    <span class="yc-eyebrow">"End"</span>
+                                    <input type="time" class="yc-input" prop:value=end on:input=move |e| end.set(event_target_value(&e))/>
+                                </label>
+                                <label class="yc-field" style="width:92px">
+                                    <span class="yc-eyebrow">"Weeks"</span>
+                                    <input type="number" class="yc-input" min="1" max="52" required prop:value=weeks on:input=move |e| weeks.set(event_target_value(&e))/>
+                                </label>
+                            </Show>
+                        </div>
+                        <p class="yc-subtle">"Leave times blank for all day. Weekly repeats create separate events."</p>
+                    </Show>
+                    <div>
+                        <button type="submit" class="yc-btn yc-btn-primary yc-btn-sm">
+                            {move || match item_kind.get() {
+                                "reminder" => "Save reminder",
+                                "task" => "Save task",
+                                _ => "Save event",
+                            }}
+                        </button>
+                    </div>
                 </form>
 
-                <div class="yc-mt-2">
-                    <div class="yc-eyebrow">"Events"</div>
+                <div class="yc-mt-3">
+                    <div class="yc-eyebrow">"Events & Reminders"</div>
                     <Show
                         when=move || {
                             let target = selected_date();
@@ -185,7 +271,14 @@ pub fn CalendarPage() -> impl IntoView {
                                 let:ev_item
                             >
                                 <li class="yc-task-row">
-                                    <span>{ev_item.start_time.zip(ev_item.end_time).map(|(a,b)|format!("{}–{}{} · ",a.format("%H:%M"),b.format("%H:%M"),if b<a{" (+1 day)"}else{""}))}{ev_item.title.clone()}</span>
+                                    <div class="yc-row" style="gap:8px;min-width:0">
+                                        {if ev_item.category == "reminder" {
+                                            view! { <span class="yc-badge">"Reminder"</span> }.into_any()
+                                        } else {
+                                            view! { <span></span> }.into_any()
+                                        }}
+                                        <span>{ev_item.start_time.zip(ev_item.end_time).map(|(a,b)|format!("{}–{}{} · ",a.format("%H:%M"),b.format("%H:%M"),if b<a{" (+1 day)"}else{""})).or_else(|| ev_item.start_time.map(|a| format!("{} · ", a.format("%H:%M"))))}{ev_item.title.clone()}</span>
+                                    </div>
                                     <button type="button" class="yc-icon-btn" on:click=move |_| {
                                         let eid = ev_item.id;
                                         api::spawn(async move {
