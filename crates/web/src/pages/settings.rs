@@ -128,47 +128,6 @@ pub fn SettingsPage() -> impl IntoView {
         ("Stretching", "10", "minutes"),
         ("Screen-free", "60", "minutes"),
     ];
-    let save_all = move |_| {
-        if auth.user_id.get().is_none() {
-            auth.auth_modal_open.set(true);
-            return;
-        }
-        let body = UpdatePrefsBody {
-            display_name: auth.display_name.get(),
-            year_word: auth.year_word.get(),
-            primary_color: auth.primary_color.get(),
-            secondary_color: auth.secondary_color.get(),
-            theme_mode: auth.theme_mode.get(),
-            scene_preference: Some(auth.scene_preference.get()),
-            reduced_motion: auth.reduced_motion.get(),
-            onboarding_completed: Some(true),
-        };
-        let env_prefs = env_ctx.prefs.get_untracked();
-        api::spawn(async move {
-            let env_saved = api::send_json::<
-                _,
-                yearcraft_shared::environment::EnvironmentPreferences,
-            >("PUT", "/api/preferences/environment", &env_prefs)
-            .await;
-            match api::send_json::<_, yearcraft_shared::UserPreferences>(
-                "PUT",
-                "/api/preferences",
-                &body,
-            )
-            .await
-            {
-                Ok(prefs) => {
-                    auth.apply_prefs(prefs);
-                    if env_saved.is_ok() {
-                        auth.show_toast("Preferences & environment saved.");
-                    } else {
-                        auth.show_toast("Profile saved (environment cached locally).");
-                    }
-                }
-                Err(e) => auth.show_toast(e),
-            }
-        });
-    };
 
     let accents = [
         ("Forest Sage", "#2d5a43"),
