@@ -413,6 +413,87 @@ pub fn AuthModal() -> impl IntoView {
     }
 }
 
+/// Handcrafted minimalist botanical SVG avatar for each reminder companion character.
+pub fn companion_avatar_svg(kind: &str) -> impl IntoView {
+    match kind {
+        "rabbit" => view! {
+            <svg viewBox="0 0 64 64" width="52" height="52" aria-hidden="true">
+                <ellipse cx="23" cy="18" rx="6" ry="15" fill="#e8e2d8" stroke="#9e9689" stroke-width="1.5"/>
+                <ellipse cx="23" cy="19" rx="3" ry="10" fill="#e0b5b5"/>
+                <ellipse cx="41" cy="18" rx="6" ry="15" fill="#e8e2d8" stroke="#9e9689" stroke-width="1.5"/>
+                <ellipse cx="41" cy="19" rx="3" ry="10" fill="#e0b5b5"/>
+                <circle cx="32" cy="39" r="18" fill="#efeae1" stroke="#9e9689" stroke-width="1.5"/>
+                <circle cx="25" cy="37" r="2.5" fill="#2c2a26"/>
+                <circle cx="39" cy="37" r="2.5" fill="#2c2a26"/>
+                <ellipse cx="32" cy="42" rx="3" ry="2.2" fill="#d99a9a"/>
+                <path d="M27 46 Q32 49 37 46" fill="none" stroke="#5b544c" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+        }.into_any(),
+        "lion" => view! {
+            <svg viewBox="0 0 64 64" width="52" height="52" aria-hidden="true">
+                <circle cx="32" cy="36" r="22" fill="#a86a32"/>
+                <circle cx="17" cy="24" r="6" fill="#d49e56"/>
+                <circle cx="47" cy="24" r="6" fill="#d49e56"/>
+                <circle cx="32" cy="37" r="15" fill="#e6b874"/>
+                <circle cx="26" cy="35" r="2.4" fill="#2c2015"/>
+                <circle cx="38" cy="35" r="2.4" fill="#2c2015"/>
+                <path d="M29 40 L35 40 L32 43 Z" fill="#6b3e1d"/>
+                <path d="M27 45 Q32 49 37 45" fill="none" stroke="#6b3e1d" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+        }.into_any(),
+        "tiger" => view! {
+            <svg viewBox="0 0 64 64" width="52" height="52" aria-hidden="true">
+                <circle cx="17" cy="22" r="6.5" fill="#d97b32"/>
+                <circle cx="47" cy="22" r="6.5" fill="#d97b32"/>
+                <circle cx="32" cy="37" r="18" fill="#e2873d"/>
+                <path d="M26 21 L29 28 M32 19 L32 27 M38 21 L35 28" stroke="#362214" stroke-width="2.6" stroke-linecap="round"/>
+                <path d="M16 36 L22 36 M42 36 L48 36 M17 41 L23 40 M41 40 L47 41" stroke="#362214" stroke-width="2.2" stroke-linecap="round"/>
+                <ellipse cx="32" cy="44" rx="8" ry="6" fill="#f7ebd8"/>
+                <circle cx="25" cy="35" r="2.5" fill="#23180f"/>
+                <circle cx="39" cy="35" r="2.5" fill="#23180f"/>
+                <path d="M29 41 L35 41 L32 44 Z" fill="#472a18"/>
+                <path d="M28 47 Q32 49.5 36 47" fill="none" stroke="#472a18" stroke-width="1.8" stroke-linecap="round"/>
+            </svg>
+        }.into_any(),
+        "elephant" => view! {
+            <svg viewBox="0 0 64 64" width="52" height="52" aria-hidden="true">
+                <ellipse cx="14" cy="35" rx="10" ry="13" fill="#8fa0ad"/>
+                <ellipse cx="14" cy="35" rx="6" ry="9" fill="#c7b5bc"/>
+                <ellipse cx="50" cy="35" rx="10" ry="13" fill="#8fa0ad"/>
+                <ellipse cx="50" cy="35" rx="6" ry="9" fill="#c7b5bc"/>
+                <circle cx="32" cy="35" r="17" fill="#9fb0bd"/>
+                <circle cx="25" cy="32" r="2.4" fill="#212930"/>
+                <circle cx="39" cy="32" r="2.4" fill="#212930"/>
+                <path d="M28 38 Q32 36 36 38 L35 52 Q32 56 29 52 Z" fill="#8b9eab"/>
+                <path d="M28 45 H36 M28.5 49 H35.5" stroke="#70828f" stroke-width="1.2" stroke-linecap="round"/>
+            </svg>
+        }.into_any(),
+        "panda" => view! {
+            <svg viewBox="0 0 64 64" width="52" height="52" aria-hidden="true">
+                <circle cx="17" cy="21" r="7" fill="#282b2e"/>
+                <circle cx="47" cy="21" r="7" fill="#282b2e"/>
+                <circle cx="32" cy="37" r="18" fill="#f5f4f0" stroke="#d0cdc6" stroke-width="1.5"/>
+                <ellipse cx="24" cy="35" rx="5.2" ry="6.2" transform="rotate(-12 24 35)" fill="#282b2e"/>
+                <ellipse cx="40" cy="35" rx="5.2" ry="6.2" transform="rotate(12 40 35)" fill="#282b2e"/>
+                <circle cx="24.5" cy="34.5" r="2" fill="#f5f4f0"/>
+                <circle cx="39.5" cy="34.5" r="2" fill="#f5f4f0"/>
+                <ellipse cx="32" cy="42" rx="3.4" ry="2.2" fill="#282b2e"/>
+                <path d="M27 46 Q32 49.5 37 46" fill="none" stroke="#282b2e" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+        }.into_any(),
+        _ => view! {
+            <svg viewBox="0 0 64 64" width="52" height="52" aria-hidden="true">
+                <circle cx="32" cy="36" r="19" fill="#2d5a43"/>
+                <path d="M32 17 C24 8, 12 12, 16 22 C22 21, 28 20, 32 17 Z" fill="#6da588"/>
+                <path d="M32 17 C40 8, 52 12, 48 22 C42 21, 36 20, 32 17 Z" fill="#528c6e"/>
+                <circle cx="25" cy="35" r="2.6" fill="#f7f6f2"/>
+                <circle cx="39" cy="35" r="2.6" fill="#f7f6f2"/>
+                <path d="M27 42 Q32 46 37 42" fill="none" stroke="#f7f6f2" stroke-width="2.4" stroke-linecap="round"/>
+            </svg>
+        }.into_any(),
+    }
+}
+
 /// Calm, original animated botanical Wellness Companion that pops up on a schedule
 /// inside YearCraft to gently check in on water, stretching, eyes, and mood.
 #[component]
@@ -421,6 +502,8 @@ pub fn WellnessCompanion() -> impl IntoView {
     let (visible, set_visible) = signal(false);
     #[allow(unused_variables)]
     let (prompt_idx, set_prompt_idx) = signal(0usize);
+    #[allow(unused_variables)]
+    let (character, set_character) = signal("sprout".to_string());
 
     let prompts = [
         (
@@ -490,6 +573,9 @@ pub fn WellnessCompanion() -> impl IntoView {
                 let now = js_sys::Date::now();
                 if last_ms == 0.0 || (now - last_ms) >= (interval_mins as f64 * 60_000.0) {
                     if let Some(s) = storage {
+                        if let Some(ch) = s.get_item("yc_wellness_character").ok().flatten() {
+                            set_character.set(ch);
+                        }
                         let _ = s.set_item("yc_wellness_last_ms", &format!("{now:.0}"));
                     }
                     set_prompt_idx.update(|i| *i = (*i + 1) % 5);
@@ -528,6 +614,9 @@ pub fn WellnessCompanion() -> impl IntoView {
                 if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
                     if s.get_item("yc_wellness_preview").ok().flatten().as_deref() == Some("1") {
                         let _ = s.remove_item("yc_wellness_preview");
+                        if let Some(ch) = s.get_item("yc_wellness_character").ok().flatten() {
+                            set_character.set(ch);
+                        }
                         set_prompt_idx.update(|i| *i = (*i + 1) % 5);
                         set_visible.set(true);
                     }
@@ -602,14 +691,7 @@ pub fn WellnessCompanion() -> impl IntoView {
                 aria-live="polite"
             >
                 <div class="yc-companion-avatar" aria-hidden="true">
-                    <svg viewBox="0 0 64 64" width="52" height="52">
-                        <circle cx="32" cy="36" r="19" fill="#2d5a43"/>
-                        <path d="M32 17 C24 8, 12 12, 16 22 C22 21, 28 20, 32 17 Z" fill="#6da588"/>
-                        <path d="M32 17 C40 8, 52 12, 48 22 C42 21, 36 20, 32 17 Z" fill="#528c6e"/>
-                        <circle cx="25" cy="35" r="2.6" fill="#f7f6f2"/>
-                        <circle cx="39" cy="35" r="2.6" fill="#f7f6f2"/>
-                        <path d="M27 42 Q32 46 37 42" fill="none" stroke="#f7f6f2" stroke-width="2.4" stroke-linecap="round"/>
-                    </svg>
+                    {move || companion_avatar_svg(&character.get())}
                 </div>
                 <div class="yc-companion-body">
                     <div class="yc-eyebrow">{move || prompts[prompt_idx.get()].0}</div>
