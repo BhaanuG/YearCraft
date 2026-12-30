@@ -2681,3 +2681,90 @@ label:has(> input[type="checkbox"]) {
   font-weight: 500;
   color: var(--yc-ink-secondary);
 }
+
+/* Mobile top 3-line hamburger bar & slide-over drawer (replaces bottom scroll bar) */
+.yc-mobile-topbar,
+.yc-mobile-backdrop {
+  display: none;
+}
+
+@media (max-width: 800px) {
+  .yc-mobile-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    position: sticky;
+    top: 0;
+    z-index: 60;
+    width: 100%;
+    height: 54px;
+    padding: 0 14px;
+    background: var(--yc-rail);
+    border-bottom: 1px solid var(--yc-border);
+  }
+  .yc-hamburger-btn {
+    appearance: none;
+    -webkit-appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border: 1px solid var(--yc-border);
+    border-radius: 10px;
+    background: var(--yc-surface);
+    color: var(--yc-ink);
+    cursor: pointer;
+  }
+  .yc-mobile-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 65;
+    background: rgba(16, 18, 16, 0.36);
+  }
+  .yc-sidebar {
+    position: fixed !important;
+    top: 0 !important;
+    bottom: 0 !important;
+    left: 0 !important;
+    right: auto !important;
+    z-index: 70 !important;
+    width: 264px !important;
+    height: 100vh !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    padding: 18px 14px !important;
+    border-top: 0 !important;
+    border-right: 1px solid var(--yc-border) !important;
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.24) !important;
+    transform: translateX(-104%) !important;
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1) !important;
+  }
+  .yc-sidebar.yc-mobile-open {
+    transform: translateX(0) !important;
+  }
+  .yc-sidebar .yc-brand,
+  .yc-sidebar .yc-nav-group-label,
+  .yc-sidebar .yc-sidebar-bottom {
+    display: flex !important;
+  }
+  .yc-sidebar .yc-nav-group {
+    display: flex !important;
+    flex-direction: column !important;
+    width: 100% !important;
+    gap: 2px !important;
+  }
+  .yc-sidebar .yc-nav-link {
+    flex-direction: row !important;
+    justify-content: flex-start !important;
+    padding: 9px 12px !important;
+    font-size: 0.9rem !important;
+    gap: 10px !important;
+  }
+  .yc-workspace {
+    padding: 16px 14px 36px !important;
+  }
+}

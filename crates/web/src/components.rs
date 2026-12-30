@@ -169,8 +169,51 @@ pub fn Sidebar() -> impl IntoView {
         }
     };
 
+    let mobile_open = RwSignal::new(false);
+
     view! {
-        <aside class="yc-sidebar" aria-label="Primary navigation">
+        <header class="yc-mobile-topbar" aria-label="Mobile navigation">
+            <a href="/Home.rs" class="yc-brand" style="padding:0">
+                <span class="yc-brand-mark" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M3 19l6-10 4 6 3-5 5 9"/>
+                    </svg>
+                </span>
+                <span class="yc-brand-name">"YearCraft"</span>
+            </a>
+            <button
+                type="button"
+                class="yc-hamburger-btn"
+                aria-label="Toggle menu"
+                aria-expanded=move || if mobile_open.get() { "true" } else { "false" }
+                on:click=move |_| mobile_open.update(|v| *v = !*v)
+            >
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                    <Show
+                        when=move || mobile_open.get()
+                        fallback=|| view! {
+                            <path d="M4 7h16M4 12h16M4 17h16"/>
+                        }
+                    >
+                        <path d="M6 6l12 12M18 6L6 18"/>
+                    </Show>
+                </svg>
+            </button>
+        </header>
+
+        <Show when=move || mobile_open.get()>
+            <div class="yc-mobile-backdrop" on:click=move |_| mobile_open.set(false)></div>
+        </Show>
+
+        <aside
+            class=move || if mobile_open.get() { "yc-sidebar yc-mobile-open" } else { "yc-sidebar" }
+            aria-label="Primary navigation"
+            on:click=move |_| {
+                if mobile_open.get_untracked() {
+                    mobile_open.set(false);
+                }
+            }
+        >
             <a href="/Home.rs" class="yc-brand">
                 <span class="yc-brand-mark" aria-hidden="true">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
