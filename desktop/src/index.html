@@ -88,12 +88,65 @@
       }
       .hint { font-size: 12px; color: var(--muted); line-height: 1.4; text-align: center; }
       .mascot-wrap {
-        display: flex; align-items: center; gap: 8px; cursor: pointer;
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        cursor: grab;
+        padding-top: 4px;
       }
-      .badge {
-        background: var(--accent); color: #fff; font-size: 11px; font-weight: 600;
-        padding: 4px 9px; border-radius: 999px; box-shadow: 0 4px 12px rgba(0,0,0,0.18);
+      .mascot-wrap:active { cursor: grabbing; }
+
+      /* Cute interactive thought-cloud bubble (hidden at rest, pops on hover or reminder) */
+      .thought-cloud {
+        position: relative;
+        align-self: flex-start;
+        margin-right: 48px;
+        margin-bottom: -4px;
+        padding: 7px 13px;
+        background: #faf9f5;
+        border: 1.5px solid #2d5a43;
+        color: #1f1f1c;
+        font-size: 11px;
+        font-weight: 600;
+        line-height: 1.25;
+        white-space: nowrap;
+        border-radius: 20px 22px 18px 20px;
+        box-shadow: 0 6px 16px rgba(24, 24, 21, 0.16);
+        opacity: 0;
+        transform: translateY(6px) scale(0.86);
+        pointer-events: none;
+        transition: opacity 0.22s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
       }
+      .thought-cloud::before,
+      .thought-cloud::after {
+        content: "";
+        position: absolute;
+        background: #faf9f5;
+        border: 1.5px solid #2d5a43;
+        border-radius: 50%;
+      }
+      .thought-cloud::before {
+        width: 10px; height: 10px; right: 10px; bottom: -11px;
+      }
+      .thought-cloud::after {
+        width: 6px; height: 6px; right: 1px; bottom: -18px;
+      }
+      .mascot-wrap:hover .thought-cloud,
+      .thought-cloud.show {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+      .mascot-wrap:hover .mascot {
+        filter: drop-shadow(0 9px 14px rgba(24, 24, 21, 0.28));
+      }
+      .sprout-leaf-l { transform-origin: 32px 17px; animation: leafL 2.8s ease-in-out infinite; }
+      .sprout-leaf-r { transform-origin: 32px 17px; animation: leafR 2.8s ease-in-out infinite; }
+      .sprout-eyes { transform-origin: 32px 35px; animation: eyeBlink 4.5s ease-in-out infinite; }
+      @keyframes leafL { 0%,100%{transform:rotate(0deg)} 50%{transform:rotate(-8deg)} }
+      @keyframes leafR { 0%,100%{transform:rotate(0deg)} 50%{transform:rotate(8deg)} }
+      @keyframes eyeBlink { 0%,92%,100%{transform:scaleY(1)} 95%{transform:scaleY(0.12)} }
+      .reduced .sprout-leaf-l, .reduced .sprout-leaf-r, .reduced .sprout-eyes { animation: none !important; }
       .mascot {
         transform-origin: center;
         filter: drop-shadow(0 6px 10px rgba(24, 24, 21, 0.22));
@@ -274,14 +327,18 @@
         <button class="ctx-item" data-ctx="quit" style="color:#b43c32">Quit Sprout</button>
       </div>
 
-      <div class="mascot-wrap" id="mascotWrap" title="Click to open · Drag to move">
-        <span class="badge" id="bubble">Click me</span>
-        <svg class="mascot" id="sproutSvg" data-state="idle" viewBox="0 0 64 64" width="76" height="76">
+      <div class="mascot-wrap" id="mascotWrap" title="Click to open · Drag to move · Right-click for menu">
+        <div class="thought-cloud" id="bubble">Sip water?</div>
+        <svg class="mascot" id="sproutSvg" data-state="idle" viewBox="0 0 64 64" width="80" height="80">
           <circle cx="32" cy="36" r="19" fill="#2d5a43" />
-          <path d="M32 17 C24 8, 12 12, 16 22 C22 21, 28 20, 32 17 Z" fill="#6da588" />
-          <path d="M32 17 C40 8, 52 12, 48 22 C42 21, 36 20, 32 17 Z" fill="#528c6e" />
-          <circle cx="25" cy="35" r="2.6" fill="#f7f6f2" />
-          <circle cx="39" cy="35" r="2.6" fill="#f7f6f2" />
+          <path class="sprout-leaf-l" d="M32 17 C24 8, 12 12, 16 22 C22 21, 28 20, 32 17 Z" fill="#6da588" />
+          <path class="sprout-leaf-r" d="M32 17 C40 8, 52 12, 48 22 C42 21, 36 20, 32 17 Z" fill="#528c6e" />
+          <circle cx="20" cy="39" r="3" fill="#e59a8a" opacity="0.45" />
+          <circle cx="44" cy="39" r="3" fill="#e59a8a" opacity="0.45" />
+          <g class="sprout-eyes">
+            <circle cx="25" cy="35" r="2.7" fill="#f7f6f2" />
+            <circle cx="39" cy="35" r="2.7" fill="#f7f6f2" />
+          </g>
           <path d="M27 42 Q32 46 37 42" fill="none" stroke="#f7f6f2" stroke-width="2.4" stroke-linecap="round" />
         </svg>
       </div>
@@ -294,6 +351,8 @@
       const svg = document.getElementById("sproutSvg");
       const bubble = document.getElementById("bubble");
       const toast = document.getElementById("toast");
+      const wrap = document.getElementById("mascotWrap");
+      const ctxMenu = document.getElementById("ctxMenu");
       const views = ["Menu", "Water", "Timer", "Mood", "Reminder", "Settings"];
       let expanded = false;
       let alwaysOnTop = true;
@@ -307,6 +366,7 @@
       let quietEnd = 7;
       let reminderCycleIdx = 0;
       let reminderTimer = null;
+      let cloudHideTimer = null;
 
       const REMINDERS = [
         { kind: "hydration", state: "drinking_water", label: "Hydration", text: "Did you drink a glass of water?" },
@@ -315,6 +375,36 @@
         { kind: "breathing", state: "breathing", label: "Breathing Pause", text: "Take 3 slow breaths: inhale 4s, exhale 6s." },
         { kind: "mood_check", state: "mood_check", label: "Mood Check-In", text: "Quick pause — how are you feeling?" }
       ];
+
+      const setState = (s, msg, sticky = false) => {
+        svg.setAttribute("data-state", s);
+        if (msg) {
+          bubble.textContent = msg;
+          clearTimeout(cloudHideTimer);
+          bubble.classList.add("show");
+          if (!sticky) {
+            cloudHideTimer = setTimeout(() => bubble.classList.remove("show"), 3200);
+          }
+        }
+      };
+
+      const showView = (name, title) => {
+        views.forEach((v) => {
+          document.getElementById("view" + v).style.display = v === name ? "flex" : "none";
+        });
+        document.getElementById("panelTitle").textContent = title || "Quick Actions";
+        document.getElementById("btnBack").style.display = name === "Menu" ? "none" : "inline-block";
+      };
+
+      const toggleExpand = async (next) => {
+        expanded = next;
+        shell.classList.toggle("expanded", expanded);
+        if (expanded) {
+          bubble.classList.remove("show");
+          showView("Menu", "Quick Actions");
+        }
+        try { await invoke("set_expanded", { expanded }); } catch (_) {}
+      };
 
       function inQuietHours() {
         const h = new Date().getHours();
@@ -334,15 +424,28 @@
           reminderCycleIdx += 1;
           activeKind = r.kind;
           document.getElementById("reminderText").textContent = r.text;
-          setState(r.state, r.label);
+          setState(r.state, r.label, true);
           toggleExpand(true).then(() => showView("Reminder", r.label));
           scheduleNextReminder();
         }, Math.max(15, intervalMin) * 60 * 1000);
       }
       scheduleNextReminder();
 
+      // Gentle greeting thought-cloud on startup, then fades so Sprout stays clean
+      setTimeout(() => setState("waving", "Hi! Ready?"), 600);
+      setTimeout(() => { if (!expanded) setState("idle"); }, 4000);
+
+      // Rotate subtle hover thoughts
+      const HOVER_THOUGHTS = ["Sip water?", "Stretch 30s?", "Breathe 4-6?", "Check mood?"];
+      let hoverIdx = 0;
+      wrap.addEventListener("pointerenter", () => {
+        if (!expanded) {
+          bubble.textContent = HOVER_THOUGHTS[hoverIdx % HOVER_THOUGHTS.length];
+          hoverIdx += 1;
+        }
+      });
+
       // Right-click context menu
-      const ctxMenu = document.getElementById("ctxMenu");
       wrap.addEventListener("contextmenu", (e) => {
         e.preventDefault();
         ctxMenu.classList.toggle("open");
@@ -370,41 +473,21 @@
         };
       });
 
-      const setState = (s, msg) => {
-        svg.setAttribute("data-state", s);
-        if (msg) bubble.textContent = msg;
-      };
-
-      const showView = (name, title) => {
-        views.forEach((v) => {
-          document.getElementById("view" + v).style.display = v === name ? "flex" : "none";
-        });
-        document.getElementById("panelTitle").textContent = title || "Quick Actions";
-        document.getElementById("btnBack").style.display = name === "Menu" ? "none" : "inline-block";
-      };
-
-      const toggleExpand = async (next) => {
-        expanded = next;
-        shell.classList.toggle("expanded", expanded);
-        if (expanded) showView("Menu", "Quick Actions");
-        try { await invoke("set_expanded", { expanded }); } catch (_) {}
-      };
-
       // Distinguish single-click vs drag so moving Sprout never accidentally toggles the menu
-      const wrap = document.getElementById("mascotWrap");
-      let downX = 0, downY = 0;
+      let downX = 0, downY = 0, dragged = false;
       wrap.addEventListener("pointerdown", (e) => {
         if (e.button !== 0) return;
-        downX = e.screenX; downY = e.screenY;
+        downX = e.screenX; downY = e.screenY; dragged = false;
       });
       wrap.addEventListener("pointermove", (e) => {
         if (e.buttons !== 1) return;
-        if (Math.hypot(e.screenX - downX, e.screenY - downY) > 6) {
+        if (!dragged && Math.hypot(e.screenX - downX, e.screenY - downY) > 6) {
+          dragged = true;
           invoke("start_drag").catch(() => {});
         }
       });
       wrap.addEventListener("click", (e) => {
-        if (Math.hypot(e.screenX - downX, e.screenY - downY) <= 6) {
+        if (!dragged && Math.hypot(e.screenX - downX, e.screenY - downY) <= 6) {
           toggleExpand(!expanded);
         }
       });
@@ -412,7 +495,7 @@
       document.getElementById("btnCollapse").onclick = () => toggleExpand(false);
       document.getElementById("btnBack").onclick = () => {
         clearInterval(timerId); timerId = null;
-        setState("idle", "Click me");
+        setState("idle");
         showView("Menu", "Quick Actions");
       };
       document.getElementById("btnOpenWeb").onclick = () => invoke("open_yearcraft");
@@ -531,7 +614,7 @@
       };
       document.getElementById("btnWaterDismiss").onclick = () => {
         logEvent("hydration", "dismissed");
-        setState("idle", "Click me");
+        setState("idle");
         showView("Menu", "Quick Actions");
       };
       document.getElementById("btnRemDone").onclick = () => {
@@ -547,7 +630,7 @@
       };
       document.getElementById("btnRemDismiss").onclick = () => {
         logEvent(activeKind, "dismissed");
-        setState("idle", "Click me");
+        setState("idle");
         showView("Menu", "Quick Actions");
       };
       document.querySelectorAll("[data-mute]").forEach((btn) => {
