@@ -244,6 +244,9 @@ fn Projects(refresh: RwSignal<u32>) -> impl IntoView {
     use yearcraft_shared::{Portfolio, ProjectEdit};
     let data = RwSignal::new(None::<Portfolio>);
     let name = RwSignal::new(String::new());
+    let description = RwSignal::new(String::new());
+    let deadline = RwSignal::new(String::new());
+    let markers = RwSignal::new(Vec::<uuid::Uuid>::new());
     let active = RwSignal::new(None::<uuid::Uuid>);
     let revision = RwSignal::new(0i64);
     let tasks = RwSignal::new(Vec::new());
@@ -253,6 +256,9 @@ fn Projects(refresh: RwSignal<u32>) -> impl IntoView {
     let reset = move || {
         active.set(None);
         name.set(String::new());
+        description.set(String::new());
+        deadline.set(String::new());
+        markers.set(vec![]);
         tasks.set(vec![]);
         revision.set(0);
         archived.set(false)
@@ -276,6 +282,9 @@ fn Projects(refresh: RwSignal<u32>) -> impl IntoView {
         }
         busy.set(true);
         let edit = ProjectEdit {
+            description: description.get_untracked(),
+            deadline: deadline.get_untracked().parse().ok(),
+            markers: markers.get_untracked(),
             id: active.get_untracked(),
             revision: revision.get_untracked(),
             name: name.get_untracked(),
@@ -301,21 +310,68 @@ fn Projects(refresh: RwSignal<u32>) -> impl IntoView {
     let label=format!("{}{} · {} of {} tasks complete",if item.archived{"Archived · "}else{""},item.name,item.completed,item.total);
     let title=format!("Edit project {}",item.name);
     let goals=item.goals.join(", ");
-    view!{<div class="yc-row-between yc-mt-2"><div>{label}<p class="yc-subtle">{goals}</p></div>
+    let board=item.clone();
+    view!{<div class="yc-row-between yc-mt-2"><div><span>{label}</span><p class="yc-subtle">{goals}</p></div>
     <button class="yc-btn yc-btn-sm" aria-label=title disabled=move ||busy.get() on:click=move |_|{
+    description.set(item.description.clone());deadline.set(item.deadline.map(|d|d.to_string()).unwrap_or_default());markers.set(item.work.iter().filter(|t|t.milestone).map(|t|t.id).collect());
     active.set(Some(item.id));name.set(item.name.clone());tasks.set(item.tasks.clone());revision.set(item.revision);archived.set(item.archived);status.set(String::new())
-    }>"Edit"</button></div>}
+    }>"Edit"</button></div><ProjectBoard project=board/>}
     }).collect_view()}
     })}
     <fieldset disabled=move ||busy.get()><legend>{move ||if active.get().is_some(){"Edit project"}else{"New project"}}</legend>
     <label>"Project title"<input class="yc-input" maxlength="80" bind:value=name/></label>
+    <label>"Project description"<textarea class="yc-input" maxlength="2000" bind:value=description></textarea></label>
+    <label>"Project deadline"<input class="yc-input" min="0001-01-01" max="9999-12-31" type="date" bind:value=deadline/></label>
     <details><summary>"Direct task assignments"</summary>
     {move ||data.get().map(|p|p.tasks.into_iter().filter(|(id,_)|!p.projects.iter().any(|pr|Some(pr.id)!=active.get()&&pr.tasks.contains(id))).map(|(id,title)|view!{
-    <label><input type="checkbox" prop:checked=move ||tasks.with(|v|v.contains(&id)) on:change=move |ev|tasks.update(|v|{v.retain(|t|*t!=id);if event_target_checked(&ev){v.push(id)}})/>{title}</label>
+    <label><input type="checkbox" prop:checked=move ||tasks.with(|v|v.contains(&id)) on:change=move |ev|tasks.update(|v|{v.retain(|t|*t!=id);if event_target_checked(&ev){v.push(id)}else{markers.update(|list|list.retain(|m|*m!=id))}})/>{title.clone()}</label>
+    <Show when=move ||tasks.with(|list|list.contains(&id))>
+    <label><input type="checkbox" prop:checked=move ||markers.with(|list|list.contains(&id)) on:change=move |ev|markers.update(|list|{list.retain(|m|*m!=id);if event_target_checked(&ev){list.push(id)}})/>{format!("Mark {title} as milestone")}</label></Show>
     }).collect_view())}
     </details>
     <Show when=move ||active.get().is_some()><label><input type="checkbox" bind:checked=archived/>"Archived"</label>
     <button class="yc-btn" on:click=move |_|reset()>"Cancel edit"</button></Show>
     <button class="yc-btn yc-btn-primary" on:click=save>"Save project"</button></fieldset>
     <p role="status">{status}</p></details></Card>}
+}
+
+#[component]
+fn ProjectBoard(project: yearcraft_shared::Project) -> impl IntoView {
+    let minutes = project.work.iter().map(|t| t.minutes).sum::<i64>();
+    let milestone_count = project.work.iter().filter(|t| t.milestone).count();
+    let done = project
+        .work
+        .iter()
+        .filter(|t| t.milestone && t.completed)
+        .count();
+    let mut timeline = project.work.clone();
+    timeline.sort_by_key(|t| {
+        let day = t
+            .finished
+            .map(|v| v.with_timezone(&chrono::Local).date_naive())
+            .or(t.due);
+        (day.is_none(), day)
+    });
+    let deadline = project.deadline;
+    let rows = project.work;
+    view! {<details><summary>{format!("Board and timeline · {}",project.name)}</summary>
+    <p>{project.description}</p>
+    <p>{deadline.map(|d|format!("Due {d} · "))}{format!("{minutes} min focused · {done} of {milestone_count} milestones complete")}</p>
+    <p>"Update tasks in Today. Milestones are marked tasks, counted once."</p>
+    {["Ready","Waiting","Done"].into_iter().enumerate().map(|(i,section)|{
+    let group=rows.iter().filter(|t|if t.completed{i==2}else if t.blocked_by.is_some(){i==1}else{i==0}).collect::<Vec<_>>();
+    view!{<details><summary>{format!("{section} ({})",group.len())}</summary>
+    <ul>{group.into_iter().map(|t|view!{<li>
+    {t.milestone.then_some("Milestone · ")}{t.title.clone()}
+    {t.blocked_by.as_ref().filter(|_|!t.completed).map(|s|format!(" · needs {s}"))}
+    {format!(" · {} min focused",t.minutes)}{t.estimate.map(|n|format!(" · {n} min estimated"))}
+    </li>}).collect_view()}</ul></details>}
+    }).collect_view()}
+    <h3>"Timeline"</h3>
+    <ol>{timeline.into_iter().map(|t|{
+    let when=if t.completed{t.finished.map(|v|format!("Completed {}",v.with_timezone(&chrono::Local).date_naive())).unwrap_or_else(||"Done".into())}else{t.due.map(|d|format!("Due {d}")).unwrap_or_else(||"Unscheduled".into())};
+    view!{<li>{when}" · "{t.title}{(!t.completed&&t.due.zip(deadline).is_some_and(|(d,end)|d>end)).then_some(" · after project deadline")}</li>}
+    }).collect_view()}</ol>
+    <a href="/Today.rs">"Open tasks"</a>
+    </details>}
 }

@@ -1912,7 +1912,7 @@ pub async fn export_account_data(State(state): State<AppState>, headers: HeaderM
         'budgets',(SELECT jsonb_agg(b) FROM budgets b WHERE user_id=$1),
         'contributions',(SELECT jsonb_agg(c) FROM savings_entries c WHERE user_id=$1),
         'hours',(SELECT to_jsonb(h) FROM work_hours h WHERE user_id=$1),
-        'plans',(SELECT jsonb_agg(jsonb_build_object('id',id,'estimate',estimate_minutes,'dependency',prerequisite,'goal_id',goal_id)) FROM tasks WHERE user_id=$1),
+        'plans',(SELECT jsonb_agg(jsonb_build_object('id',id,'estimate',estimate_minutes,'dependency',prerequisite,'goal_id',goal_id,'project_milestone',project_milestone)) FROM tasks WHERE user_id=$1),
         'projects',(SELECT jsonb_agg(p) FROM projects p WHERE user_id=$1),
         'project_tasks',(SELECT jsonb_agg(jsonb_build_object('task',id,'project',project_id)) FROM tasks WHERE user_id=$1 AND project_id IS NOT NULL),
         'goal_links',(SELECT jsonb_agg(jsonb_build_object('goal',id,'habit',habit_id,'savings',savings_id,'project',project)) FROM goals WHERE user_id=$1),
@@ -2931,11 +2931,17 @@ pub async fn projects(State(state): State<AppState>, headers: HeaderMap) -> Resp
         let projects = sqlx::query_scalar::<_, sqlx::types::Json<yearcraft_shared::Project>>(
             "SELECT jsonb_build_object(
  'id',p.id,'name',p.name,'revision',p.revision,'archived',p.archived,
+ 'description',p.description,'deadline',p.deadline,'work',coalesce(counts.work,'[]'::jsonb),
  'goals',ARRAY(SELECT title FROM goals WHERE user_id=$1 AND project=p.name ORDER BY title),
  'tasks',ARRAY(SELECT id FROM tasks WHERE user_id=$1 AND project_id=p.id),
  'completed',counts.done,'total',counts.total)
- FROM projects p CROSS JOIN LATERAL (SELECT count(*) total,count(*) FILTER(WHERE t.completed) done
+ FROM projects p CROSS JOIN LATERAL (SELECT count(*) total,count(*) FILTER(WHERE t.completed) done,
+ jsonb_agg(jsonb_build_object('id',t.id,'title',t.title,'completed',t.completed,'blocked_by',b.title,
+ 'estimate',t.estimate_minutes,'due',t.due_date,'finished',t.completed_at,'milestone',coalesce(t.project_id=p.id AND t.project_milestone,false),
+ 'minutes',(SELECT coalesce(sum(actual_minutes),0) FROM focus_sessions WHERE user_id=$1 AND task_id=t.id AND mode<>'break' AND actual_minutes>0 AND ended_at BETWEEN started_at AND now()))
+ ORDER BY t.due_date NULLS LAST,t.title) work
  FROM tasks t LEFT JOIN goals g ON g.id=t.goal_id AND g.user_id=$1
+ LEFT JOIN tasks b ON b.user_id=$1 AND b.id=t.prerequisite AND NOT b.completed
  WHERE t.user_id=$1 AND (t.project_id=p.id OR g.project=p.name)) counts
  WHERE p.user_id=$1 ORDER BY p.archived,p.name",
         )
@@ -2977,18 +2983,27 @@ pub async fn save_project(
             "Enter a project name up to 80 characters.",
         );
     };
+    if edit.description.chars().count() > 2000
+        || edit.markers.len() > edit.tasks.len()
+        || edit.markers.iter().any(|id| !edit.tasks.contains(id))
+    {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "Check project details and milestone assignments.",
+        );
+    }
     if edit.tasks.len() > 500 {
         return json_error(StatusCode::BAD_REQUEST, "Select up to 500 tasks.");
     }
     let result:Result<(),sqlx::Error>=async{
  let mut tx=pool.begin().await?;
  let id:Uuid=if let Some(id)=edit.id{
- sqlx::query_scalar("UPDATE projects SET name=$3,archived=$4,revision=revision+1 WHERE user_id=$1 AND id=$2 AND revision=$5 RETURNING id").bind(user).bind(id).bind(name).bind(edit.archived).bind(edit.revision).fetch_one(&mut *tx).await?
+ sqlx::query_scalar("UPDATE projects SET name=$3,archived=$4,revision=revision+1,description=$6,deadline=$7 WHERE user_id=$1 AND id=$2 AND revision=$5 RETURNING id").bind(user).bind(id).bind(name).bind(edit.archived).bind(edit.revision).bind(edit.description).bind(edit.deadline).fetch_one(&mut *tx).await?
  }else{
- sqlx::query_scalar("INSERT INTO projects(user_id,name) VALUES($1,$2) RETURNING id").bind(user).bind(name).fetch_one(&mut *tx).await?
+ sqlx::query_scalar("INSERT INTO projects(user_id,name,description,deadline) VALUES($1,$2,$3,$4) RETURNING id").bind(user).bind(name).bind(edit.description).bind(edit.deadline).fetch_one(&mut *tx).await?
  };
  sqlx::query("UPDATE tasks SET project_id=NULL WHERE user_id=$1 AND project_id=$2 AND NOT(id=ANY($3))").bind(user).bind(id).bind(&edit.tasks).execute(&mut *tx).await?;
- let n=sqlx::query("UPDATE tasks SET project_id=$2 WHERE user_id=$1 AND id=ANY($3) AND (project_id IS NULL OR project_id=$2)").bind(user).bind(id).bind(&edit.tasks).execute(&mut *tx).await?.rows_affected();
+ let n=sqlx::query("UPDATE tasks SET project_id=$2,project_milestone=(id=ANY($4)) WHERE user_id=$1 AND id=ANY($3) AND (project_id IS NULL OR project_id=$2)").bind(user).bind(id).bind(&edit.tasks).bind(&edit.markers).execute(&mut *tx).await?.rows_affected();
  if n!=edit.tasks.len() as u64{return Err(sqlx::Error::RowNotFound)}
  tx.commit().await
  }.await;

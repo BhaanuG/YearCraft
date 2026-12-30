@@ -5,6 +5,9 @@ pub mod cash;
 pub mod planning;
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Project {
+    pub description: String,
+    pub deadline: Option<chrono::NaiveDate>,
+    pub work: Vec<ProjectWork>,
     pub id: uuid::Uuid,
     pub name: String,
     pub revision: i64,
@@ -15,12 +18,29 @@ pub struct Project {
     pub total: i64,
 }
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct ProjectWork {
+    pub id: uuid::Uuid,
+    pub title: String,
+    pub completed: bool,
+    pub blocked_by: Option<String>,
+    pub estimate: Option<i32>,
+    pub minutes: i64,
+    pub milestone: bool,
+    pub due: Option<chrono::NaiveDate>,
+    pub finished: Option<chrono::DateTime<chrono::Utc>>,
+}
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Portfolio {
     pub projects: Vec<Project>,
     pub tasks: Vec<(uuid::Uuid, String)>,
 }
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct ProjectEdit {
+    #[serde(default)]
+    pub description: String,
+    pub deadline: Option<chrono::NaiveDate>,
+    #[serde(default)]
+    pub markers: Vec<uuid::Uuid>,
     pub id: Option<uuid::Uuid>,
     pub revision: i64,
     pub name: String,
