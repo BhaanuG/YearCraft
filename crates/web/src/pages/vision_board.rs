@@ -218,7 +218,7 @@ fn VisionGoal(
     view!{<p><a href=format!("/Goals/{}",g.id)>{g.title}</a>{format!(" · {}% recorded · {count}/{} milestones",g.progress,g.milestones.len())}</p>}
     })}
     <details><summary>"Connect a goal"</summary>
-    <label>"Linked goal"<select class="yc-select" disabled=busy on:change=move |ev|choice.set(event_target_value(&ev).parse().ok())>
+    <label>"Linked goal"<select aria-label="Linked goal" class="yc-select" disabled=busy on:change=move |ev|choice.set(event_target_value(&ev).parse().ok())>
     <option value="">"No linked goal"</option>
     {move ||goals.get().into_iter().map(|g|view!{<option value=g.id.to_string() selected=Some(g.id)==current>{g.title}</option>}).collect_view()}
     </select></label>

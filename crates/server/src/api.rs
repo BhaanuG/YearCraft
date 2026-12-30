@@ -1903,6 +1903,7 @@ pub async fn export_account_data(State(state): State<AppState>, headers: HeaderM
         'appearance',(SELECT to_jsonb(p) FROM user_environment_prefs p WHERE user_id=$1),
         'journal_entries',(SELECT jsonb_agg(j) FROM journal_entries j WHERE user_id=$1),
         'journal_versions',(SELECT jsonb_agg(j) FROM journal_versions j WHERE user_id=$1),
+        'study',(SELECT jsonb_agg(jsonb_build_object('task',id,'stage',study_stage,'until',study_until,'closed',study_closed,'previous',follows_task,'recall',recall)) FROM tasks WHERE user_id=$1 AND study_stage IS NOT NULL),
         'habit_history',(SELECT jsonb_agg(l) FROM habit_logs l WHERE user_id=$1),
         'task_templates',(SELECT jsonb_agg(t) FROM task_templates t WHERE user_id=$1),
         'planning_preferences',(SELECT to_jsonb(a) FROM planning_preferences a WHERE user_id=$1),
@@ -3299,4 +3300,47 @@ pub async fn link_vision(
  Ok(_)=>json_error(StatusCode::CONFLICT,"The card or goal is unavailable or changed. Reload to check."),
  Err(_)=>json_error(StatusCode::SERVICE_UNAVAILABLE,"Could not save goal link.")
  }
+}
+
+pub async fn study_queue(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match crate::study::queue(pool, id).await {
+        Ok(data) => Json(data).into_response(),
+        Err(_) => json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Could not load study tasks.",
+        ),
+    }
+}
+pub async fn change_study(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<yearcraft_shared::study::StudyChange>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match crate::study::change(pool, id, input).await {
+        Ok(()) => Json(json!({"ok":true})).into_response(),
+        Err(sqlx::Error::RowNotFound) => json_error(
+            StatusCode::CONFLICT,
+            "Check topic, dates and completion. Reload if this review changed.",
+        ),
+        Err(_) => json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Could not save this study plan.",
+        ),
+    }
 }

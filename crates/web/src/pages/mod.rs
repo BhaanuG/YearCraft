@@ -17,6 +17,7 @@ pub mod search;
 pub mod settings;
 pub mod signin;
 pub mod signup;
+mod study;
 pub mod today;
 pub mod vision_board;
 pub mod year_in_dots;

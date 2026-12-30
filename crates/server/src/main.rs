@@ -375,6 +375,7 @@ async fn main() {
         .route("/api/account", delete(api::delete_account))
         .route("/api/cash", get(api::cash_book).put(api::change_cash))
         .route("/api/goal-links", get(api::goal_links).put(api::save_links))
+        .route("/api/study", get(api::study_queue).put(api::change_study))
         .route("/api/projects", get(api::projects).put(api::save_project))
         .route("/api/search", post(api::search_records))
         .route("/api/calendar/export.ics", get(api::calendar_file))
@@ -551,3 +552,4 @@ mod ical;
 mod ledger;
 mod planning;
 mod schedule;
+mod study;

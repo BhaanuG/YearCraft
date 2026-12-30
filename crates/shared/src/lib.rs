@@ -66,6 +66,7 @@ pub struct LinkChoices {
 pub mod environment;
 pub mod intelligence;
 pub mod nlp;
+pub mod study;
 pub mod validation;
 pub mod wellness;
 

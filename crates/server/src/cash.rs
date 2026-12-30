@@ -9,7 +9,7 @@ use yearcraft_shared::{
     validation::validate_title,
 };
 
-async fn day(pool: &PgPool, id: Uuid) -> Result<NaiveDate, Error> {
+pub(crate) async fn day(pool: &PgPool, id: Uuid) -> Result<NaiveDate, Error> {
     sqlx::query_scalar("SELECT (now() AT TIME ZONE coalesce(e.timezone,p.timezone))::date FROM user_preferences p LEFT JOIN user_environment_prefs e USING(user_id) WHERE p.user_id=$1").bind(id).fetch_one(pool).await
 }
 
