@@ -138,8 +138,16 @@ pub fn SettingsPage() -> impl IntoView {
         if name.is_empty() {
             return;
         }
-        let amount = if amount.trim().is_empty() { "1".to_string() } else { amount.trim().to_string() };
-        let unit = if unit.trim().is_empty() { "times".to_string() } else { unit.trim().to_string() };
+        let amount = if amount.trim().is_empty() {
+            "1".to_string()
+        } else {
+            amount.trim().to_string()
+        };
+        let unit = if unit.trim().is_empty() {
+            "times".to_string()
+        } else {
+            unit.trim().to_string()
+        };
         custom_goals.update(|list| {
             list.push((name, amount, unit));
             persist_custom_goals(list);

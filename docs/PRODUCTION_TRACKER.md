@@ -58,6 +58,8 @@ P1.2 passed CI at fece506 including simultaneous contribution retries. P1.3 uses
 
 ## P2 personal planning
 
+[YearCraft CI on c72e732](https://github.com/BhaanuG/YearCraft/actions/runs/52733644309) passed the Rust, disposable PostgreSQL, WASM and Chrome checks. [CodeQL](https://github.com/BhaanuG/YearCraft/actions/runs/52733644198) completed both Rust and Actions analysis. Migration 019 removes title-bearing deadline notices on task deletion and undo. The browser journey covers 390px and 1280px viewports. These checks do not establish closed-browser push delivery.
+
 | Capability | Implementation and acceptance | Evidence and limits |
 | --- | --- | --- |
 | Adaptive ordering | Within urgency, at least three decisions over 90 days contribute a weight from −5 to +5. Reset clears learned rankings, focus windows and comparable estimates without deleting actions. | Shared weight tests. Executed actions, completed work and reached goals are separate observations. No causal attribution. |

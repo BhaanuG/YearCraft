@@ -439,7 +439,7 @@ pub fn Insights(full: bool) -> impl IntoView {
     view! {
         <Card>
             <div class="yc-card-head">
-                <h2><a href="/Insights">"Insights & next steps"</a></h2>
+                <h2><a href="/Insights.rs">"Insights & next steps"</a></h2>
                 <button class="yc-btn yc-btn-sm" on:click=move |_|reload.update(|n|*n+=1)>"Refresh"</button>
             </div>
             <super::planning::Planner full reload essential/>
@@ -482,7 +482,7 @@ pub fn Insights(full: bool) -> impl IntoView {
                     move |_|send_rec_feedback(key.clone(),"snoozed",None)
                 }>"Snooze 24h"</button>
             </div>
-            <h3 class="yc-mt-1"><a href=rec.module_href.clone()>{rec.title.clone()}</a></h3>
+            <h3 class="yc-mt-1"><a href=insight_link(&rec.module_href)>{rec.title.clone()}</a></h3>
             <p class="yc-muted yc-mt-1">{rec.observation.clone()}</p>
             <details>
                 <summary on:click={let key=rec.key.clone();move |_|send_rec_feedback(key.clone(),"viewed",None)}>"Why this suggestion?"</summary>
@@ -541,7 +541,7 @@ pub fn Insights(full: bool) -> impl IntoView {
                         };
                         let key=rec.key.clone();
                         view! {
-                            <a href=href class="yc-btn yc-btn-sm">{label}</a>
+                            <a href=insight_link(&href) class="yc-btn yc-btn-sm">{label}</a>
                             {option.map(|(kind,prompt,field,confirm)|{
                                 let input=RwSignal::new(String::new());
                                 view!{
@@ -594,5 +594,15 @@ pub fn Insights(full: bool) -> impl IntoView {
                 }).collect_view()}
             </Show>
         </Card>
+    }
+}
+
+// Stored actions use stable module identifiers. Resolve them at the navigation boundary.
+fn insight_link(path: &str) -> String {
+    match path {
+        "/Today" | "/Focus" | "/Health" | "/Goals" | "/Finances" | "/Calendar" | "/Insights" => {
+            format!("{path}.rs")
+        }
+        _ => path.to_owned(),
     }
 }

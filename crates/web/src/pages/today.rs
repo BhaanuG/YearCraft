@@ -337,7 +337,7 @@ pub fn TodayPage() -> impl IntoView {
                       <Show when=move ||plan.get().is_some_and(|d|d.hours.is_some())>
                         <button class="yc-btn" on:click=move |_|save_plan(yearcraft_shared::PlanningChange::Disable)>"Remove availability"</button>
                       </Show>
-                      <a class="yc-btn" href="/Insights">"Review suggested blocks"</a>
+                      <a class="yc-btn" href="/Insights.rs">"Review suggested blocks"</a>
                       <p class="yc-subtle">"Enter total effort including recorded focus. Leave blank to use comparable history when available."</p>
                       <For each=move ||plan.get().map(|p|p.tasks).unwrap_or_default() key=|t|(t.id,t.estimate_minutes,t.priority,t.due_date,t.prerequisite) let:t>
                        {let id=t.id;

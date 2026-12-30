@@ -88,7 +88,7 @@ pub fn Planner(full: bool, reload: RwSignal<u64>, essential: RwSignal<bool>) -> 
     <div class="yc-row-between"><h3>{format!("Today · {}",today.format("%a %d %b"))}</h3><label><input type="checkbox" bind:checked=essential/>"Essentials only"</label></div>
     {move ||lines.iter().take(if essential.get(){2}else{6}).cloned().map(|line|view!{<p>{line}</p>}).collect_view()}
     <p class="yc-subtle">{plan.today_free.map(|n|format!("{n} unbooked minutes left within saved hours, after breaks."))}</p>
-    {(plan.options.alerts&&!plan.quiet&&unread>0).then(||view!{<a href="/Insights#notices">{format!("{unread} planning updates")}</a>})}
+    {(plan.options.alerts&&!plan.quiet&&unread>0).then(||view!{<a href="/Insights.rs#notices">{format!("{unread} planning updates")}</a>})}
     }
     })}
     <Show when=move ||full&&!essential.get()>
@@ -152,7 +152,7 @@ fn download(s: &str) -> String {
 #[component]
 fn Simulation(plan: DayPlan) -> impl IntoView {
     let Some(available) = plan.week_free else {
-        return view! {<a href="/Today">"Set working hours in Today to compare plans."</a>}
+        return view! {<a href="/Today.rs">"Set working hours in Today to compare plans."</a>}
             .into_any();
     };
     let days = RwSignal::new("7".to_string());

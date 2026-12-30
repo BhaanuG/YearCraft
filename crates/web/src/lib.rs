@@ -244,14 +244,17 @@ pub fn App() -> impl IntoView {
                             if has_local {
                                 // Keep the user's most recent local Environment settings and sync them up
                                 env_ctx.apply_preferences(local.clone());
-                                let _ = api::send_json::<_, yearcraft_shared::environment::EnvironmentPreferences>(
-                                    "PUT",
-                                    "/api/preferences/environment",
-                                    &local,
+                                let _ = api::send_json::<
+                                    _,
+                                    yearcraft_shared::environment::EnvironmentPreferences,
+                                >(
+                                    "PUT", "/api/preferences/environment", &local
                                 )
                                 .await;
                             } else {
-                                if local.backdrop_opacity_pct > env_prefs.backdrop_opacity_pct && env_prefs.backdrop_opacity_pct <= 20.0 {
+                                if local.backdrop_opacity_pct > env_prefs.backdrop_opacity_pct
+                                    && env_prefs.backdrop_opacity_pct <= 20.0
+                                {
                                     env_prefs.backdrop_opacity_pct = local.backdrop_opacity_pct;
                                 }
                                 env_ctx.apply_preferences(env_prefs);

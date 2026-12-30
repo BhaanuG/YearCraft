@@ -2750,10 +2750,7 @@ pub async fn change_day_plan(
         ),
     }
 }
-pub async fn get_custom_targets(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> Response {
+pub async fn get_custom_targets(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let pool = match require_pool(&state) {
         Ok(p) => p,
         Err(r) => return r,
@@ -2762,14 +2759,13 @@ pub async fn get_custom_targets(
         Ok(u) => u,
         Err(r) => return r,
     };
-    let items: Option<serde_json::Value> = sqlx::query_scalar(
-        "SELECT items_json FROM user_custom_targets WHERE user_id = $1",
-    )
-    .bind(user_id)
-    .fetch_optional(pool)
-    .await
-    .ok()
-    .flatten();
+    let items: Option<serde_json::Value> =
+        sqlx::query_scalar("SELECT items_json FROM user_custom_targets WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_optional(pool)
+            .await
+            .ok()
+            .flatten();
     Json(items.unwrap_or_else(|| json!([]))).into_response()
 }
 
@@ -2816,7 +2812,10 @@ pub async fn save_custom_targets(
     .await
     {
         Ok(_) => Json(payload).into_response(),
-        Err(_) => json_error(StatusCode::INTERNAL_SERVER_ERROR, "Could not save custom targets."),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Could not save custom targets.",
+        ),
     }
 }
 

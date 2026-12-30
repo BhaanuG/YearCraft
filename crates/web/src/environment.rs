@@ -162,8 +162,12 @@ pub fn current_env_state(
     // Appearance modes (Always Light / Always Dark / Fixed) only customize UI surface polarity,
     // never freezing the living sun or circadian sky.
     if let Some(surface_phase) = fixed {
-        let surface =
-            resolve_environment_with_weather(local_minute_of_day(), None, Some(surface_phase), None);
+        let surface = resolve_environment_with_weather(
+            local_minute_of_day(),
+            None,
+            Some(surface_phase),
+            None,
+        );
         live.palette.bg = surface.palette.bg;
         live.palette.rail = surface.palette.rail;
         live.palette.surface = surface.palette.surface;

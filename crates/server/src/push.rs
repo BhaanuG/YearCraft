@@ -253,7 +253,7 @@ async fn process_due_reminders(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
         let payload = serde_json::json!({
             "title": format!("Year Craft · {}", prompt.kind.label()),
             "body": prompt.message,
-            "url": "/Health"
+            "url": "/Health.rs"
         })
         .to_string();
 
@@ -296,7 +296,7 @@ async fn dispatch_planning(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
         .bind(user)
         .fetch_all(pool)
         .await?;
-        let payload = r#"{"title":"YearCraft","body":"A planning update is ready to review.","url":"/Insights"}"#;
+        let payload = r#"{"title":"YearCraft","body":"A planning update is ready to review.","url":"/Insights.rs"}"#;
         let mut delivered = false;
         for (endpoint, key, auth) in targets {
             match send_encrypted_push(&endpoint, &key, &auth, payload).await {
