@@ -204,8 +204,9 @@ pub fn CalendarPage() -> impl IntoView {
         <details>
         <summary>"Export events"</summary>
         <p>"Includes saved events and reminders. Times follow the importing calendar’s local clock. Task and goal deadlines stay in YearCraft."</p>
-        <a href="/api/calendar/export.ics" download="yearcraft.ics" rel="external">"Download calendar (.ics)"</a><CalendarImport set_events/>
+        <a href="/api/calendar/export.ics" download="yearcraft.ics" rel="external">"Download calendar (.ics)"</a>
         </details>
+        <CalendarImport set_events/>
         <div class="yc-cal-layout">
             <Card>
                 <div class="yc-cal-weekdays">
