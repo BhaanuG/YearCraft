@@ -44,7 +44,7 @@ reports and have not been independently reverified for this milestone.
 | P0 action execution | Verified in disposable PostgreSQL | Task, milestone, calendar reminder, reduced habit target and later savings deadline use one transaction per version. Tests cover retries, concurrent acceptance, forced failure, rollback, undo of unchanged records and rejection after edits. The undo window is seven days. No automatic plan changes. |
 | P1 finance | Migration 011 adds a 30-day Decimal preview and P0 reminders for recorded budgets, bills and competing month-end targets. Account snapshots exclude savings. Contributions debit recorded balances atomically with a request ID. | Leap-day ordering unit test and CI concurrent retry journey. Historical net flow and expected payments are independent. Manual reconciliation, one currency and monthly or single occurrences only. Unrecorded costs limit capacity estimates. |
 | P1 scheduling and P2 focus | Scheduling CI passed at d815d8c. See P1.1 below. | Migration 017 adds recorded pauses, account checks, retry IDs and local start dates. [CI at aa6869b](https://github.com/BhaanuG/YearCraft/actions/runs/52724068901) covers recovery during pause, resume and replay. The timer stores no notes in browser recovery. |
-| P3 and P4 | Pending | Browser journeys, accessibility, offline recovery and load testing required before release. |
+| P3 and P4 | In progress | Browser journeys, accessibility, offline recovery and load testing required before release. |
 | Insights workspace | Core verified in Chrome | /Insights shows filters, active suggestions and up to 100 history entries. Home shows three. CI exercises a 390px and 1280px viewport. Broader device and accessibility testing belongs to P4. |
 | Period reviews | Migrations 008, 015 and 018. Requires scheduling consent. | Four closed periods, archive, reflections and text export. New snapshots include consented domain totals and planning accuracy where there are three comparable completions. Historical snapshots are preserved without invented backfill. |
 
@@ -75,3 +75,19 @@ P1.2 passed CI at fece506 including simultaneous contribution retries. P1.3 uses
 - Insights → Review archive & reflections includes Monday–Sunday mood labels and logged day counts on saved weekly reviews when intelligence, scheduling and wellness analysis are enabled. Summaries are calculated on read without notes. Existing reflections remain editable and exportable.
 - Settings → Environment pairs Mountain, Fern, Alpine and Terracotta with the existing light, dark and adaptive modes. Existing accounts default to Mountain.
 - Migration 20270101000021 adds account-owned data with cascade deletion. Stale revisions return conflict. Acceptance coverage in tests/insights.cjs exercises progress, reload, account isolation, check-ins, wellness withdrawal and palette persistence against the disposable CI database. Browser evidence depends on that workflow passing.
+## P3 workflow checklist
+Source inventory covers the route registry, page modules, migrations and existing product requirements. Checkmarks require end-to-end evidence. Unchecked rows include partial capabilities.
+
+| Order | Workflow and existing foundation | Acceptance still to verify |
+|---|---|---|
+| 1 | [ ] Today, planning, Focus and task links | Reload inbox, filter by due date and status, replay completion without duplicate successors, preserve deadlines through leap months. Add nested tasks, reusable templates, bulk edits, categories and recoverable deletion. |
+| 2 | [ ] Calendar month and day, projects and milestones | Compare agenda, week and year against the same commitments. Test keyboard moves, conflicts, ICS round trip, project board and archived history. |
+| 3 | [ ] Search and capture | Scope each result to the owner, filter modules, require explicit private text search, capture from keyboard and reopen the source. |
+| 4 | [ ] Learning, career and administration | Persist course and application stages, schedule revision, exam and renewal reminders, link tasks and test a missed deadline. |
+| 5 | [ ] Habit logs and wellness | Preserve scheduled rest vs skips, reorder routines, export and delete only selected wellness data. |
+| 6 | [ ] Finance and obligations | Reconcile transfers and debts against net worth, reject mixed currencies, preview CSV with duplicate rows and verify Decimal totals. |
+| 7 | [ ] Journal, vision, mountain and year history | Recover unsaved edits and old revisions, control links, access leap days by keyboard and reconcile achievements with source records. |
+| 8 | [ ] Setup, preferences and companion sync | Skip optional setup, hide modules, replay offline changes exactly once and clear private state on account switch across supported clients. |
+| 9 | [ ] Release checks | Inspect authenticated phone, tablet, laptop and desktop renders, keyboard, reduced motion, consent, authorization, CI and CodeQL against integrated main. |
+
+Task series use the prior due date as the anchor. Completing a dated repeating task creates one next occurrence, preserving project, goal, priority and estimate. Overdue series advance one occurrence at a time. Reopening retains the successor. Existing free-text notes never activate a series. Today offers a cancellable pending delete before permanent confirmation. See migration 22 and tests/insights.cjs.

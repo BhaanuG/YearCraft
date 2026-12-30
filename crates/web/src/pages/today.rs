@@ -15,6 +15,49 @@ pub fn TodayPage() -> impl IntoView {
     let today = today_naive();
     let date_label = today.format("%A, %d %B %Y").to_string();
 
+    let (tasks, set_tasks) = signal(Vec::<TaskItem>::new());
+    let filter = RwSignal::new("All".to_string());
+    let sort = RwSignal::new("Recent".to_string());
+    let query = RwSignal::new(String::new());
+    let inbox = RwSignal::new(false);
+    let saving = RwSignal::new(false);
+    let pending = RwSignal::new(None::<uuid::Uuid>);
+    let reload = move || {
+        api::spawn(async move {
+            match api::get_json::<Vec<TaskItem>>("/api/tasks").await {
+                Ok(rows) => set_tasks.set(rows),
+                Err(e) => auth.show_toast(e),
+            }
+        })
+    };
+    let visible = move || {
+        let term = query.get().trim().to_lowercase();
+        let state = filter.get();
+        let mut list = tasks.get();
+        list.retain(|t| {
+            (term.is_empty()
+                || t.title.to_lowercase().contains(&term)
+                || t.notes
+                    .as_ref()
+                    .is_some_and(|n| n.to_lowercase().contains(&term)))
+                && match state.as_str() {
+                    "Completed" => t.completed,
+                    "Open" => !t.completed,
+                    "Inbox" => !t.completed && t.due_date.is_none(),
+                    "Today" => !t.completed && t.due_date == Some(today),
+                    "Upcoming" => !t.completed && t.due_date.is_some_and(|d| d > today),
+                    "Overdue" => !t.completed && t.due_date.is_some_and(|d| d < today),
+                    _ => true,
+                }
+        });
+        match sort.get().as_str() {
+            "Due date" => list.sort_by_key(|t| (t.due_date.is_none(), t.due_date)),
+            "Priority" => list.sort_by_key(|t| std::cmp::Reverse(t.priority)),
+            "Completion" => list.sort_by_key(|t| std::cmp::Reverse(t.completed_at)),
+            _ => list.sort_by_key(|t| std::cmp::Reverse(t.created_at)),
+        }
+        list
+    };
     let plan = RwSignal::new(None::<yearcraft_shared::PlanningData>);
     let start = RwSignal::new("09:00".to_string());
     let end = RwSignal::new("17:00".to_string());
@@ -41,13 +84,13 @@ pub fn TodayPage() -> impl IntoView {
             match api::send_json::<_, serde_json::Value>("PUT", "/api/planning", &change).await {
                 Ok(_) => {
                     load_plan();
+                    reload();
                     auth.show_toast("Plan saved. Review your next block in Insights.")
                 }
                 Err(e) => auth.show_toast(e),
             }
         })
     };
-    let (tasks, set_tasks) = signal(Vec::<TaskItem>::new());
     let (task_input, set_task_input) = signal(String::new());
     let (habits, set_habits) = signal(Vec::<HabitItem>::new());
     let (habit_input, set_habit_input) = signal(String::new());
@@ -91,11 +134,7 @@ pub fn TodayPage() -> impl IntoView {
         if auth.user_id.get().is_some() {
             load_plan();
             // Fire all 5 independent requests in parallel instead of sequentially.
-            api::spawn(async move {
-                if let Ok(list) = api::get_json::<Vec<TaskItem>>("/api/tasks").await {
-                    set_tasks.set(list);
-                }
-            });
+            reload();
             api::spawn(async move {
                 if let Ok(list) =
                     api::get_json::<Vec<HabitItem>>(&format!("/api/habits?date={today}")).await
@@ -158,26 +197,42 @@ pub fn TodayPage() -> impl IntoView {
         }
         let parsed = yearcraft_shared::nlp::parse_task_input(&text, today);
         let due = parsed.due_date.unwrap_or(today);
-        let parsed_explicit = parsed.due_date.is_some();
+        if saving.get_untracked() {
+            return;
+        }
+        saving.set(true);
+        let dated = parsed.due_date.is_some() || !inbox.get();
+        let recurrence = parsed.recurrence.map(|s| {
+            match s.as_str() {
+                "daily" => "daily",
+                "monthly:last_day" => "month_end",
+                _ => "weekly",
+            }
+            .to_owned()
+        });
         let clean_title = parsed.clean_title;
         api::spawn(async move {
             let body = CreateTaskRequest {
                 title: clean_title,
-                notes: parsed.recurrence.map(|r| format!("Repeats: {r}")),
+                notes: None,
+                recurrence,
                 priority: Some(1),
-                due_date: Some(due),
+                due_date: dated.then_some(due),
             };
             match api::send_json::<_, TaskItem>("POST", "/api/tasks", &body).await {
                 Ok(t) => {
                     set_tasks.update(|l| l.insert(0, t));
                     load_plan();
                     set_task_input.set(String::new());
-                    if parsed_explicit {
+                    filter.set("All".into());
+                    query.set(String::new());
+                    if dated {
                         auth.show_toast(format!("Scheduled for {due}."));
                     }
                 }
                 Err(e) => auth.show_toast(e),
             }
+            saving.set(false);
         });
     };
 
@@ -368,9 +423,22 @@ pub fn TodayPage() -> impl IntoView {
                       </For>
                     </details>
                     <form class="yc-inline-form" on:submit=add_task>
-                        <input type="text" class="yc-input" placeholder="Add a task (e.g. 'Call mom tomorrow' or 'Pay rent last day of month')..." prop:value=task_input on:input=move |ev| set_task_input.set(event_target_value(&ev))/>
-                        <button type="submit" class="yc-btn yc-btn-primary">"Add task"</button>
+                        <input aria-label="New task" maxlength="280" required disabled=saving type="text" class="yc-input" placeholder="Add a task (e.g. 'Call mom tomorrow' or 'Pay rent last day of month')..." prop:value=task_input on:input=move |ev| set_task_input.set(event_target_value(&ev))/>
+                        <button disabled=saving type="submit" class="yc-btn yc-btn-primary">"Add task"</button>
                     </form>
+                    <label><input type="checkbox" bind:checked=inbox/>" Use Inbox for tasks without a date"</label>
+                    <p class="yc-subtle" aria-live="polite">{move ||{
+                      let parsed=yearcraft_shared::nlp::parse_task_input(&task_input.get(),today);
+                      parsed.recurrence.map(|r|format!("Repeats {} from {}. Completing it adds the next occurrence. Reopening keeps that occurrence.",r.replace(':'," "),parsed.due_date.unwrap_or(today)))
+                    }}</p>
+                    <div class="yc-inline-form">
+                    <input type="search" class="yc-input" placeholder="Find a task or #tag" aria-label="Find tasks" bind:value=query/>
+                    <select class="yc-select" aria-label="Task view" prop:value=filter on:change=move |e|filter.set(event_target_value(&e))>
+                    {["All","Open","Inbox","Today","Upcoming","Overdue","Completed"].into_iter().map(|v|view!{<option value=v>{v}</option>}).collect_view()}</select>
+                    <select class="yc-select" aria-label="Sort tasks" on:change=move |e|sort.set(event_target_value(&e))>
+                    {["Recent","Due date","Priority","Completion"].into_iter().map(|v|view!{<option value=v>{v}</option>}).collect_view()}</select>
+                    </div>
+                    {move ||(visible().is_empty()&&!tasks.get().is_empty()).then_some("No matching tasks. Try another view.")}
                     <div class="yc-mt-2">
                         <Show
                             when=move || !tasks.get().is_empty()
@@ -382,34 +450,41 @@ pub fn TodayPage() -> impl IntoView {
                             }
                         >
                             <ul class="yc-list">
-                                <For each=move || tasks.get() key=|t| (t.id, t.completed) let:task>
+                                <For each=visible key=|t| (t.id,t.completed,t.priority,t.due_date,t.title.clone()) let:task>
+                                    {let tid=task.id;
+                                    let label=if task.completed{task.completed_at.map(|v|format!("Done {}",v.with_timezone(&chrono::Local).date_naive())).unwrap_or_else(||"Done".into())}else{task.due_date.map(|v|v.to_string()).unwrap_or_else(||"Inbox".into())};
+                                    let repeat=task.recurrence.clone().unwrap_or_default().replace('_'," ");
+                                    view!{
                                     <li class="yc-task-row">
                                         <label class="yc-check-label">
                                             <input
                                                 type="checkbox"
                                                 class="yc-checkbox"
+                                                aria-label=task.title.clone()
                                                 prop:checked=task.completed
                                                 on:change=move |_| {
                                                     let tid = task.id;
                                                     let next = !task.completed;
                                                     api::spawn(async move {
                                                         if let Ok(updated) = api::send_json::<_, TaskItem>("PATCH", &format!("/api/tasks/{tid}"), &ToggleCompletedBody { completed: next }).await {
-                                                            set_tasks.update(|l| { if let Some(x) = l.iter_mut().find(|i| i.id == tid) { *x = updated; } });load_plan();
-                                                        }
+                                                            set_tasks.update(|l| { if let Some(x) = l.iter_mut().find(|i| i.id == tid) { *x = updated; } });load_plan();reload();
+                                                        }else{auth.show_toast("Could not update task. Reloading saved progress.");reload();}
                                                     });
                                                 }
                                             />
-                                            <span class=if task.completed { "yc-done" } else { "" }>{task.title.clone()}</span>
+                                            <span class=if task.completed { "yc-done" } else { "" }>{task.title.clone()}<small style="display:block">{format!("{label} · {} {repeat}",match task.priority{0=>"Low",2=>"High",_=>"Normal"})}</small></span>
                                         </label>
-                                        <button type="button" class="yc-icon-btn" aria-label="Delete task" on:click=move |_| {
-                                            let tid = task.id;
+                                        {move ||if pending.get()==Some(tid){view!{<div>
+                                        <button class="yc-btn" on:click=move |_|pending.set(None)>"Undo"</button>
+                                        <button type="button" class="yc-btn" on:click=move |_| {
                                             api::spawn(async move {
                                                 if api::send_empty("DELETE", &format!("/api/tasks/{tid}")).await.is_ok() {
-                                                    set_tasks.update(|l| l.retain(|x| x.id != tid));load_plan();
-                                                }
+                                                    set_tasks.update(|l| l.retain(|x| x.id != tid));load_plan();pending.set(None);
+                                                }else{auth.show_toast("Could not delete task.")}
                                             });
-                                        }>"×"</button>
-                                    </li>
+                                        }>"Delete permanently"</button></div>}.into_any()}else{view!{
+                                        <button class="yc-icon-btn" aria-label="Delete task" on:click=move |_|pending.set(Some(tid))>"×"</button>}.into_any()}}
+                                    </li>}}
                                 </For>
                             </ul>
                         </Show>

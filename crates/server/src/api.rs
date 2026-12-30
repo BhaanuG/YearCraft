@@ -258,8 +258,17 @@ pub async fn create_task(
         Ok(t) => t,
         Err(e) => return json_error(StatusCode::BAD_REQUEST, &e.to_string()),
     };
+    if let Some(rule) = req.recurrence.as_deref() {
+        if req.due_date.is_none() || !matches!(rule, "daily" | "weekly" | "month_end") {
+            return json_error(
+                StatusCode::BAD_REQUEST,
+                "Choose a repeat interval and first due date.",
+            );
+        }
+    }
     match yearcraft_db::create_task(
         pool,
+        req.recurrence.as_deref(),
         user_id,
         &title,
         req.notes.as_deref(),

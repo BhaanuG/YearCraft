@@ -247,7 +247,7 @@ pub async fn list_tasks(
             sqlx::query(
                 r#"
                 SELECT id, user_id, title, notes, completed, priority, due_date,
-                       completed_at, sort_order, created_at
+                       completed_at, sort_order, created_at, recurrence
                 FROM tasks
                 WHERE user_id = $1 AND due_date = $2
                 ORDER BY completed ASC, sort_order ASC, created_at DESC
@@ -262,7 +262,7 @@ pub async fn list_tasks(
             sqlx::query(
                 r#"
                 SELECT id, user_id, title, notes, completed, priority, due_date,
-                       completed_at, sort_order, created_at
+                       completed_at, sort_order, created_at, recurrence
                 FROM tasks
                 WHERE user_id = $1
                 ORDER BY completed ASC, due_date ASC NULLS LAST, created_at DESC
@@ -285,6 +285,7 @@ pub async fn list_tasks(
             priority: r.get("priority"),
             due_date: r.get("due_date"),
             completed_at: r.get("completed_at"),
+            recurrence: r.get("recurrence"),
             sort_order: r.get("sort_order"),
             created_at: r.get("created_at"),
         })
@@ -294,6 +295,7 @@ pub async fn list_tasks(
 /// Create a task strictly owned by `user_id`.
 pub async fn create_task(
     pool: &PgPool,
+    recurrence: Option<&str>,
     user_id: Uuid,
     title: &str,
     notes: Option<&str>,
@@ -302,10 +304,10 @@ pub async fn create_task(
 ) -> Result<TaskItem, sqlx::Error> {
     let r = sqlx::query(
         r#"
-        INSERT INTO tasks (user_id, title, notes, priority, due_date)
-        VALUES ($1, $2, $3, $4, $5)
+        INSERT INTO tasks (user_id, title, notes, priority, due_date, recurrence)
+        VALUES ($1, $2, $3, $4, $5, $6)
         RETURNING id, user_id, title, notes, completed, priority, due_date,
-                  completed_at, sort_order, created_at
+                  completed_at, sort_order, created_at, recurrence
         "#,
     )
     .bind(user_id)
@@ -313,6 +315,7 @@ pub async fn create_task(
     .bind(notes)
     .bind(priority.clamp(0, 2))
     .bind(due_date)
+    .bind(recurrence)
     .fetch_one(pool)
     .await?;
 
@@ -325,6 +328,7 @@ pub async fn create_task(
         priority: r.get("priority"),
         due_date: r.get("due_date"),
         completed_at: r.get("completed_at"),
+        recurrence: r.get("recurrence"),
         sort_order: r.get("sort_order"),
         created_at: r.get("created_at"),
     })
@@ -1045,7 +1049,7 @@ pub async fn update_task_completed(
             updated_at = NOW()
         WHERE id = $1 AND user_id = $2
         RETURNING id, user_id, title, notes, completed, priority, due_date,
-                  completed_at, sort_order, created_at
+                  completed_at, sort_order, created_at, recurrence
         "#,
     )
     .bind(task_id)
@@ -1063,6 +1067,7 @@ pub async fn update_task_completed(
         priority: r.get("priority"),
         due_date: r.get("due_date"),
         completed_at: r.get("completed_at"),
+        recurrence: r.get("recurrence"),
         sort_order: r.get("sort_order"),
         created_at: r.get("created_at"),
     }))

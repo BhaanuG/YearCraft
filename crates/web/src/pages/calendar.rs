@@ -77,6 +77,7 @@ pub fn CalendarPage() -> impl IntoView {
         if kind == "task" {
             api::spawn(async move {
                 let body = CreateTaskRequest {
+                    recurrence: None,
                     title: text,
                     notes: None,
                     priority: Some(1),
@@ -330,6 +331,13 @@ pub fn CalendarPage() -> impl IntoView {
                                                     )
                                                     .await
                                                     {
+                                                        if updated.recurrence.is_some() && updated.completed {
+                                                            match api::get_json::<Vec<TaskItem>>("/api/tasks").await{
+                                                              Ok(rows)=>set_tasks.set(rows),
+                                                              Err(e)=>auth.show_toast(e),
+                                                            }
+                                                            return;
+                                                        }
                                                         set_tasks.update(|l| {
                                                             if let Some(x) = l.iter_mut().find(|i| i.id == tid) {
                                                                 *x = updated;

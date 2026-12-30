@@ -108,9 +108,10 @@ async fn neon_schema_persistence_and_user_isolation() {
 
     // 5. Persistence & CRUD for tasks, mood, journal, transactions
     let today = NaiveDate::from_ymd_opt(2027, 1, 15).unwrap();
-    let task_a = yearcraft_db::create_task(&pool, user_a.id, "Write tests", None, 2, Some(today))
-        .await
-        .expect("create task A");
+    let task_a =
+        yearcraft_db::create_task(&pool, None, user_a.id, "Write tests", None, 2, Some(today))
+            .await
+            .expect("create task A");
 
     let mood_a =
         yearcraft_db::upsert_mood(&pool, user_a.id, today, MoodLevel::Radiant, Some("Great!"))

@@ -285,6 +285,7 @@ pub struct OnboardingRequest {
 /// A daily task item.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TaskItem {
+    pub recurrence: Option<String>,
     pub id: Uuid,
     pub user_id: Uuid,
     pub title: String,
@@ -299,6 +300,7 @@ pub struct TaskItem {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CreateTaskRequest {
+    pub recurrence: Option<String>,
     pub title: String,
     pub notes: Option<String>,
     pub priority: Option<i16>,
