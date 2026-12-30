@@ -240,21 +240,21 @@ pub fn FinancesPage() -> impl IntoView {
         <Card>
             <h2>"Transactions"</h2>
             <form class="yc-fin-tx-form yc-mt-2" on:submit=add_tx>
-                <div class="yc-field">
-                    <label>"Category"</label>
+                <label class="yc-field">
+                    <span>"Category"</span>
                     <input type="text" class="yc-input" placeholder="e.g. Salary, Groceries" prop:value=category on:input=move |ev| set_category.set(event_target_value(&ev))/>
-                </div>
-                <div class="yc-field">
-                    <label>"Amount"</label>
+                </label>
+                <label class="yc-field">
+                    <span>"Amount"</span>
                     <input type="text" class="yc-input yc-num" placeholder="0.00" prop:value=amount_str on:input=move |ev| set_amount_str.set(event_target_value(&ev))/>
-                </div>
-                <div class="yc-field">
-                    <label>"Type"</label>
+                </label>
+                <label class="yc-field">
+                    <span>"Type"</span>
                     <select class="yc-select" on:change=move |ev| set_is_income.set(event_target_value(&ev) == "income")>
                         <option value="income">"Income"</option>
                         <option value="expense">"Expense"</option>
                     </select>
-                </div>
+                </label>
                 <button type="submit" class="yc-btn yc-btn-primary">"Add"</button>
             </form>
             <div class="yc-mt-2">
@@ -323,22 +323,22 @@ pub fn FinancesPage() -> impl IntoView {
                     });
                 }
             >
-                <div class="yc-field">
-                    <label>"Goal"</label>
+                <label class="yc-field">
+                    <span>"Goal"</span>
                     <input required maxlength="160" class="yc-input" prop:value=name on:input=move |ev|name.set(event_target_value(&ev))/>
-                </div>
-                <div class="yc-field">
-                    <label>"Already saved"</label>
+                </label>
+                <label class="yc-field">
+                    <span>"Already saved"</span>
                     <input type="number" required min="0" step="0.01" class="yc-input yc-num" prop:value=saved on:input=move |ev|saved.set(event_target_value(&ev))/>
-                </div>
-                <div class="yc-field">
-                    <label>"Deadline (optional)"</label>
+                </label>
+                <label class="yc-field">
+                    <span>"Deadline (optional)"</span>
                     <input type="date" class="yc-input" prop:value=deadline on:input=move |ev|deadline.set(event_target_value(&ev))/>
-                </div>
-                <div class="yc-field">
-                    <label>"Target amount"</label>
+                </label>
+                <label class="yc-field">
+                    <span>"Target amount"</span>
                     <input type="number" min="0.01" step="0.01" required aria-label="Target amount" class="yc-input yc-num" placeholder="Target amount" prop:value=target_str on:input=move |ev| set_target_str.set(event_target_value(&ev))/>
-                </div>
+                </label>
                 <button type="submit" disabled=move || !ready.get() class="yc-btn yc-btn-primary yc-btn-full">"Save goal"</button>
             </form>
         </Card>
@@ -356,14 +356,14 @@ pub fn FinancesPage() -> impl IntoView {
             "Explore whether your current contribution pace meets your savings target using exact decimal arithmetic. Changes here never modify your saved records."
         </p>
         <div class="yc-fin-sim-inputs yc-mt-2">
-            <div class="yc-field">
-                <label>"Monthly contribution"</label>
+            <label class="yc-field">
+                <span>"Monthly contribution"</span>
                 <input type="text" class="yc-input yc-num" prop:value=sim_monthly on:input=move |ev| set_sim_monthly.set(event_target_value(&ev))/>
-            </div>
-            <div class="yc-field">
-                <label>"Months remaining"</label>
+            </label>
+            <label class="yc-field">
+                <span>"Months remaining"</span>
                 <input type="number" min="1" max="120" class="yc-input yc-num" prop:value=sim_months on:input=move |ev| set_sim_months.set(event_target_value(&ev))/>
-            </div>
+            </label>
         </div>
         {move || {
             let target = Decimal::from_str_exact(target_str.get().trim()).unwrap_or(Decimal::ZERO);
@@ -509,8 +509,8 @@ fn CashPlanner(currency: ReadSignal<String>, reload: RwSignal<u32>) -> impl Into
                 </p>
 
                 <div class="yc-cash-grid yc-mt-2">
-                    <div class="yc-field">
-                        <label>"Entry type"</label>
+                    <label class="yc-field">
+                        <span>"Entry type"</span>
                         <select class="yc-select" bind:value=mode>
                             <option value="account">"Account balance"</option>
                             <option value="income">"Expected income"</option>
@@ -521,55 +521,55 @@ fn CashPlanner(currency: ReadSignal<String>, reload: RwSignal<u32>) -> impl Into
                             <option value="goal">"New savings goal"</option>
                             <option value="contribution">"Savings contribution"</option>
                         </select>
-                    </div>
+                    </label>
 
                     {move || if mode.get() == "contribution" {
                         view! {
-                            <div class="yc-field">
-                                <label>"From account"</label>
+                            <label class="yc-field">
+                                <span>"From account"</span>
                                 <select class="yc-select" bind:value=account>
                                     <option value="">"Choose account"</option>
                                     {book.get().into_iter().flat_map(|b| b.accounts).map(|a| view! {
                                         <option value=a.id.to_string()>{a.name}</option>
                                     }).collect_view()}
                                 </select>
-                            </div>
-                            <div class="yc-field">
-                                <label>"To savings goal"</label>
+                            </label>
+                            <label class="yc-field">
+                                <span>"To savings goal"</span>
                                 <select class="yc-select" bind:value=goal>
                                     <option value="">"Choose goal"</option>
                                     {book.get().into_iter().flat_map(|b| b.goals).map(|a| view! {
                                         <option value=a.id.to_string()>{a.title}</option>
                                     }).collect_view()}
                                 </select>
-                            </div>
+                            </label>
                         }.into_any()
                     } else {
                         view! {
-                            <div class="yc-field">
-                                <label>"Name or budget category"</label>
+                            <label class="yc-field">
+                                <span>"Name or budget category"</span>
                                 <input class="yc-input" maxlength="80" placeholder="e.g. Checking, Rent" bind:value=name/>
-                            </div>
+                            </label>
                         }.into_any()
                     }}
 
-                    <div class="yc-field">
-                        <label>"Plan amount"</label>
+                    <label class="yc-field">
+                        <span>"Plan amount"</span>
                         <input class="yc-input yc-num" inputmode="decimal" placeholder="0.00" bind:value=amount/>
-                    </div>
+                    </label>
 
                     <Show when=move || mode.get() == "account">
-                        <div class="yc-field">
-                            <label>"Keep in reserve"</label>
+                        <label class="yc-field">
+                            <span>"Keep in reserve"</span>
                             <input class="yc-input yc-num" inputmode="decimal" placeholder="0.00" bind:value=reserve/>
-                        </div>
+                        </label>
                     </Show>
 
                     <Show when=move || matches!(mode.get().as_str(), "income" | "expense" | "subscription" | "bill" | "goal")>
-                        <div class="yc-field">
-                            <label>"First payment or target date"</label>
+                        <label class="yc-field">
+                            <span>"First payment or target date"</span>
                             <input class="yc-input" type="date" bind:value=due/>
-                        </div>
+                        </label>
                     </Show>
                 </div>
 
@@ -648,10 +648,10 @@ fn CashPlanner(currency: ReadSignal<String>, reload: RwSignal<u32>) -> impl Into
                         <p class="yc-subtle yc-mt-1">
                             "After reserves, assuming all listed payments are outstanding. Costs precede same-day income."
                         </p>
-                        <div class="yc-field yc-mt-2" style="max-width:260px">
-                            <label>"What if I set aside today? (preview only)"</label>
+                        <label class="yc-field yc-mt-2" style="max-width:260px">
+                            <span>"What if I set aside today? (preview only)"</span>
                             <input class="yc-input yc-num" bind:value=extra inputmode="decimal"/>
-                        </div>
+                        </label>
                         <p class="yc-subtle yc-num yc-mt-2" style="line-height:1.6">
                             {move || book.get().map(|b| {
                                 let Ok(v) = Decimal::from_str_exact(extra.get().trim()) else { return "Enter an amount.".into(); };
