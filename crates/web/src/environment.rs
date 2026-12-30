@@ -31,6 +31,8 @@ impl EnvironmentContext {
         let prefs = load_local_prefs();
         let weather = load_local_weather();
         let initial = current_env_state(&prefs.fixed_scene, &prefs.mode, &prefs, weather.as_ref());
+        #[cfg(feature = "hydrate")]
+        apply_environment_to_dom(&initial, &prefs);
         Self {
             scene_preference: RwSignal::new(if prefs.mode == "fixed" {
                 prefs.fixed_scene.clone()
@@ -203,6 +205,7 @@ fn save_local_prefs(prefs: &EnvironmentPreferences) {
     if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
         if let Ok(json) = serde_json::to_string(prefs) {
             let _ = storage.set_item(PREFS_STORAGE_KEY, &json);
+            let _ = storage.set_item("yc_env_saved_local", "1");
         }
     }
 }

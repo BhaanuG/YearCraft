@@ -236,12 +236,26 @@ pub fn App() -> impl IntoView {
                             )
                             .await
                         {
-                            // Preserve higher local artwork visibility if the running server still clamps to 20%
-                            let local_pct = env_ctx.prefs.get_untracked().backdrop_opacity_pct;
-                            if local_pct > env_prefs.backdrop_opacity_pct && env_prefs.backdrop_opacity_pct <= 20.0 {
-                                env_prefs.backdrop_opacity_pct = local_pct;
+                            let local = env_ctx.prefs.get_untracked();
+                            let has_local = web_sys::window()
+                                .and_then(|w| w.local_storage().ok().flatten())
+                                .and_then(|s| s.get_item("yc_env_saved_local").ok().flatten())
+                                .is_some();
+                            if has_local {
+                                // Keep the user's most recent local Environment settings and sync them up
+                                env_ctx.apply_preferences(local.clone());
+                                let _ = api::send_json::<_, yearcraft_shared::environment::EnvironmentPreferences>(
+                                    "PUT",
+                                    "/api/preferences/environment",
+                                    &local,
+                                )
+                                .await;
+                            } else {
+                                if local.backdrop_opacity_pct > env_prefs.backdrop_opacity_pct && env_prefs.backdrop_opacity_pct <= 20.0 {
+                                    env_prefs.backdrop_opacity_pct = local.backdrop_opacity_pct;
+                                }
+                                env_ctx.apply_preferences(env_prefs);
                             }
-                            env_ctx.apply_preferences(env_prefs);
                             environment::fetch_weather_if_needed(env_ctx, false);
                         }
                     });
