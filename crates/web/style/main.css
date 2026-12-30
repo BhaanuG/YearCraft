@@ -387,13 +387,33 @@ h3 {
 }
 
 /* ---- Time-of-day artwork toning ---- */
-[data-env-phase="dawn"] .yc-backdrop-img      { filter: saturate(0.82) hue-rotate(-8deg) contrast(0.96); }
-[data-env-phase="morning"] .yc-backdrop-img   { filter: saturate(0.86) brightness(1.03) contrast(0.97); }
-[data-env-phase="midday"] .yc-backdrop-img    { filter: saturate(0.80) brightness(1.05) contrast(0.96); }
-[data-env-phase="afternoon"] .yc-backdrop-img { filter: saturate(0.85) sepia(0.10) contrast(0.97); }
-[data-env-phase="sunset"] .yc-backdrop-img    { filter: saturate(0.94) sepia(0.18) contrast(0.99); }
+[data-env-phase="dawn"] .yc-backdrop-img      { filter: saturate(0.90) hue-rotate(-18deg) brightness(0.95) contrast(0.98); }
+[data-env-phase="morning"] .yc-backdrop-img   { filter: saturate(0.92) hue-rotate(4deg) brightness(1.03) contrast(0.97); }
+[data-env-phase="midday"] .yc-backdrop-img    { filter: saturate(0.96) brightness(1.08) contrast(0.99); }
+[data-env-phase="afternoon"] .yc-backdrop-img { filter: saturate(0.98) sepia(0.24) brightness(1.00) contrast(0.98); }
+[data-env-phase="sunset"] .yc-backdrop-img    { filter: saturate(1.02) sepia(0.30) hue-rotate(-12deg) contrast(1.00); }
 [data-env-phase="night"] .yc-backdrop-img,
 [data-theme="dark"] .yc-backdrop-img          { filter: saturate(0.55) brightness(0.56) contrast(1.06); }
+
+/* ---- Distinct base veil tints per phase (even when no weather condition is active) ---- */
+[data-env-phase="dawn"] .yc-backdrop-veil {
+  background: linear-gradient(180deg, rgba(178, 162, 214, 0.56) 0%, rgba(245, 200, 182, 0.44) 55%, rgba(252, 224, 198, 0.42) 100%);
+}
+[data-env-phase="morning"] .yc-backdrop-veil {
+  background: linear-gradient(180deg, rgba(152, 204, 240, 0.48) 0%, rgba(218, 238, 248, 0.36) 54%, rgba(248, 240, 208, 0.36) 100%);
+}
+[data-env-phase="midday"] .yc-backdrop-veil {
+  background: linear-gradient(180deg, rgba(108, 182, 240, 0.46) 0%, rgba(196, 228, 250, 0.34) 58%, rgba(240, 246, 250, 0.32) 100%);
+}
+[data-env-phase="afternoon"] .yc-backdrop-veil {
+  background: linear-gradient(180deg, rgba(164, 194, 214, 0.42) 0%, rgba(248, 218, 168, 0.42) 56%, rgba(248, 228, 188, 0.44) 100%);
+}
+[data-env-phase="sunset"] .yc-backdrop-veil {
+  background: linear-gradient(180deg, rgba(118, 110, 152, 0.52) 0%, rgba(238, 162, 116, 0.46) 54%, rgba(250, 206, 164, 0.42) 100%);
+}
+[data-env-phase="night"] .yc-backdrop-veil {
+  background: linear-gradient(180deg, rgba(14, 22, 42, 0.72) 0%, rgba(24, 34, 58, 0.60) 58%, rgba(16, 22, 32, 0.68) 100%);
+}
 
 /* ---- All Weather x Time-of-Day Google-Weather-inspired sky & background combinations ---- */
 /* Clear / Sunny */
