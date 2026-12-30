@@ -126,7 +126,8 @@ async fn analyse(
     prefs.wellness_enabled &= changed("wellness");
     prefs.finance_enabled &= changed("finance");
     let tasks = if prefs.scheduling_enabled {
-        db::list_tasks(pool, user_id, None).await?
+        sqlx::query_as::<_,(Uuid,String)>("SELECT id,title FROM tasks WHERE user_id=$1 AND NOT completed AND due_date<$2 ORDER BY due_date,priority DESC,id")
+            .bind(user_id).bind(today).fetch_all(pool).await?
     } else {
         vec![]
     };
@@ -165,7 +166,7 @@ async fn analyse(
         today,
         currency: &currency,
         prefs: &prefs,
-        tasks: &tasks,
+        overdue: &tasks,
         habits: &habits,
         goals: &goals,
         savings: &savings,
@@ -302,6 +303,10 @@ async fn queue_recovery() {
     apply(&pool, id, overdue, "event", Some(&day))
         .await
         .unwrap();
+    apply(&pool, id, overdue, "event", Some(&day))
+        .await
+        .unwrap();
+    assert_eq!(db::list_calendar_events(&pool, id).await.unwrap().len(), 1);
     assert!(apply(&pool, ids[1], overdue, "undo", None).await.is_err());
     apply(&pool, id, overdue, "undo", None).await.unwrap();
     apply(&pool, id, overdue, "undo", None).await.unwrap();
@@ -346,6 +351,9 @@ async fn queue_recovery() {
     );
     a.unwrap();
     b.unwrap();
+    assert!(apply(&pool, id, goal, "accepted", Some("Different task"))
+        .await
+        .is_err());
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM tasks WHERE user_id=$1")
             .bind(id)

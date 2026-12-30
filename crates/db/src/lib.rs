@@ -804,11 +804,12 @@ pub async fn create_goal(
     title: &str,
     category: &str,
     is_primary: bool,
+    target_date: Option<NaiveDate>,
 ) -> Result<Uuid, sqlx::Error> {
     let r = sqlx::query(
         r#"
-        INSERT INTO goals (user_id, title, category, is_primary)
-        VALUES ($1, $2, $3, $4)
+        INSERT INTO goals (user_id, title, category, is_primary,target_date)
+        VALUES ($1, $2, $3, $4,$5)
         RETURNING id
         "#,
     )
@@ -816,6 +817,7 @@ pub async fn create_goal(
     .bind(title)
     .bind(category)
     .bind(is_primary)
+    .bind(target_date)
     .fetch_one(pool)
     .await?;
     Ok(r.get("id"))

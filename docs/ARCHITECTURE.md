@@ -54,3 +54,21 @@ available at generation and remain unchanged after later edits. Downtime can
 leave gaps. History returns the latest snapshot per period and account export
 includes every retained snapshot. Disabling scheduling or global intelligence
 removes all period snapshots. The original tasks and sessions remain intact.
+
+## Recommendation actions
+
+Migration 009 attaches the operation, affected record ID, result snapshot, prior
+value and timestamps to the originating insight version. The API derives owner
+identity from the session. It locks the account job before locking a version.
+Source records come from the stored recommendation, never a submitted owner or
+target ID. A task or milestone can be created for a dated goal. An overdue task
+can prompt an all-day review reminder. A user can lower a weekly habit target or
+extend a dated savings plan without changing a balance. Each operation requires
+an explicit submission. Reading the explanation only records a view.
+
+The originating version is the idempotency key. Changes to a source mark that
+category dirty before commit. Replays cannot write a second time. Undo requires a
+matching result snapshot, ownership and an execution within seven days. It
+preserves subsequent edits and tasks with focus sessions. Undoing a decision
+does not delete its history. Withdrawal removes the derived action record and
+thus the undo option, while retaining user-approved tasks and other real records.

@@ -235,9 +235,19 @@ async fn neon_schema_persistence_and_user_isolation() {
     .expect("upsert health");
     assert_eq!(health.water_glasses, 6);
 
-    let goal_a = yearcraft_db::create_goal(&pool, ua.id, "Run 5K", "Health", true)
+    let goal_a = yearcraft_db::create_goal(&pool, ua.id, "Run 5K", "Health", true, Some(today))
         .await
         .expect("create goal");
+    assert_eq!(
+        yearcraft_db::list_goals(&pool, ua.id)
+            .await
+            .unwrap()
+            .iter()
+            .find(|g| g.id == goal_a)
+            .unwrap()
+            .target_date,
+        Some(today)
+    );
     assert!(yearcraft_db::update_goal_progress(&pool, ua.id, goal_a, 40)
         .await
         .unwrap());
@@ -368,7 +378,7 @@ async fn neon_schema_persistence_and_user_isolation() {
     .expect("upsert health");
     assert_eq!(health.water_glasses, 6);
 
-    let goal_a = yearcraft_db::create_goal(&pool, ua.id, "Run 5K", "Health", true)
+    let goal_a = yearcraft_db::create_goal(&pool, ua.id, "Run 5K", "Health", true, Some(today))
         .await
         .expect("create goal");
     assert!(yearcraft_db::update_goal_progress(&pool, ua.id, goal_a, 40)

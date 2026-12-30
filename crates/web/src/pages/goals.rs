@@ -11,6 +11,7 @@ pub fn GoalsPage() -> impl IntoView {
     let auth = expect_context::<AuthState>();
     let (goals, set_goals) = signal(Vec::<GoalItem>::new());
     let (title, set_title) = signal(String::new());
+    let deadline = RwSignal::new(String::new());
     let (category, set_category) = signal("Personal".to_string());
 
     Effect::new(move |_| {
@@ -39,17 +40,28 @@ pub fn GoalsPage() -> impl IntoView {
             return;
         }
         let cat = category.get();
+        let target_date = match deadline.get().as_str() {
+            "" => None,
+            raw => match raw.parse() {
+                Ok(day) => Some(day),
+                Err(_) => {
+                    auth.show_toast("Choose a valid deadline.");
+                    return;
+                }
+            },
+        };
         api::spawn(async move {
             let body = CreateGoalRequest {
                 title: t,
                 description: None,
                 category: Some(cat),
                 is_primary: Some(true),
-                target_date: None,
+                target_date,
             };
             match api::send_json::<_, CreatedId>("POST", "/api/goals", &body).await {
                 Ok(_) => {
                     set_title.set(String::new());
+                    deadline.set(String::new());
                     if let Ok(list) = api::get_json::<Vec<GoalItem>>("/api/goals").await {
                         set_goals.set(list);
                     }
@@ -71,8 +83,9 @@ pub fn GoalsPage() -> impl IntoView {
         <Card>
             <MountainJourney progress=overall/>
             <form class="yc-inline-form yc-mt-3" on:submit=add_goal>
-                <input type="text" class="yc-input" placeholder="Define a meaningful goal for 2027..." prop:value=title on:input=move |ev| set_title.set(event_target_value(&ev))/>
-                <select class="yc-select" on:change=move |ev| set_category.set(event_target_value(&ev))>
+                <input type="text" class="yc-input" required maxlength="200" aria-label="Goal title" placeholder="Define a meaningful goal…" prop:value=title on:input=move |ev| set_title.set(event_target_value(&ev))/>
+                <label>"Deadline (optional)"<input class="yc-input" type="date" min="0001-01-01" max="9999-12-31" prop:value=deadline on:input=move |ev|deadline.set(event_target_value(&ev))/></label>
+                <select aria-label="Goal category" class="yc-select" on:change=move |ev| set_category.set(event_target_value(&ev))>
                     <option>"Personal"</option>
                     <option>"Career"</option>
                     <option>"Health"</option>
@@ -116,6 +129,7 @@ pub fn GoalsPage() -> impl IntoView {
                                 {goal.title.clone()}
                             </a>
                         </h3>
+                        {goal.target_date.map(|date|view!{<p class="yc-subtle">{format!("Due {date}")}</p>})}
                         <div class="yc-row-between yc-mt-2">
                             <span class="yc-subtle">"Progress"</span>
                             <span class="yc-num" style="font-weight:600;font-size:0.84rem">{format!("{}%", goal.progress)}</span>

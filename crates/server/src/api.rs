@@ -898,10 +898,16 @@ pub async fn create_goal(
     };
     let cat = req.category.unwrap_or_else(|| "personal".into());
     let is_primary = req.is_primary.unwrap_or(false);
-    match yearcraft_db::create_goal(pool, user_id, &title, &cat, is_primary).await {
+    if req.target_date.is_some_and(|d| {
+        d < NaiveDate::from_ymd_opt(1, 1, 1).unwrap()
+            || d > NaiveDate::from_ymd_opt(9999, 12, 31).unwrap()
+    }) {
+        return json_error(StatusCode::BAD_REQUEST, "Invalid goal date.");
+    }
+    match yearcraft_db::create_goal(pool, user_id, &title, &cat, is_primary,req.target_date).await {
         Ok(id) => (
             StatusCode::CREATED,
-            Json(json!({ "id": id, "title": title, "category": cat, "progress": 0 })),
+            Json(json!({ "id": id, "title": title, "category": cat,"target_date":req.target_date, "progress": 0 })),
         )
             .into_response(),
         Err(_) => json_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed to create goal."),

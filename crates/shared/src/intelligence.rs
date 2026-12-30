@@ -3,7 +3,7 @@
 //! - Exact `rust_decimal::Decimal` arithmetic for all financial projections.
 //! - Explicit explainability, minimum sample sizes, and consent enforcement.
 
-use crate::{format_money, GoalItem, HabitItem, TaskItem};
+use crate::{format_money, GoalItem, HabitItem};
 use chrono::{Datelike, NaiveDate};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -183,7 +183,7 @@ pub struct IntelligenceInput<'a> {
     pub today: NaiveDate,
     pub currency: &'a str,
     pub prefs: &'a IntelligencePreferences,
-    pub tasks: &'a [TaskItem],
+    pub overdue: &'a [(uuid::Uuid, String)],
     pub habits: &'a [HabitItem],
     pub goals: &'a [GoalItem],
     pub savings: &'a [crate::SavingsGoal],
@@ -199,26 +199,23 @@ pub fn generate_recommendations(input: &IntelligenceInput<'_>) -> Vec<Recommenda
     }
     let mut recs = Vec::new();
 
-    // 1. Scheduling: overdue tasks & overloaded days
+    // 1. Scheduling: open tasks due before the user's local date
     if input.prefs.scheduling_enabled {
-        let overdue: Vec<&TaskItem> = input
-            .tasks
-            .iter()
-            .filter(|t| !t.completed && t.due_date.map(|d| d < input.today).unwrap_or(false))
-            .collect();
+        let overdue = input.overdue;
         if !overdue.is_empty() {
             let count = overdue.len();
-            let first_title = overdue[0].title.clone();
+            let first_title = &overdue[0].1;
             recs.push(Recommendation {
-                sources: overdue.iter().map(|t| t.id).collect(),
+                sources: overdue.iter().map(|t| t.0).collect(),
                 as_of: Some(input.today),
                 routine_limit: None,
-                key: format!("sched:overdue:{count}:{}", overdue[0].id),
+                key: format!("sched:overdue:{count}:{}", overdue[0].0),
                 category: InsightCategory::Scheduling,
                 urgency: InsightUrgency::ActionNeeded,
                 title: format!(
-                    "{count} overdue task{} need attention",
-                    if count == 1 { "" } else { "s" }
+                    "{count} overdue task{} need{} attention",
+                    if count == 1 { "" } else { "s" },
+                    if count == 1 { "s" } else { "" }
                 ),
                 observation: format!(
                     "Including \"{first_title}\", dated earlier than {}.",
@@ -439,7 +436,7 @@ mod tests {
             today: day,
             currency: "INR",
             prefs: &Default::default(),
-            tasks: &[],
+            overdue: &[],
             habits: &[],
             goals: &[],
             savings: &[goal, other],
@@ -486,7 +483,7 @@ mod tests {
             today,
             currency: "INR",
             prefs: &prefs,
-            tasks: &[],
+            overdue: &[],
             habits: &[],
             goals: &[],
             savings: &[],
@@ -503,7 +500,7 @@ mod tests {
             today,
             currency: "INR",
             prefs: &prefs,
-            tasks: &[],
+            overdue: &[],
             habits: &[],
             goals: &[],
             savings: &[],
@@ -521,7 +518,7 @@ mod tests {
             today,
             currency: "INR",
             prefs: &prefs,
-            tasks: &[],
+            overdue: &[],
             habits: &[],
             goals: &[],
             savings: &[],

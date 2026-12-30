@@ -13,3 +13,13 @@
 ## Open Security / Infra Actions
 - Production least-privilege DB role (`docs/sql/least_privilege_role.sql`) and `neondb_owner` credential rotation before public launch.
 - Optional TOTP MFA, transactional email verification, and password recovery once SMTP/Resend credentials are configured.
+
+## Recommendation retention and permissions
+
+Authorization applies to the recommendation version, its source and any
+affected row. A stale, foreign or unsupported action returns a conflict without
+revealing another account's data. Action snapshots and evidence belong to the
+same category as the source recommendation. Category withdrawal deletes that
+history. Account export includes the action history and period summaries.
+Account deletion cascades through both. Previous versions are pruned after 90
+days during successful processing. Hosting suspension delays that cleanup.

@@ -32,29 +32,37 @@ pub async fn apply(
         }
         return tx.commit().await;
     }
-    let (record, previous, category, operation) = sqlx::query_as::<
-        _,
-        (
-            sqlx::types::Json<Recommendation>,
-            String,
-            String,
-            Option<String>,
-        ),
-    >(
-        "SELECT payload,status,category,operation FROM insights WHERE user_id=$1 AND id=$2
+    let kind = if status == "accepted" { "task" } else { status };
+    // A successful write can invalidate the suggestion itself. Acknowledge only
+    // exact replays, never a different edit sent against the same version.
+    let replay=sqlx::query_scalar::<_,bool>("SELECT CASE operation
+        WHEN 'task' THEN result_snapshot->>'title'=coalesce($4,payload->'action'->>'title')
+            AND EXISTS(SELECT FROM tasks t WHERE t.user_id=$1 AND t.id=result_id AND to_jsonb(t)=result_snapshot)
+        WHEN 'milestone' THEN result_snapshot->>'title'=coalesce($4,payload->'action'->>'title')
+        WHEN 'event' THEN result_snapshot->>'event_date'=$4
+        WHEN 'routine' THEN result_snapshot->>'target_per_week'=$4
+        WHEN 'deadline' THEN result_snapshot->>'target_date'=$4 END IS TRUE
+        FROM insights WHERE user_id=$1 AND id=$2 AND operation=$3 AND undone_at IS NULL")
+        .bind(user).bind(id).bind(kind).bind(value.map(str::trim)).fetch_optional(&mut *tx).await?;
+    if let Some(same) = replay {
+        return if same {
+            Ok(())
+        } else {
+            Err(Error::RowNotFound)
+        };
+    }
+    let (record, previous, category) =
+        sqlx::query_as::<_, (sqlx::types::Json<Recommendation>, String, String)>(
+            "SELECT payload,status,category FROM insights WHERE user_id=$1 AND id=$2
         AND current_version AND valid_until>clock_timestamp() AND undone_at IS NULL
         AND (status<>'snoozed' OR snooze_until<=clock_timestamp()) FOR UPDATE",
-    )
-    .bind(user)
-    .bind(id)
-    .fetch_one(&mut *tx)
-    .await?;
-    let kind = if status == "accepted" { "task" } else { status };
+        )
+        .bind(user)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
     if dirty.iter().any(|a| a == "all" || a == &category) {
         return Err(Error::RowNotFound);
-    }
-    if operation.as_deref() == Some(kind) {
-        return Ok(());
     }
     if !matches!(previous.as_str(), "new" | "active" | "viewed" | "snoozed") {
         return Err(Error::RowNotFound);
@@ -86,7 +94,7 @@ pub async fn apply(
                 }
                 sqlx::query_as(
                     "INSERT INTO tasks AS t(user_id,title,due_date) SELECT $1,$2,$3
-                    FROM goals WHERE user_id=$1 AND id=$4 RETURNING t.id,to_jsonb(t)",
+                    FROM goals WHERE user_id=$1 AND id=$4 AND NOT EXISTS(SELECT FROM intelligence_prefs WHERE user_id=$1 AND NOT scheduling_enabled) RETURNING t.id,to_jsonb(t)",
                 )
                 .bind(user)
                 .bind(name)
