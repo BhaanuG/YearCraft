@@ -94,23 +94,32 @@ fn list_custom_poses() -> Vec<String> {
     poses
 }
 
+const ALL_STATES: &[&str] = &[
+    "idle",
+    "walking",
+    "waving",
+    "sitting",
+    "sleeping",
+    "waking_up",
+    "drinking_water",
+    "stretching",
+    "breathing",
+    "eye_rest",
+    "mood_check",
+    "thinking",
+    "encouragement",
+    "celebrating",
+    "gentle_reminder",
+    "entering",
+    "leaving",
+];
+
 #[tauri::command]
 fn resolve_custom_pose(state: String) -> Option<String> {
     let poses = list_custom_poses();
     if poses.is_empty() {
         return None;
     }
-    let want = match state.as_str() {
-        "idle" | "sitting" | "sleeping" | "breathing" | "eye_rest" => "idle",
-        "walking" | "stretching" => "running",
-        "waving" | "waking_up" => "waving",
-        "entering" | "leaving" => "flying",
-        "drinking_water" => "eating",
-        "gentle_reminder" => "playful",
-        "mood_check" | "thinking" => "thinking",
-        "celebrating" | "encouragement" => "celebrating",
-        _ => "idle",
-    };
     let find_stem = |stem: &str| {
         poses.iter().find(|f| {
             std::path::Path::new(f)
@@ -120,10 +129,31 @@ fn resolve_custom_pose(state: String) -> Option<String> {
                 .unwrap_or(false)
         })
     };
-    find_stem(want)
-        .or_else(|| find_stem("idle"))
-        .or_else(|| poses.first())
-        .map(|f| format!("./animations/custom/{f}"))
+    // 1. Exact state-name match (supports up to 17 distinct named poses)
+    if let Some(exact) = find_stem(&state) {
+        return Some(format!("./animations/custom/{exact}"));
+    }
+    // 2. Semantic alias match
+    let alias = match state.as_str() {
+        "walking" | "stretching" => "running",
+        "waving" | "waking_up" => "waving",
+        "entering" | "leaving" => "flying",
+        "drinking_water" => "eating",
+        "gentle_reminder" => "playful",
+        "mood_check" | "thinking" => "thinking",
+        "celebrating" | "encouragement" => "celebrating",
+        _ => "idle",
+    };
+    if let Some(found) = find_stem(alias) {
+        return Some(format!("./animations/custom/{found}"));
+    }
+    // 3. Deterministic 1-to-1 unique slot across ALL poses in custom/ (never repeats idle for all states)
+    let idx = ALL_STATES
+        .iter()
+        .position(|s| *s == state.as_str())
+        .unwrap_or(0);
+    let chosen = &poses[idx % poses.len()];
+    Some(format!("./animations/custom/{chosen}"))
 }
 
 #[tauri::command]
@@ -141,10 +171,14 @@ fn set_motion_state(
     motion: State<'_, motion::SharedMotion>,
     enabled: bool,
     character: String,
+    action: Option<String>,
 ) {
     if let Ok(mut m) = motion.lock() {
         m.enabled = enabled;
         m.character = character;
+        if let Some(a) = action {
+            m.action = a;
+        }
     }
 }
 

@@ -8,6 +8,7 @@ use tauri::{AppHandle, Emitter, LogicalPosition, Manager, Position};
 pub struct MotionState {
     pub enabled: bool,
     pub character: String,
+    pub action: String,
     pub paused_ticks: u32,
 }
 
@@ -16,6 +17,7 @@ impl Default for MotionState {
         Self {
             enabled: true,
             character: "sprout".to_string(),
+            action: "idle".to_string(),
             paused_ticks: 0,
         }
     }
@@ -29,7 +31,26 @@ struct Profile {
     walk: bool,
 }
 
-fn profile(char_name: &str) -> Profile {
+fn profile(char_name: &str, action: &str) -> Profile {
+    // Action-specific physics so every wellness pose moves uniquely
+    match action {
+        "sleeping" | "breathing" | "eye_rest" | "sitting" => {
+            return Profile { speed: 0.0, hop: 0.0, walk: false };
+        }
+        "entering" | "leaving" => {
+            return Profile { speed: 2.0, hop: 14.0, walk: true };
+        }
+        "celebrating" | "encouragement" => {
+            return Profile { speed: 1.5, hop: 16.0, walk: true };
+        }
+        "gentle_reminder" | "waving" => {
+            return Profile { speed: 1.2, hop: 5.0, walk: true };
+        }
+        "drinking_water" | "mood_check" | "thinking" => {
+            return Profile { speed: 0.4, hop: 1.5, walk: true };
+        }
+        _ => {}
+    }
     match char_name {
         "tiger" => Profile { speed: 2.2, hop: 2.0, walk: true },
         "rabbit" => Profile { speed: 2.8, hop: 13.0, walk: true },
@@ -49,13 +70,13 @@ pub fn spawn_motion_loop(app: AppHandle, state: SharedMotion) {
 
         loop {
             std::thread::sleep(Duration::from_millis(45));
-            let (enabled, char_name) = match state.lock() {
+            let (enabled, char_name, action) = match state.lock() {
                 Ok(mut s) => {
                     if s.paused_ticks > 0 {
                         s.paused_ticks -= 1;
                         continue;
                     }
-                    (s.enabled, s.character.clone())
+                    (s.enabled, s.character.clone(), s.action.clone())
                 }
                 Err(_) => continue,
             };
@@ -63,7 +84,7 @@ pub fn spawn_motion_loop(app: AppHandle, state: SharedMotion) {
                 base_y = None;
                 continue;
             }
-            let p = profile(&char_name);
+            let p = profile(&char_name, &action);
             if !p.walk {
                 base_y = None;
                 continue;

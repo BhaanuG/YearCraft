@@ -1,5 +1,6 @@
 //! Pure Rust full-body articulated SVG character renderer for YearCraft Desktop Companion.
 
+#[allow(dead_code)]
 pub const CHAR_ORDER: &[&str] = &["sprout", "rabbit", "lion", "tiger", "elephant", "panda", "custom"];
 
 fn accessories() -> &'static str {

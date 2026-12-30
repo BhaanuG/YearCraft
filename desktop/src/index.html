@@ -481,7 +481,8 @@
       const syncMotion = () => {
         invoke("set_motion_state", {
           enabled: !!(prefs.screenWalk && !expanded && !dragged && !inQuietHours() && prefs.intensity !== "off" && Date.now() >= prefs.mutedUntil),
-          character: prefs.character || "sprout"
+          character: prefs.character || "sprout",
+          action: svg.getAttribute("data-state") || "idle"
         }).catch(() => {});
       };
       let charIdx = 0;
@@ -538,6 +539,7 @@
         if (prefs.character === "custom") {
           renderCharacter("custom");
         }
+        syncMotion();
         if (msg) {
           bubble.textContent = msg;
           clearTimeout(cloudHideTimer);
