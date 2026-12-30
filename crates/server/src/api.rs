@@ -542,8 +542,18 @@ pub async fn toggle_habit(
         Ok(u) => u,
         Err(r) => return r,
     };
-    match yearcraft_db::toggle_habit_log(pool, user_id, habit_id, req.logged_on, req.completed)
-        .await
+    if req.skipped && req.completed {
+        return json_error(StatusCode::BAD_REQUEST, "Choose completed or skipped.");
+    }
+    match yearcraft_db::toggle_habit_log(
+        pool,
+        user_id,
+        habit_id,
+        req.logged_on,
+        req.completed,
+        req.skipped,
+    )
+    .await
     {
         Ok(true) => (StatusCode::OK, Json(json!({ "ok": true }))).into_response(),
         Ok(false) => json_error(StatusCode::NOT_FOUND, "Habit not found."),
@@ -1874,6 +1884,7 @@ pub async fn export_account_data(State(state): State<AppState>, headers: HeaderM
         'books',(SELECT jsonb_agg(b) FROM reading_books b WHERE user_id=$1),
         'balance',(SELECT jsonb_agg(b) FROM balance_weeks b WHERE user_id=$1),
         'appearance',(SELECT to_jsonb(p) FROM user_environment_prefs p WHERE user_id=$1),
+        'habit_history',(SELECT jsonb_agg(l) FROM habit_logs l WHERE user_id=$1),
         'task_templates',(SELECT jsonb_agg(t) FROM task_templates t WHERE user_id=$1),
         'planning_preferences',(SELECT to_jsonb(a) FROM planning_preferences a WHERE user_id=$1),
         'notifications',(SELECT jsonb_agg(n) FROM planning_notices n WHERE user_id=$1),
@@ -3173,4 +3184,40 @@ pub async fn import_ledger(
         Ok(rows) => ([("Cache-Control", "private, no-store")], Json(rows)).into_response(),
         Err(e) => json_error(StatusCode::BAD_REQUEST, &e),
     }
+}
+
+pub async fn plan_habit(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(habit): Path<Uuid>,
+    Json(plan): Json<yearcraft_shared::RoutinePlan>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let mut days = plan.weekdays.chars().collect::<Vec<_>>();
+    days.sort_unstable();
+    days.dedup();
+    if days.len() != plan.weekdays.len()
+        || !days.iter().all(|c| matches!(c, '1'..='7'))
+        || !(1..=days.len() as i16).contains(&plan.target)
+        || plan.routine.chars().count() > 60
+        || !(0..=999).contains(&plan.position)
+    {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "Use distinct weekdays from 1 to 7 and a target within the selected days.",
+        );
+    }
+    match sqlx::query("UPDATE habits SET weekdays=$3,routine=$4,sort_order=$5,target_per_week=$6 WHERE user_id=$1 AND id=$2 AND active")
+ .bind(id).bind(habit).bind(days.into_iter().collect::<String>()).bind(plan.routine.trim()).bind(plan.position).bind(plan.target).execute(pool).await{
+ Ok(res) if res.rows_affected()==1=>Json(json!({"ok":true})).into_response(),
+ Ok(_)=>json_error(StatusCode::NOT_FOUND,"Habit unavailable."),
+ Err(_)=>json_error(StatusCode::SERVICE_UNAVAILABLE,"Could not save routine.")
+ }
 }

@@ -395,6 +395,7 @@ async fn main() {
             patch(api::update_task).delete(api::delete_task),
         )
         .route("/api/habits", get(api::list_habits).post(api::create_habit))
+        .route("/api/habits/:id/routine", put(api::plan_habit))
         .route("/api/habits/:id/toggle", put(api::toggle_habit))
         .route("/api/habits/:id", delete(api::delete_habit))
         .route("/api/mood", get(api::list_moods).put(api::upsert_mood))

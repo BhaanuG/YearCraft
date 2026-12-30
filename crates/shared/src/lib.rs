@@ -338,6 +338,12 @@ pub struct UpdateTaskRequest {
 /// A trackable daily habit.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HabitItem {
+    pub routine: String,
+    pub weekdays: String,
+    pub scheduled_today: bool,
+    pub skipped_today: bool,
+    pub recent_skips: i64,
+    pub recent_done: i64,
     pub id: Uuid,
     pub user_id: Uuid,
     pub name: String,
@@ -361,8 +367,27 @@ pub struct CreateHabitRequest {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToggleHabitRequest {
+    #[serde(default)]
+    pub skipped: bool,
     pub logged_on: NaiveDate,
     pub completed: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RoutinePlan {
+    pub routine: String,
+    pub weekdays: String,
+    pub position: i32,
+    pub target: i16,
+}
+
+impl HabitItem {
+    pub fn needs_checkin(&self) -> bool {
+        self.scheduled_today
+            && !self.skipped_today
+            && !self.completed_today
+            && self.week_dots.iter().filter(|d| **d).count() < self.target_per_week as usize
+    }
 }
 
 /// Daily mood log entry.

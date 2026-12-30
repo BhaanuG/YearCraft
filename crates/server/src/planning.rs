@@ -222,11 +222,7 @@ pub async fn day(pool: &PgPool, id: Uuid) -> Result<DayPlan, Error> {
         if let Some(h) = yearcraft_db::list_habits(pool, id, today)
             .await?
             .into_iter()
-            .find(|h| {
-                h.active
-                    && !h.completed_today
-                    && h.week_dots.iter().filter(|x| **x).count() < h.target_per_week as usize
-            })
+            .find(|h| h.active && h.needs_checkin())
         {
             d.brief.push(format!("Optional habit · {}", h.name))
         }

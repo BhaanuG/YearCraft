@@ -192,7 +192,41 @@ pub fn TodayPage() -> impl IntoView {
     });
 
     let done_habits = move || habits.get().iter().filter(|h| h.completed_today).count();
-    let total_habits = move || habits.get().len();
+    let total_habits = move || {
+        habits.with(|rows| {
+            rows.iter()
+                .filter(|h| h.completed_today || h.needs_checkin())
+                .count()
+        })
+    };
+    let updating = RwSignal::new(false);
+    let checkin = move |id: uuid::Uuid, completed: bool, skipped: bool| {
+        if updating.get_untracked() {
+            return;
+        }
+        updating.set(true);
+        api::spawn(async move {
+            let body = ToggleHabitRequest {
+                logged_on: today,
+                completed,
+                skipped,
+            };
+            if let Err(e) = api::send_json::<_, serde_json::Value>(
+                "PUT",
+                &format!("/api/habits/{id}/toggle"),
+                &body,
+            )
+            .await
+            {
+                auth.show_toast(e)
+            }
+            match api::get_json::<Vec<HabitItem>>(&format!("/api/habits?date={today}")).await {
+                Ok(rows) => set_habits.set(rows),
+                Err(e) => auth.show_toast(e),
+            }
+            updating.set(false)
+        })
+    };
     let habit_pct = move || {
         (done_habits() * 100)
             .checked_div(total_habits())
@@ -360,7 +394,7 @@ pub fn TodayPage() -> impl IntoView {
                     })}
                 </Show>
                 <span class="yc-clock yc-num" aria-live="off" aria-label="Current time">{clock_time}</span>
-                <span class="yc-badge yc-badge-accent yc-num">{move || format!("{}% habits today", habit_pct())}</span>
+                <span class="yc-badge yc-badge-accent yc-num">{move || if total_habits()==0{"No habits due".to_owned()}else{format!("{}% habits today", habit_pct())}}</span>
             </div>
         </header>
 
@@ -549,28 +583,19 @@ pub fn TodayPage() -> impl IntoView {
                             <For
                                 each=move || {
                                     let f = habit_filter.get();
-                                    habits.get().into_iter().filter(|h| f == "all" || !h.completed_today).collect::<Vec<_>>()
+                                    habits.get().into_iter().filter(|h| f == "all" || h.needs_checkin()).collect::<Vec<_>>()
                                 }
-                                key=|h| (h.id, h.completed_today, h.current_streak)
+                                key=|h| (h.id,h.completed_today,h.skipped_today,h.target_per_week,h.routine.clone(),h.weekdays.clone(),h.sort_order)
                                 let:habit
                             >
                                 <li class="yc-task-row">
                                     <label class="yc-check-label">
-                                        <input type="checkbox" class="yc-checkbox" prop:checked=habit.completed_today on:change=move |_| {
-                                            let hid = habit.id;
-                                            let next = !habit.completed_today;
-                                            api::spawn(async move {
-                                                let body = ToggleHabitRequest { logged_on: today, completed: next };
-                                                if api::send_json::<_, serde_json::Value>("PUT", &format!("/api/habits/{hid}/toggle"), &body).await.is_ok() {
-                                                    if let Ok(list) = api::get_json::<Vec<HabitItem>>(&format!("/api/habits?date={today}")).await {
-                                                        set_habits.set(list);
-                                                    }
-                                                }
-                                            });
-                                        }/>
+                                        <input type="checkbox" class="yc-checkbox" disabled=updating prop:checked=habit.completed_today on:change=move |_|checkin(habit.id,!habit.completed_today,false)/>
                                         <span class=if habit.completed_today { "yc-done" } else { "" }>{habit.name.clone()}</span>
                                     </label>
                                     <div class="yc-row" style="gap:6px">
+                                        {(!habit.completed_today).then(||view!{<button class="yc-btn yc-btn-sm" disabled=updating on:click=move |_|checkin(habit.id,false,!habit.skipped_today)>{if habit.skipped_today{"Undo skip"}else{"Skip today"}}</button>})}
+                                        <Routine habit=habit.clone() set_habits updating/>
                                         <div class="yc-habit-dots">
                                             {habit.week_dots.iter().map(|d| view! { <span class=if *d { "yc-habit-dot done" } else { "yc-habit-dot" }></span> }).collect_view()}
                                         </div>
@@ -724,4 +749,82 @@ fn OrganizeTasks(tasks: ReadSignal<Vec<TaskItem>>, reload: Callback<()>) -> impl
     <button class="yc-btn" type="button" on:click=move |_|selected.set(Vec::new())>"Clear selection"</button>
     </fieldset><p role="status">{message}</p></form></details>
     }
+}
+
+#[component]
+fn Routine(
+    habit: HabitItem,
+    set_habits: WriteSignal<Vec<HabitItem>>,
+    updating: RwSignal<bool>,
+) -> impl IntoView {
+    let id = habit.id;
+    let name = RwSignal::new(habit.routine.clone());
+    let days = RwSignal::new(habit.weekdays.clone());
+    let position = RwSignal::new(habit.sort_order.to_string());
+    let target = RwSignal::new(habit.target_per_week.to_string());
+    let auth = expect_context::<AuthState>();
+    let save = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        if updating.get_untracked() {
+            return;
+        }
+        updating.set(true);
+        let body = yearcraft_shared::RoutinePlan {
+            routine: name.get_untracked(),
+            weekdays: days.get_untracked(),
+            position: position.get_untracked().parse().unwrap_or(-1),
+            target: target.get_untracked().parse().unwrap_or(0),
+        };
+        api::spawn(async move {
+            match api::send_json::<_, serde_json::Value>(
+                "PUT",
+                &format!("/api/habits/{id}/routine"),
+                &body,
+            )
+            .await
+            {
+                Ok(_) => match api::get_json::<Vec<HabitItem>>(&format!(
+                    "/api/habits?date={}",
+                    today_naive()
+                ))
+                .await
+                {
+                    Ok(list) => {
+                        set_habits.set(list);
+                        auth.show_toast("Routine saved.")
+                    }
+                    Err(e) => auth.show_toast(e),
+                },
+                Err(e) => auth.show_toast(e),
+            }
+            updating.set(false)
+        })
+    };
+    let status = if habit.completed_today {
+        "Done"
+    } else if habit.skipped_today {
+        "Skipped"
+    } else if !habit.scheduled_today {
+        "Rest day"
+    } else if !habit.needs_checkin() {
+        "Weekly goal met"
+    } else {
+        "Open"
+    };
+    let title = if habit.routine.is_empty() {
+        "Routine".into()
+    } else {
+        format!("{} · {}", habit.routine, habit.sort_order)
+    };
+    view! {<details>
+    <summary>{title}" · "{status}</summary>
+    <p>{format!("Last 28 days · {} completed · {} intentionally skipped",habit.recent_done,habit.recent_skips)}</p>
+    <form on:submit=save>
+    <label>"Routine name"<input class="yc-input" maxlength="60" placeholder="Morning, evening…" bind:value=name/></label>
+    <label>"Order in routine"<input class="yc-input" type="number" min="0" max="999" required bind:value=position/></label>
+    <label>"Available days (1 Monday to 7 Sunday)"<input class="yc-input" pattern="[1-7]{1,7}" required bind:value=days/></label>
+    <label>"Target in seven days"<input class="yc-input" type="number" min="1" max="7" required bind:value=target/></label>
+    <p>"Use the same name to group activities. Skips and rest days stay out of reminders."</p>
+    <button class="yc-btn" disabled=updating>"Save routine"</button>
+    </form></details>}
 }

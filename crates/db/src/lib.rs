@@ -677,6 +677,7 @@ pub async fn toggle_habit_log(
     habit_id: Uuid,
     logged_on: NaiveDate,
     completed: bool,
+    skipped: bool,
 ) -> Result<bool, sqlx::Error> {
     // Enforce ownership on the parent habit before inserting/updating the log.
     let owns = sqlx::query("SELECT 1 FROM habits WHERE id = $1 AND user_id = $2")
@@ -691,16 +692,17 @@ pub async fn toggle_habit_log(
 
     sqlx::query(
         r#"
-        INSERT INTO habit_logs (user_id, habit_id, logged_on, completed)
-        VALUES ($1, $2, $3, $4)
+        INSERT INTO habit_logs (user_id, habit_id, logged_on, completed, skipped)
+        VALUES ($1, $2, $3, $4, $5)
         ON CONFLICT (habit_id, logged_on)
-        DO UPDATE SET completed = EXCLUDED.completed
+        DO UPDATE SET completed = EXCLUDED.completed, skipped=EXCLUDED.skipped
         "#,
     )
     .bind(user_id)
     .bind(habit_id)
     .bind(logged_on)
     .bind(completed)
+    .bind(skipped)
     .execute(pool)
     .await?;
     Ok(true)
@@ -1102,13 +1104,20 @@ pub async fn list_habits(
 ) -> Result<Vec<yearcraft_shared::HabitItem>, sqlx::Error> {
     let rows = sqlx::query(
         r#"
-        SELECT id, user_id, name, icon, color, target_per_week, active, sort_order
-        FROM habits
+        SELECT id, user_id, name, icon, color, target_per_week, active, sort_order,routine,weekdays,
+               strpos(weekdays,extract(isodow FROM $2::date)::int::text)>0 AS scheduled,
+               coalesce(stats.rest,false) AS rest,stats.skips,stats.done
+        FROM habits LEFT JOIN LATERAL (
+          SELECT bool_or(skipped AND logged_on=$2) rest,count(*) FILTER(WHERE skipped) skips,
+                 count(*) FILTER(WHERE completed) done FROM habit_logs l
+          WHERE l.user_id=$1 AND l.habit_id=habits.id AND logged_on BETWEEN $2::date-27 AND $2
+        ) stats ON TRUE
         WHERE user_id = $1 AND active = TRUE
-        ORDER BY sort_order ASC, created_at ASC
+        ORDER BY routine,sort_order ASC, created_at ASC
         "#,
     )
     .bind(user_id)
+    .bind(today)
     .fetch_all(pool)
     .await?;
 
@@ -1160,6 +1169,12 @@ pub async fn list_habits(
                 .collect();
 
             yearcraft_shared::HabitItem {
+                routine: r.get("routine"),
+                weekdays: r.get("weekdays"),
+                scheduled_today: r.get("scheduled"),
+                skipped_today: r.get("rest"),
+                recent_skips: r.get("skips"),
+                recent_done: r.get("done"),
                 id: hid,
                 user_id: r.get("user_id"),
                 name: r.get("name"),
@@ -2048,7 +2063,10 @@ pub async fn get_dashboard_snapshot(
         .count() as i64;
 
     let habits = list_habits(pool, user_id, today).await?;
-    let active_habits = habits.len() as i64;
+    let active_habits = habits
+        .iter()
+        .filter(|h| h.completed_today || h.needs_checkin())
+        .count() as i64;
     let habits_done_today = habits.iter().filter(|h| h.completed_today).count() as i64;
 
     let events = list_calendar_events(pool, user_id).await?;

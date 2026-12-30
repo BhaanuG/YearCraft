@@ -326,24 +326,28 @@ pub fn generate_recommendations(input: &IntelligenceInput<'_>) -> Vec<Recommenda
 
     // 4. Habits: gentle consistency note (never punitive)
     if input.prefs.habits_enabled && !input.habits.is_empty() {
-        let open_count = input.habits.iter().filter(|h| !h.completed_today).count();
-        let total = input.habits.len();
-        if open_count == total && total >= 3 {
+        let due = input
+            .habits
+            .iter()
+            .filter(|h| h.needs_checkin())
+            .collect::<Vec<_>>();
+        let total = due.len();
+        if total >= 3 && !input.habits.iter().any(|h| h.completed_today) {
             recs.push(Recommendation {
-                sources: input.habits.iter().map(|h| h.id).collect(),
+                sources: due.iter().map(|h| h.id).collect(),
                 as_of: Some(input.today),
-                routine_limit: Some(input.habits[0].target_per_week),
+                routine_limit: Some(due[0].target_per_week),
                 key: format!(
                     "habit:gentle_start:{}:{}",
-                    input.habits[0].id, input.habits[0].target_per_week
+                    due[0].id, due[0].target_per_week
                 ),
                 category: InsightCategory::Habit,
                 urgency: InsightUrgency::Info,
                 title: "Start with one small habit today".into(),
-                observation: format!("All {total} habits are still open for today."),
+                observation: format!("{total} scheduled habits are open today."),
                 supporting_data: format!(
-                    "{total} active habits. {} has a target of {} days per week.",
-                    input.habits[0].name, input.habits[0].target_per_week
+                    "{total} scheduled habits. {} has a target of {} days per week.",
+                    due[0].name, due[0].target_per_week
                 ),
                 reason: "Small momentum matters more than perfection — pick the easiest one first."
                     .into(),

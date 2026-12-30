@@ -209,12 +209,12 @@ async fn neon_schema_persistence_and_user_isolation() {
         .await
         .expect("create habit");
     assert!(
-        yearcraft_db::toggle_habit_log(&pool, ua.id, habit_a, today, true)
+        yearcraft_db::toggle_habit_log(&pool, ua.id, habit_a, today, true, false)
             .await
             .unwrap()
     );
     assert!(
-        !yearcraft_db::toggle_habit_log(&pool, ub.id, habit_a, today, false)
+        !yearcraft_db::toggle_habit_log(&pool, ub.id, habit_a, today, false, false)
             .await
             .unwrap(),
         "IDOR: User B must not toggle User A's habit"
@@ -352,12 +352,12 @@ async fn neon_schema_persistence_and_user_isolation() {
         .await
         .expect("create habit");
     assert!(
-        yearcraft_db::toggle_habit_log(&pool, ua.id, habit_a, today, true)
+        yearcraft_db::toggle_habit_log(&pool, ua.id, habit_a, today, true, false)
             .await
             .unwrap()
     );
     assert!(
-        !yearcraft_db::toggle_habit_log(&pool, ub.id, habit_a, today, false)
+        !yearcraft_db::toggle_habit_log(&pool, ub.id, habit_a, today, false, false)
             .await
             .unwrap(),
         "IDOR: User B must not toggle User A's habit"
