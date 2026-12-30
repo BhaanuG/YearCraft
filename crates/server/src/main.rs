@@ -400,6 +400,7 @@ async fn main() {
         .route("/api/habits/:id/routine", put(api::plan_habit))
         .route("/api/habits/:id/toggle", put(api::toggle_habit))
         .route("/api/habits/:id", delete(api::delete_habit))
+        .route("/api/notes", get(api::notes).put(api::save_note))
         .route("/api/journal/history", get(api::journal_history))
         .route("/api/mood", get(api::list_moods).put(api::upsert_mood))
         .route(

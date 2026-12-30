@@ -161,6 +161,142 @@ pub fn Journal() -> impl IntoView {
     title.set(entry.title.clone());content.set(entry.content.clone());dirty.set(true);save()
     }>"Restore this version"</button></details>
     }).collect_view()}
-    </Card>
+    </Card><Notes/>
     }
+}
+
+#[component]
+fn Notes() -> impl IntoView {
+    use yearcraft_shared::Note;
+    let auth = expect_context::<AuthState>();
+    let rows = RwSignal::new(Vec::<Note>::new());
+    let status = RwSignal::new(String::new());
+    let busy = RwSignal::new(false);
+    let editing = RwSignal::new(None::<(uuid::Uuid, i64)>);
+    let query = RwSignal::new(String::new());
+    let collection = RwSignal::new(String::new());
+    let title = RwSignal::new(String::new());
+    let body = RwSignal::new(String::new());
+    let pinned = RwSignal::new(false);
+    let favorite = RwSignal::new(false);
+    let archived = RwSignal::new(false);
+    let filter = RwSignal::new("Active".to_string());
+    let loaded = RwSignal::new(false);
+    let close = move || {
+        editing.set(None);
+        title.set(String::new());
+        body.set(String::new());
+        collection.set(String::new());
+        pinned.set(false);
+        favorite.set(false);
+        archived.set(false)
+    };
+    Effect::new(move |_| {
+        auth.user_id.track();
+        close();
+        rows.set(Vec::new());
+        query.set(String::new());
+        loaded.set(false);
+        busy.set(false);
+        status.set(String::new())
+    });
+    let load = move |_| {
+        let Some(owner) = auth.user_id.get_untracked() else {
+            return;
+        };
+        busy.set(true);
+        status.set("Loading notes…".into());
+        api::spawn(async move {
+            let response = api::get_json::<Vec<Note>>("/api/notes").await;
+            if auth.user_id.get_untracked() != Some(owner) || busy.try_get_untracked().is_none() {
+                return;
+            }
+            match response {
+                Ok(notes) => {
+                    rows.set(notes);
+                    loaded.set(true);
+                    status.set(String::new())
+                }
+                Err(e) => status.set(e),
+            }
+            busy.set(false)
+        })
+    };
+    let save = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let Some(owner) = auth.user_id.get_untracked() else {
+            return;
+        };
+        let Some((id, revision)) = editing.get_untracked() else {
+            return;
+        };
+        if busy.get_untracked() {
+            return;
+        }
+        let mut n = Note {
+            id,
+            revision,
+            title: title.get().trim().into(),
+            body: body.get(),
+            collection: collection.get().trim().into(),
+            pinned: pinned.get(),
+            favorite: favorite.get(),
+            archived: archived.get(),
+        };
+        busy.set(true);
+        status.set("Saving…".into());
+        api::spawn(async move {
+            let result = api::send_json::<_, i64>("PUT", "/api/notes", &n).await;
+            if auth.user_id.get_untracked() != Some(owner) || busy.try_get_untracked().is_none() {
+                return;
+            }
+            match result {
+                Ok(rev) => {
+                    n.revision = rev;
+                    filter.set(if n.archived { "Archive" } else { "Active" }.into());
+                    query.set(String::new());
+                    rows.update(|list| {
+                        list.retain(|v| v.id != id);
+                        list.insert(0, n);
+                        list.sort_by_key(|v| !v.pinned)
+                    });
+                    close();
+                    status.set("Note saved.".into())
+                }
+                Err(e) => status.set(e),
+            }
+            busy.set(false)
+        })
+    };
+    view! {<Card><details><summary>"Private notes"</summary>
+    <p>"Search titles, collections and text here. Notes stay out of general search and recommendations. Save before leaving."</p>
+    <p role="status">{status}</p>
+    <Show when=move ||editing.with(Option::is_none)>
+    <button class="yc-btn" disabled=busy on:click=load>{move ||if loaded.get(){"Reload notes"}else{"Open notes"}}</button>
+    <Show when=move ||loaded.get()>
+    <button class="yc-btn" disabled=busy on:click=move |_|{editing.set(Some((uuid::Uuid::new_v4(),0)));status.set(String::new())}>"New note"</button>
+    <label>"Search private notes"<input type="search" class="yc-input" bind:value=query/></label>
+    <label>"Show notes"<select aria-label="Show notes" class="yc-select" bind:value=filter><option>"Active"</option><option>"Favorites"</option><option>"Archive"</option></select></label>
+    {move ||{
+    let text=query.get().trim().to_lowercase();let which=filter.get();
+    let items=rows.get().into_iter().filter(|n|n.archived==(which=="Archive")&&(which!="Favorites"||n.favorite)&&[&n.title,&n.body,&n.collection].iter().any(|s|s.to_lowercase().contains(&text))).map(|n|{
+    let label=format!("{}{} · {}",if n.pinned{"Pinned · "}else{""},n.title,n.collection);
+    view!{<li><button type="button" class="yc-btn" disabled=busy on:click=move |_|{
+    title.set(n.title.clone());body.set(n.body.clone());collection.set(n.collection.clone());favorite.set(n.favorite);pinned.set(n.pinned);archived.set(n.archived);status.set(String::new());editing.set(Some((n.id,n.revision)))
+    }>{label}</button></li>}
+    }).collect::<Vec<_>>();
+    if items.is_empty(){view!{<p>"No notes in this view."</p>}.into_any()}else{view!{<ul class="yc-list">{items}</ul>}.into_any()}
+    }}
+    </Show></Show>
+    <Show when=move ||editing.with(Option::is_some)>
+    <form on:submit=save><fieldset disabled=busy><legend>"Edit note"</legend>
+    <label>"Note title"<input class="yc-input" maxlength="160" required bind:value=title/></label>
+    <label>"Collection"<input class="yc-input" maxlength="60" bind:value=collection/></label>
+    <label>"Note text"<textarea rows="6" class="yc-input" maxlength="20000" bind:value=body/></label>
+    <label><input type="checkbox" bind:checked=pinned/>"Pin note"</label>
+    <label><input type="checkbox" bind:checked=favorite/>"Favorite note"</label>
+    <label><input type="checkbox" bind:checked=archived/>"Archive note"</label>
+    <button class="yc-btn">"Save note"</button>
+    <button class="yc-btn" type="button" on:click=move |_|{close();status.set(String::new())}>"Discard edits"</button>
+    </fieldset></form></Show></details></Card>}
 }

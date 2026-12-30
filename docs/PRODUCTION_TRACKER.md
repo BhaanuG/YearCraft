@@ -136,3 +136,7 @@ Goals supports course, exam, certification, internship and job timelines. Migrat
 
 ### Measured routines
 Migration 31 adds optional daily whole-number targets and units. Existing habits keep checkbox completion until configured. Today records the daily total by replacement. A partial total does not count as a completed day. Each measurement stores its original target and unit. Changes affect future entries, preserving past results. Existing weekly goals, weekday selection, ordered groups and skips still apply. Per-habit calendar conflict handling remains open.
+
+
+### Private notes
+Today opens notes on demand alongside the journal. Migration 32 scopes entries to their owner. Users can name collections, pin, favorite, archive, restore and search private text in memory. Notes are excluded from ordinary search and intelligence. Explicit save checks revisions and leaves conflicts in the editor. Account export includes notes and owner deletion cascades. Loading currently fetches the full note collection. Offline drafts, note version history and explicit project links remain open.

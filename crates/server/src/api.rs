@@ -1919,6 +1919,7 @@ pub async fn export_account_data(State(state): State<AppState>, headers: HeaderM
         'books',(SELECT jsonb_agg(b) FROM reading_books b WHERE user_id=$1),
         'balance',(SELECT jsonb_agg(b) FROM balance_weeks b WHERE user_id=$1),
         'appearance',(SELECT to_jsonb(p) FROM user_environment_prefs p WHERE user_id=$1),
+        'private_notes',(SELECT jsonb_agg(n) FROM private_notes n WHERE user_id=$1),
         'journal_entries',(SELECT jsonb_agg(j) FROM journal_entries j WHERE user_id=$1),
         'journal_versions',(SELECT jsonb_agg(j) FROM journal_versions j WHERE user_id=$1),
         'learning_records',(SELECT jsonb_agg(r) FROM learning_records r WHERE user_id=$1),
@@ -3403,6 +3404,74 @@ pub async fn import_calendar(
         Err(_) => json_error(
             StatusCode::SERVICE_UNAVAILABLE,
             "Import could not be confirmed. Retry the same file safely.",
+        ),
+    }
+}
+
+pub async fn notes(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, owner) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match sqlx::query_scalar::<_,sqlx::types::Json<yearcraft_shared::Note>>("SELECT to_jsonb(n)-'user_id' FROM private_notes n WHERE user_id=$1 ORDER BY pinned DESC,updated_at DESC").bind(owner).fetch_all(pool).await{
+ Ok(rows)=>([("cache-control","private, no-store")],Json(rows)).into_response(),
+ Err(_)=>json_error(StatusCode::SERVICE_UNAVAILABLE,"Unable to load notes.")
+}
+}
+pub async fn save_note(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(n): Json<yearcraft_shared::Note>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, owner) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    if n.title.trim().is_empty()
+        || n.title.chars().count() > 160
+        || n.collection.chars().count() > 60
+        || n.body.chars().count() > 20000
+        || n.revision < 0
+    {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "Provide a title up to 160 characters, collection up to 60 and note up to 20,000.",
+        );
+    }
+    let sql = if n.revision == 0 {
+        "INSERT INTO private_notes(user_id,id,title,body,collection,pinned,favorite,archived,revision) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::bigint+1) ON CONFLICT DO NOTHING RETURNING revision"
+    } else {
+        "UPDATE private_notes SET title=$3,body=$4,collection=$5,pinned=$6,favorite=$7,archived=$8,revision=revision+1,updated_at=now() WHERE user_id=$1 AND id=$2 AND revision=$9 RETURNING revision"
+    };
+    match sqlx::query_scalar::<_, i64>(sql)
+        .bind(owner)
+        .bind(n.id)
+        .bind(n.title.trim())
+        .bind(n.body)
+        .bind(n.collection.trim())
+        .bind(n.pinned)
+        .bind(n.favorite)
+        .bind(n.archived)
+        .bind(n.revision)
+        .fetch_optional(pool)
+        .await
+    {
+        Ok(Some(revision)) => Json(revision).into_response(),
+        Ok(None) => json_error(
+            StatusCode::CONFLICT,
+            "The saved note changed. Copy your edits before reloading.",
+        ),
+        Err(_) => json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Could not confirm save. Check the saved version before retrying.",
         ),
     }
 }

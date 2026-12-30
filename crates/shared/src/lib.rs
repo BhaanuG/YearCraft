@@ -850,6 +850,17 @@ pub struct ImportRequest {
     pub approved: Option<Vec<LedgerRow>>,
 }
 
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Note {
+    pub id: uuid::Uuid,
+    pub title: String,
+    pub body: String,
+    pub collection: String,
+    pub pinned: bool,
+    pub favorite: bool,
+    pub archived: bool,
+    pub revision: i64,
+}
 #[cfg(test)]
 mod tests {
     use super::*;
