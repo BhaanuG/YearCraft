@@ -50,7 +50,7 @@ reports and have not been independently reverified for this milestone.
 
 ## P1 planning milestones
 
-P1.2 passed CI at fece506 including simultaneous contribution retries. P1.3 uses migration 015 and the existing Insights worker. Goals can group tasks by project name and link one habit and one savings goal. The calendar and productive focus share the task ID. The capacity comparison assumes dedicated time within seven days and excludes unknown effort. Milestone counts supplement manual progress and newly closed reviews. Projects are labels, with no independent project lifecycle. Browser coverage includes linking, invalid duplicate IDs and consent withdrawal. Verification pending for this migration.
+P1.2 passed CI at fece506 including simultaneous contribution retries. P1.3 uses migration 015 and the existing Insights worker. Goals can group tasks by project name and link one habit and one savings goal. The calendar and productive focus share the task ID. The capacity comparison assumes dedicated time within seven days and excludes unknown effort. Milestone counts supplement manual progress and newly closed reviews. Projects are labels, with no independent project lifecycle. Browser coverage includes linking, invalid duplicate IDs and consent withdrawal. [CI run 52714190576](https://github.com/BhaanuG/YearCraft/actions/runs/52714190576) passed on 83e9864 including WASM, disposable PostgreSQL, browser connections at 390px and cross-account write rejection. The journey also uses 1280px for Insights and Finances. Independent multi-project scheduling and longer-range projections remain open.
 
 | Milestone | Implemented | Verification and limits |
 | --- | --- | --- |
