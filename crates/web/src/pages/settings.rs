@@ -79,6 +79,7 @@ pub fn SettingsPage() -> impl IntoView {
         }
     };
 
+    let edit_mode = RwSignal::new(false);
     let save_all = move |_| {
         if auth.user_id.get().is_none() {
             auth.auth_modal_open.set(true);
@@ -110,6 +111,7 @@ pub fn SettingsPage() -> impl IntoView {
             {
                 Ok(prefs) => {
                     auth.apply_prefs(prefs);
+                    edit_mode.set(false);
                     if env_saved.is_ok() {
                         auth.show_toast("Preferences & environment saved.");
                     } else {
@@ -145,8 +147,21 @@ pub fn SettingsPage() -> impl IntoView {
             <div>
                 <div class="yc-eyebrow">"Workspace"</div>
                 <h1>"Settings"</h1>
+                <p class="yc-subtle yc-mt-1">
+                    {move || if edit_mode.get() { "Editing enabled — save when ready." } else { "Read-only view. Click Edit to make changes." }}
+                </p>
             </div>
-            <button type="button" class="yc-btn yc-btn-primary" on:click=save_all>"Save changes"</button>
+            <div class="yc-row">
+                <Show
+                    when=move || edit_mode.get()
+                    fallback=move || view! {
+                        <button type="button" class="yc-btn yc-btn-primary" on:click=move |_| edit_mode.set(true)>"Edit settings"</button>
+                    }
+                >
+                    <button type="button" class="yc-btn yc-btn-ghost" on:click=move |_| edit_mode.set(false)>"Cancel"</button>
+                    <button type="button" class="yc-btn yc-btn-primary" on:click=save_all>"Save changes"</button>
+                </Show>
+            </div>
         </header>
 
         <div class="yc-settings-layout">
@@ -161,7 +176,7 @@ pub fn SettingsPage() -> impl IntoView {
                 {section_btn("account", "Data & Account")}
             </nav>
 
-            <div class="yc-settings-content">
+            <fieldset class="yc-settings-content yc-settings-fieldset" disabled=move || !edit_mode.get()>
                 <div style:display=move || if active_section.get() == "profile" { "block" } else { "none" }>
                 <Card>
                     <div id="profile" class="yc-settings-section">
@@ -832,7 +847,7 @@ pub fn SettingsPage() -> impl IntoView {
                     </div>
                 </Card>
                 </div>
-            </div>
+            </fieldset>
         </div>
     }
 }

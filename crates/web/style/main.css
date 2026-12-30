@@ -2514,3 +2514,19 @@ h3 {
   --yc-accent-soft: color-mix(in srgb, var(--yc-accent-day, #6da588) 24%, transparent);
   --yc-accent-text: #111613;
 }
+
+/* Clean reset for Google-style view-only Settings fieldset */
+.yc-settings-fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.yc-settings-fieldset:disabled {
+  opacity: 0.92;
+}
+.yc-settings-fieldset:disabled input,
+.yc-settings-fieldset:disabled select,
+.yc-settings-fieldset:disabled button {
+  cursor: default;
+}
