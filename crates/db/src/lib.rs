@@ -247,7 +247,10 @@ pub async fn list_tasks(
             sqlx::query(
                 r#"
                 SELECT id, user_id, title, notes, completed, priority, due_date,
-                       completed_at, sort_order, created_at, recurrence
+                       completed_at, sort_order, created_at, recurrence, parent_id, category, tags,
+                (SELECT coalesce(sum(f.actual_minutes),0)::bigint FROM focus_sessions f
+                 WHERE f.user_id=$1 AND f.task_id=tasks.id AND f.mode<>'break' AND f.actual_minutes>0
+                   AND f.ended_at BETWEEN f.started_at AND now()) AS focus_minutes
                 FROM tasks
                 WHERE user_id = $1 AND due_date = $2
                 ORDER BY completed ASC, sort_order ASC, created_at DESC
@@ -262,7 +265,10 @@ pub async fn list_tasks(
             sqlx::query(
                 r#"
                 SELECT id, user_id, title, notes, completed, priority, due_date,
-                       completed_at, sort_order, created_at, recurrence
+                       completed_at, sort_order, created_at, recurrence, parent_id, category, tags,
+                (SELECT coalesce(sum(f.actual_minutes),0)::bigint FROM focus_sessions f
+                 WHERE f.user_id=$1 AND f.task_id=tasks.id AND f.mode<>'break' AND f.actual_minutes>0
+                   AND f.ended_at BETWEEN f.started_at AND now()) AS focus_minutes
                 FROM tasks
                 WHERE user_id = $1
                 ORDER BY completed ASC, due_date ASC NULLS LAST, created_at DESC
@@ -286,6 +292,10 @@ pub async fn list_tasks(
             due_date: r.get("due_date"),
             completed_at: r.get("completed_at"),
             recurrence: r.get("recurrence"),
+            parent_id: r.get("parent_id"),
+            category: r.get("category"),
+            tags: r.get("tags"),
+            focus_minutes: r.get("focus_minutes"),
             sort_order: r.get("sort_order"),
             created_at: r.get("created_at"),
         })
@@ -307,7 +317,7 @@ pub async fn create_task(
         INSERT INTO tasks (user_id, title, notes, priority, due_date, recurrence)
         VALUES ($1, $2, $3, $4, $5, $6)
         RETURNING id, user_id, title, notes, completed, priority, due_date,
-                  completed_at, sort_order, created_at, recurrence
+                  completed_at, sort_order, created_at, recurrence, parent_id, category, tags, 0::bigint AS focus_minutes
         "#,
     )
     .bind(user_id)
@@ -329,6 +339,10 @@ pub async fn create_task(
         due_date: r.get("due_date"),
         completed_at: r.get("completed_at"),
         recurrence: r.get("recurrence"),
+        parent_id: r.get("parent_id"),
+        category: r.get("category"),
+        tags: r.get("tags"),
+        focus_minutes: r.get("focus_minutes"),
         sort_order: r.get("sort_order"),
         created_at: r.get("created_at"),
     })
@@ -1049,7 +1063,10 @@ pub async fn update_task_completed(
             updated_at = NOW()
         WHERE id = $1 AND user_id = $2
         RETURNING id, user_id, title, notes, completed, priority, due_date,
-                  completed_at, sort_order, created_at, recurrence
+                  completed_at, sort_order, created_at, recurrence, parent_id, category, tags,
+                  (SELECT coalesce(sum(f.actual_minutes),0)::bigint FROM focus_sessions f
+                   WHERE f.user_id=$2 AND f.task_id=$1 AND f.mode<>'break' AND f.actual_minutes>0
+                   AND f.ended_at BETWEEN f.started_at AND now()) AS focus_minutes
         "#,
     )
     .bind(task_id)
@@ -1068,6 +1085,10 @@ pub async fn update_task_completed(
         due_date: r.get("due_date"),
         completed_at: r.get("completed_at"),
         recurrence: r.get("recurrence"),
+        parent_id: r.get("parent_id"),
+        category: r.get("category"),
+        tags: r.get("tags"),
+        focus_minutes: r.get("focus_minutes"),
         sort_order: r.get("sort_order"),
         created_at: r.get("created_at"),
     }))

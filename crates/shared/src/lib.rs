@@ -66,6 +66,7 @@ pub struct TaskPlan {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct PlanningData {
+    pub templates: Vec<(Uuid, String)>,
     pub hours: Option<Hours>,
     pub tasks: Vec<TaskPlan>,
 }
@@ -74,7 +75,21 @@ pub struct PlanningData {
 pub enum PlanningChange {
     Hours(Hours),
     Task(TaskPlan),
+    SaveTemplate(Uuid),
+    UseTemplate(Uuid),
+    DeleteTemplate(Uuid),
+    Organize { ids: Vec<Uuid>, edit: TaskEdit },
     Disable,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskEdit {
+    Parent(Option<Uuid>),
+    Tags(Vec<String>),
+    Category(String),
+    Priority(i16),
+    StopRepeating,
 }
 
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
@@ -285,6 +300,10 @@ pub struct OnboardingRequest {
 /// A daily task item.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TaskItem {
+    pub parent_id: Option<Uuid>,
+    pub category: String,
+    pub tags: Vec<String>,
+    pub focus_minutes: i64,
     pub recurrence: Option<String>,
     pub id: Uuid,
     pub user_id: Uuid,

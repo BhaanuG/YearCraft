@@ -37,6 +37,10 @@ pub fn TodayPage() -> impl IntoView {
         list.retain(|t| {
             (term.is_empty()
                 || t.title.to_lowercase().contains(&term)
+                || t.category.to_lowercase().contains(&term)
+                || t.tags
+                    .iter()
+                    .any(|tag| format!("#{tag}").to_lowercase().contains(&term))
                 || t.notes
                     .as_ref()
                     .is_some_and(|n| n.to_lowercase().contains(&term)))
@@ -79,9 +83,19 @@ pub fn TodayPage() -> impl IntoView {
             }
         })
     };
+    let plan_busy = RwSignal::new(false);
+    let template_source = RwSignal::new(String::new());
     let save_plan = move |change: yearcraft_shared::PlanningChange| {
+        if plan_busy.get_untracked() {
+            auth.show_toast("Please wait for the current save.");
+            return;
+        }
+        plan_busy.set(true);
         api::spawn(async move {
-            match api::send_json::<_, serde_json::Value>("PUT", "/api/planning", &change).await {
+            let result =
+                api::send_json::<_, serde_json::Value>("PUT", "/api/planning", &change).await;
+            plan_busy.set(false);
+            match result {
                 Ok(_) => {
                     load_plan();
                     reload();
@@ -421,6 +435,20 @@ pub fn TodayPage() -> impl IntoView {
                     {["Recent","Due date","Priority","Completion"].into_iter().map(|v|view!{<option value=v>{v}</option>}).collect_view()}</select>
                     </div>
                     {move ||(visible().is_empty()&&!tasks.get().is_empty()).then_some("No matching tasks. Try another view.")}
+                    <details><summary>"Task templates"</summary>
+                    <p>"Save one template per title, with notes, tags, priority, category and estimate. Copies start in Inbox with no links or repeat schedule."</p>
+                    <label>"Template source"<select class="yc-select" on:change=move |e|template_source.set(event_target_value(&e))>
+                    <option value="">"Choose a task"</option>
+                    <For each=move ||tasks.get() key=|t|t.id let:t><option value=t.id.to_string()>{t.title}</option></For>
+                    </select></label>
+                    <button class="yc-btn" disabled=move ||plan_busy.get()||template_source.get().is_empty() on:click=move |_|if let Ok(id)=template_source.get().parse(){save_plan(yearcraft_shared::PlanningChange::SaveTemplate(id))}>"Save template"</button>
+                    {move ||plan.get().map(|data|data.templates.into_iter().map(|(id,title)|view!{
+                      <div>{title}
+                      <button class="yc-btn" disabled=plan_busy on:click=move |_|save_plan(yearcraft_shared::PlanningChange::UseTemplate(id))>"Copy to Inbox"</button>
+                      <details><summary>"Remove template"</summary><button class="yc-btn" disabled=plan_busy on:click=move |_|save_plan(yearcraft_shared::PlanningChange::DeleteTemplate(id))>"Confirm removal"</button></details></div>
+                    }).collect_view())}
+                    </details>
+                    <OrganizeTasks tasks reload=Callback::new(move |_:()|{reload();load_plan()})/>
                     <div class="yc-mt-2">
                         <Show
                             when=move || !tasks.get().is_empty()
@@ -432,10 +460,14 @@ pub fn TodayPage() -> impl IntoView {
                             }
                         >
                             <ul class="yc-list">
-                                <For each=visible key=|t| (t.id,t.completed,t.priority,t.due_date,t.title.clone()) let:task>
+                                <For each=visible key=|t| (t.id,t.completed,t.priority,t.due_date,t.title.clone(),t.parent_id,t.category.clone(),t.tags.clone(),t.focus_minutes) let:task>
                                     {let tid=task.id;
                                     let label=if task.completed{task.completed_at.map(|v|format!("Done {}",v.with_timezone(&chrono::Local).date_naive())).unwrap_or_else(||"Done".into())}else{task.due_date.map(|v|v.to_string()).unwrap_or_else(||"Inbox".into())};
                                     let repeat=task.recurrence.clone().unwrap_or_default().replace('_'," ");
+                                    let parent=task.parent_id;
+                                    let mut meta=task.tags.iter().map(|s|format!("#{s}")).collect::<Vec<_>>();
+                                    if !task.category.is_empty(){meta.insert(0,task.category.clone());}
+                                    if task.focus_minutes>0{meta.push(format!("{} min focused",task.focus_minutes));}
                                     view!{
                                     <li class="yc-task-row">
                                         <label class="yc-check-label">
@@ -454,7 +486,7 @@ pub fn TodayPage() -> impl IntoView {
                                                     });
                                                 }
                                             />
-                                            <span class=if task.completed { "yc-done" } else { "" }>{task.title.clone()}<small style="display:block">{format!("{label} · {} {repeat}",match task.priority{0=>"Low",2=>"High",_=>"Normal"})}</small></span>
+                                            <span class=if task.completed { "yc-done" } else { "" }>{move ||parent.and_then(|id|tasks.with(|rows|rows.iter().find(|r|r.id==id).map(|r|format!("{} › ",r.title))))}{task.title.clone()}<small style="display:block">{meta.join(" ")}" "{format!("{label} · {} {repeat}",match task.priority{0=>"Low",2=>"High",_=>"Normal"})}</small></span>
                                         </label>
                                         {move ||if pending.get()==Some(tid){view!{<div>
                                         <button class="yc-btn" on:click=move |_|pending.set(None)>"Undo"</button>
@@ -618,3 +650,78 @@ pub fn TodayPage() -> impl IntoView {
 }
 
 // 2. CALENDAR — Split Month Grid + Selected-Day Agenda
+
+#[component]
+fn OrganizeTasks(tasks: ReadSignal<Vec<TaskItem>>, reload: Callback<()>) -> impl IntoView {
+    use yearcraft_shared::{PlanningChange, TaskEdit};
+    let selected = RwSignal::new(Vec::<uuid::Uuid>::new());
+    let field = RwSignal::new("Category".to_owned());
+    let value = RwSignal::new(String::new());
+    let message = RwSignal::new(String::new());
+    let busy = RwSignal::new(false);
+    let submit = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let ids = selected.get_untracked();
+        if busy.get_untracked() || ids.is_empty() {
+            return;
+        }
+        let v = value.get_untracked();
+        let edit = match field.get_untracked().as_str() {
+            "Parent" => TaskEdit::Parent(v.parse().ok()),
+            "Priority" => TaskEdit::Priority(v.parse().unwrap_or(1)),
+            "Tags" => TaskEdit::Tags(
+                v.split(',')
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned)
+                    .collect(),
+            ),
+            "Stop repeating" => TaskEdit::StopRepeating,
+            _ => TaskEdit::Category(v),
+        };
+        busy.set(true);
+        api::spawn(async move {
+            match api::send_json::<_, serde_json::Value>(
+                "PUT",
+                "/api/planning",
+                &PlanningChange::Organize { ids, edit },
+            )
+            .await
+            {
+                Ok(_) => {
+                    message.set("Tasks updated.".into());
+                    selected.set(Vec::new());
+                    reload.run(());
+                }
+                Err(e) => message.set(e),
+            }
+            busy.set(false);
+        })
+    };
+    view! {
+    <details><summary>"Organize tasks"</summary>
+    <p>"Choose up to 100 tasks. Only the selected field changes. Parent links group work without changing completion."</p>
+    <form on:submit=submit><fieldset disabled=busy>
+    <legend>{move ||format!("{} selected",selected.with(Vec::len))}</legend>
+    <div style="max-height:14rem;overflow:auto">
+    <For each=move ||tasks.get() key=|t|(t.id,t.title.clone(),t.completed) let:t>
+    <label style="display:block"><input type="checkbox" aria-label=format!("Select {}",t.title)
+    prop:checked=move ||selected.with(|s|s.contains(&t.id))
+    on:change=move |_|{message.set(String::new());selected.update(|s|if s.contains(&t.id){s.retain(|id|*id!=t.id)}else{s.push(t.id)})}/>
+    {t.title}{if t.completed{" · Done"}else{""}}</label>
+    </For>
+    </div>
+    <label>"Change field"<select class="yc-select" on:change=move |e|{field.set(event_target_value(&e));value.set(String::new());message.set(String::new())}>
+    {["Category","Tags","Parent","Priority","Stop repeating"].into_iter().map(|v|view!{<option>{v}</option>}).collect_view()}</select></label>
+    {move ||match field.get().as_str(){
+    "Parent"=>view!{<label>"Parent task"<select class="yc-select" on:change=move |e|value.set(event_target_value(&e))>
+    <option value="">"No parent"</option>{move ||tasks.get().into_iter().map(|t|view!{<option value=t.id.to_string()>{t.title}</option>}).collect_view()}</select></label>}.into_any(),
+    "Priority"=>view!{<label>"New priority"<select class="yc-select" on:change=move |e|value.set(event_target_value(&e))><option value="1">"Normal"</option><option value="2">"High"</option><option value="0">"Low"</option></select></label>}.into_any(),
+    "Stop repeating"=>view!{<p>"Select open occurrences only. Future completions will no longer add tasks."</p>}.into_any(),
+    name=>view!{<label>{if name=="Tags"{"Replace tags · comma separated, up to 12"}else{"Replace category"}}<input class="yc-input" placeholder="Leave blank to clear" bind:value=value/></label>}.into_any()
+    }}
+    <button class="yc-btn" type="submit" disabled=move ||!selected.with(|v|(1..=100).contains(&v.len()))>"Apply to selected"</button>
+    <button class="yc-btn" type="button" on:click=move |_|selected.set(Vec::new())>"Clear selection"</button>
+    </fieldset><p role="status">{message}</p></form></details>
+    }
+}

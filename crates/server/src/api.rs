@@ -1870,6 +1870,7 @@ pub async fn export_account_data(State(state): State<AppState>, headers: HeaderM
         'books',(SELECT jsonb_agg(b) FROM reading_books b WHERE user_id=$1),
         'balance',(SELECT jsonb_agg(b) FROM balance_weeks b WHERE user_id=$1),
         'appearance',(SELECT to_jsonb(p) FROM user_environment_prefs p WHERE user_id=$1),
+        'task_templates',(SELECT jsonb_agg(t) FROM task_templates t WHERE user_id=$1),
         'planning_preferences',(SELECT to_jsonb(a) FROM planning_preferences a WHERE user_id=$1),
         'notifications',(SELECT jsonb_agg(n) FROM planning_notices n WHERE user_id=$1),
         'accounts',(SELECT jsonb_agg(a) FROM cash_accounts a WHERE user_id=$1),
@@ -2594,7 +2595,7 @@ pub async fn planning(State(state): State<AppState>, headers: HeaderMap) -> Resp
         Ok(u) => u,
         Err(r) => return r,
     };
-    match sqlx::query_scalar::<_,sqlx::types::Json<yearcraft_shared::PlanningData>>("SELECT jsonb_build_object('hours',(SELECT to_jsonb(h) FROM work_hours h WHERE user_id=$1),'tasks',coalesce((SELECT jsonb_agg(jsonb_build_object('id',id,'estimate_minutes',estimate_minutes,'prerequisite',prerequisite,'priority',priority,'due_date',due_date)) FROM tasks WHERE user_id=$1 AND NOT completed),'[]'))").bind(id).fetch_one(pool).await{
+    match sqlx::query_scalar::<_,sqlx::types::Json<yearcraft_shared::PlanningData>>("SELECT jsonb_build_object('templates',coalesce((SELECT jsonb_agg(jsonb_build_array(id,title) ORDER BY title) FROM task_templates WHERE user_id=$1),'[]'),'hours',(SELECT to_jsonb(h) FROM work_hours h WHERE user_id=$1),'tasks',coalesce((SELECT jsonb_agg(jsonb_build_object('id',id,'estimate_minutes',estimate_minutes,'prerequisite',prerequisite,'priority',priority,'due_date',due_date)) FROM tasks WHERE user_id=$1 AND NOT completed),'[]'))").bind(id).fetch_one(pool).await{
         Ok(v)=>Json(v.0).into_response(),Err(_)=>json_error(StatusCode::SERVICE_UNAVAILABLE,"Could not load planning details.")
     }
 }
@@ -2621,6 +2622,39 @@ pub async fn change_plan(
                 sqlx::query("INSERT INTO work_hours(user_id,starts,ends,weekdays,pause) VALUES($1,$2,$3,$4,$5) ON CONFLICT(user_id) DO UPDATE SET starts=$2,ends=$3,weekdays=$4,pause=$5").bind(id).bind(h.starts).bind(h.ends).bind(h.weekdays).bind(h.pause).execute(&mut *tx).await?;
             }
             Disable=>{sqlx::query("DELETE FROM work_hours WHERE user_id=$1").bind(id).execute(&mut *tx).await?;}
+            SaveTemplate(source)=>{
+              sqlx::query("INSERT INTO task_templates(user_id,title,notes,priority,category,tags,estimate_minutes)
+               SELECT user_id,title,notes,priority,category,tags,estimate_minutes FROM tasks WHERE user_id=$1 AND id=$2
+               ON CONFLICT(user_id,title) DO NOTHING RETURNING id").bind(id).bind(source).fetch_one(&mut *tx).await?;
+            }
+            UseTemplate(template)=>{
+              sqlx::query("INSERT INTO tasks(user_id,title,notes,priority,category,tags,estimate_minutes)
+               SELECT user_id,title,notes,priority,category,tags,estimate_minutes FROM task_templates WHERE user_id=$1 AND id=$2 RETURNING id").bind(id).bind(template).fetch_one(&mut *tx).await?;
+            }
+            DeleteTemplate(template)=>{
+              sqlx::query("DELETE FROM task_templates WHERE user_id=$1 AND id=$2 RETURNING id").bind(id).bind(template).fetch_one(&mut *tx).await?;
+            }
+            Organize{ids,edit} if (1..=100).contains(&ids.len())=>{
+              use yearcraft_shared::TaskEdit;
+              let updated=match edit {
+               TaskEdit::Parent(parent)=>sqlx::query("WITH RECURSIVE ancestors AS (
+                SELECT id,parent_id FROM tasks WHERE user_id=$1 AND id=$3
+                UNION SELECT t.id,t.parent_id FROM tasks t JOIN ancestors a ON t.id=a.parent_id WHERE t.user_id=$1)
+                UPDATE tasks SET parent_id=$3,updated_at=now() WHERE user_id=$1 AND id=ANY($2)
+                AND ($3 IS NULL OR EXISTS(SELECT FROM ancestors)) AND NOT EXISTS(SELECT FROM ancestors WHERE id=ANY($2))")
+                 .bind(id).bind(&ids).bind(parent).execute(&mut *tx).await?,
+               TaskEdit::Category(name) if name.chars().count()<=60=>sqlx::query("UPDATE tasks SET category=$3,updated_at=now() WHERE user_id=$1 AND id=ANY($2)").bind(id).bind(&ids).bind(name.trim()).execute(&mut *tx).await?,
+               TaskEdit::Tags(mut tags) if tags.len()<=12&&tags.iter().all(|s|!s.trim().is_empty()&&s.chars().count()<=32)=>{
+                 tags=tags.into_iter().map(|s|s.trim().to_lowercase()).collect();
+                 tags.sort();tags.dedup();
+                 sqlx::query("UPDATE tasks SET tags=$3,updated_at=now() WHERE user_id=$1 AND id=ANY($2)").bind(id).bind(&ids).bind(tags).execute(&mut *tx).await?
+               },
+               TaskEdit::Priority(value) if (0..=2).contains(&value)=>sqlx::query("UPDATE tasks SET priority=$3,updated_at=now() WHERE user_id=$1 AND id=ANY($2)").bind(id).bind(&ids).bind(value).execute(&mut *tx).await?,
+               TaskEdit::StopRepeating=>sqlx::query("UPDATE tasks SET recurrence=NULL,updated_at=now() WHERE user_id=$1 AND id=ANY($2) AND NOT completed").bind(id).bind(&ids).execute(&mut *tx).await?,
+               _=>return Err(sqlx::Error::RowNotFound),
+              };
+              if updated.rows_affected()!=ids.len() as u64{return Err(sqlx::Error::RowNotFound)}
+            }
             Task(t) if (0..=2).contains(&t.priority)&&t.estimate_minutes.is_none_or(|v|(1..=43200).contains(&v))=>{
                 sqlx::query("WITH RECURSIVE chain AS (SELECT id,prerequisite FROM tasks WHERE user_id=$1 AND id=$3
                   UNION SELECT t.id,t.prerequisite FROM tasks t JOIN chain ON chain.prerequisite=t.id WHERE t.user_id=$1)
@@ -2637,7 +2671,7 @@ pub async fn change_plan(
         Ok(()) => Json(json!({"ok":true})).into_response(),
         Err(sqlx::Error::RowNotFound) => json_error(
             StatusCode::BAD_REQUEST,
-            "Check availability, duration and dependencies. Circular dependencies are not allowed.",
+            "Check the selected records, values and dates. Circular dependencies or parent links are not allowed.",
         ),
         Err(_) => json_error(StatusCode::SERVICE_UNAVAILABLE, "Could not save this plan."),
     }

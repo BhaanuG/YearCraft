@@ -1,6 +1,6 @@
 -- Literal matching, no query text in URLs. Journal bodies require explicit scope.
 WITH records(area,label,details,link,extra) AS (
- SELECT 'Tasks',title,concat_ws(' · ',CASE WHEN completed THEN 'Completed' ELSE 'Open' END,due_date),'/Today.rs',notes FROM tasks WHERE user_id=$1
+ SELECT 'Tasks',title,concat_ws(' · ',CASE WHEN completed THEN 'Completed' ELSE 'Open' END,due_date),'/Today.rs',concat_ws(' ',notes,category,array_to_string(tags,' ')) FROM tasks WHERE user_id=$1
  UNION ALL SELECT 'Projects',name,CASE WHEN archived THEN 'Archived' ELSE 'Project' END,'/Goals.rs',NULL FROM projects WHERE user_id=$1
  UNION ALL SELECT 'Goals',title,concat_ws(' · ',category,target_date),'/Goals/'||id,description FROM goals WHERE user_id=$1
  UNION ALL SELECT 'Events',title,concat_ws(' · ',event_date,start_time),'/Calendar.rs',description FROM calendar_events WHERE user_id=$1
