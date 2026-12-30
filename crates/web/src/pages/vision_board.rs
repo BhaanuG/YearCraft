@@ -62,22 +62,42 @@ pub fn VisionBoardPage() -> impl IntoView {
     view! {
         <header class="yc-page-head">
             <div>
-                <div class="yc-eyebrow">"Inspiration"</div>
+                <div class="yc-eyebrow">"Life & Studio"</div>
                 <h1>"Vision Board"</h1>
+                <p class="yc-muted yc-mt-1">"Pin affirmations, places, and images that remind you what you are building toward."</p>
             </div>
-            <button type="button" class="yc-btn yc-btn-primary" on:click=move |_| set_composer_open.update(|o| *o = !*o)>
-                {move || if composer_open.get() { "Close" } else { "+ Add card" }}
-            </button>
+            <div class="yc-row">
+                <span class="yc-badge yc-num">{move || {
+                    let n = cards.get().len();
+                    if n == 1 { "1 card".to_string() } else { format!("{n} cards") }
+                }}</span>
+                <button type="button" class="yc-btn yc-btn-primary" on:click=move |_| set_composer_open.update(|o| *o = !*o)>
+                    {move || if composer_open.get() { "Close composer" } else { "+ Add card" }}
+                </button>
+            </div>
         </header>
 
         <Show when=move || composer_open.get()>
-            <Card>
-                <form class="yc-stack" on:submit=add_card>
-                    <input type="text" class="yc-input" placeholder="Title (e.g. Morning runs by the sea)" prop:value=title on:input=move |ev| set_title.set(event_target_value(&ev))/>
-                    <textarea class="yc-textarea" rows="2" placeholder="Affirmation or why this matters..." prop:value=note on:input=move |ev| set_note.set(event_target_value(&ev))></textarea>
-                    <input type="url" class="yc-input" placeholder="Optional https:// image URL" prop:value=img_url on:input=move |ev| set_img_url.set(event_target_value(&ev))/>
-                    <div class="yc-row">
+            <Card class="yc-mt-2">
+                <div class="yc-card-head">
+                    <h2>"Pin a new vision card"</h2>
+                </div>
+                <form class="yc-stack" style="gap:12px" on:submit=add_card>
+                    <div class="yc-field">
+                        <label>"Title"</label>
+                        <input type="text" class="yc-input" placeholder="e.g. Morning runs by the sea" required prop:value=title on:input=move |ev| set_title.set(event_target_value(&ev))/>
+                    </div>
+                    <div class="yc-field">
+                        <label>"Affirmation or note"</label>
+                        <textarea class="yc-textarea" rows="2" placeholder="Why this matters to you..." prop:value=note on:input=move |ev| set_note.set(event_target_value(&ev))></textarea>
+                    </div>
+                    <div class="yc-field">
+                        <label>"Image URL (optional)"</label>
+                        <input type="url" class="yc-input" placeholder="https://..." prop:value=img_url on:input=move |ev| set_img_url.set(event_target_value(&ev))/>
+                    </div>
+                    <div class="yc-row" style="gap:8px">
                         <button type="submit" class="yc-btn yc-btn-primary">"Pin to board"</button>
+                        <button type="button" class="yc-btn yc-btn-ghost" on:click=move |_| set_composer_open.set(false)>"Cancel"</button>
                     </div>
                 </form>
             </Card>
@@ -85,14 +105,22 @@ pub fn VisionBoardPage() -> impl IntoView {
 
         <Show
             when=move || !cards.get().is_empty()
-            fallback=|| view! {
-                <div class="yc-empty" style="padding:56px 24px">
-                    <div class="yc-empty-title">"Your visual compass for 2027"</div>
-                    "Pin affirmations, places, and images that remind you what you're building toward."
-                </div>
+            fallback=move || view! {
+                <Card class="yc-mt-2">
+                    <div class="yc-library-empty">
+                        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <rect x="3" y="3" width="7" height="9" rx="1"/>
+                            <rect x="14" y="3" width="7" height="5" rx="1"/>
+                            <rect x="14" y="12" width="7" height="9" rx="1"/>
+                            <rect x="3" y="16" width="7" height="5" rx="1"/>
+                        </svg>
+                        <div class="yc-library-empty-title">"Your visual compass for 2027"</div>
+                        <div class="yc-subtle">"Click + Add card above to pin your first goal, affirmation, or image."</div>
+                    </div>
+                </Card>
             }
         >
-            <div class="yc-masonry">
+            <div class="yc-masonry yc-mt-2">
                 <For each=move || cards.get() key=|c| c.id let:c>
                     <article class="yc-vision-card">
                         {if let Some(url) = c.image_url.clone().filter(|u| !u.is_empty()) {
@@ -101,9 +129,9 @@ pub fn VisionBoardPage() -> impl IntoView {
                             view! { <span></span> }.into_any()
                         }}
                         <div class="yc-vision-body">
-                            <div class="yc-row-between">
-                                <h3>{c.title.clone()}</h3>
-                                <button type="button" class="yc-icon-btn" on:click=move |_| {
+                            <div class="yc-row-between" style="align-items:flex-start;gap:8px">
+                                <h3 style="min-width:0;overflow-wrap:anywhere">{c.title.clone()}</h3>
+                                <button type="button" class="yc-icon-btn" aria-label="Remove card" style="flex-shrink:0" on:click=move |_| {
                                     let cid = c.id;
                                     api::spawn(async move {
                                         if api::send_empty("DELETE", &format!("/api/vision-board/{cid}")).await.is_ok() {
