@@ -153,12 +153,25 @@ pub fn current_env_state(
         }
     };
     let use_weather = matches!(parsed_mode, EnvironmentMode::AutoTimeWeather);
-    resolve_environment_with_weather(
-        local_minute_of_day(),
-        None,
-        fixed,
-        if use_weather { weather } else { None },
-    )
+    let effective_weather = if use_weather { weather } else { None };
+    // Sun position, sky gradient, horizon glow, stars & mist ALWAYS follow real local time.
+    let mut live =
+        resolve_environment_with_weather(local_minute_of_day(), None, None, effective_weather);
+    // Appearance modes (Always Light / Always Dark / Fixed) only customize UI surface polarity,
+    // never freezing the living sun or circadian sky.
+    if let Some(surface_phase) = fixed {
+        let surface =
+            resolve_environment_with_weather(local_minute_of_day(), None, Some(surface_phase), None);
+        live.palette.bg = surface.palette.bg;
+        live.palette.rail = surface.palette.rail;
+        live.palette.surface = surface.palette.surface;
+        live.palette.surface_subtle = surface.palette.surface_subtle;
+        live.palette.border = surface.palette.border;
+        live.palette.ink = surface.palette.ink;
+        live.palette.ink_secondary = surface.palette.ink_secondary;
+        live.palette.is_dark = surface.palette.is_dark;
+    }
+    live
 }
 
 #[cfg(feature = "hydrate")]
