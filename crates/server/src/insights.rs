@@ -205,6 +205,9 @@ async fn queue_recovery() {
         .execute(&pool)
         .await
         .unwrap();
+    sqlx::query("INSERT INTO focus_sessions(user_id,mode,actual_minutes,started_at,ended_at)
+        SELECT $1,kind,25,date_trunc('week',now())-interval '2 days',date_trunc('week',now())-interval '2 days'+interval '25 minutes'
+        FROM unnest(ARRAY['break','pomodoro']) kind").bind(id).execute(&pool).await.unwrap();
     sqlx::query("UPDATE intelligence_jobs SET lease=gen_random_uuid(), retry_at=now()+interval '1 minute' WHERE user_id=$1").bind(id).execute(&pool).await.unwrap();
     assert!(!refresh(&pool, Some(id)).await.unwrap());
     sqlx::query("UPDATE intelligence_jobs SET retry_at=now() WHERE user_id=$1")
@@ -214,6 +217,18 @@ async fn queue_recovery() {
         .unwrap();
     let (a, b) = tokio::join!(refresh(&pool, Some(id)), refresh(&pool, Some(id)));
     assert_ne!(a.unwrap(), b.unwrap());
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT focus_minutes FROM period_reviews WHERE user_id=$1 AND period='week'"
+        )
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        25
+    );
+    let hours=sqlx::query_scalar::<_,i32>("SELECT extract(epoch FROM (((d+1)::timestamp AT TIME ZONE 'America/New_York')-(d::timestamp AT TIME ZONE 'America/New_York')))::int/3600 FROM unnest(ARRAY[date '2026-03-08',date '2026-11-01']) d ORDER BY d").fetch_all(&pool).await.unwrap();
+    assert_eq!(hours, [23, 25]);
     assert_eq!(visible(&pool, id).await.unwrap().len(), 1);
     assert!(visible(&pool, ids[1]).await.unwrap().is_empty());
     let overdue = Uuid::parse_str(&visible(&pool, id).await.unwrap()[0].key).unwrap();
@@ -255,6 +270,14 @@ async fn queue_recovery() {
     assert!(visible(&pool, id).await.unwrap().is_empty());
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM insights WHERE user_id=$1")
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM period_reviews WHERE user_id=$1")
             .bind(id)
             .fetch_one(&pool)
             .await

@@ -290,6 +290,19 @@ pub fn HomePage() -> impl IntoView {
     }
 }
 
+#[derive(Clone, Default, serde::Deserialize)]
+struct History {
+    history: Vec<PastInsight>,
+    reviews: Vec<Review>,
+}
+#[derive(Clone, serde::Deserialize)]
+struct Review {
+    period: String,
+    starts_on: chrono::NaiveDate,
+    ends_before: chrono::NaiveDate,
+    completed_tasks: i64,
+    focus_minutes: i64,
+}
 #[derive(Clone, serde::Deserialize)]
 struct PastInsight {
     status: String,
@@ -301,7 +314,7 @@ struct PastInsight {
 pub fn Insights(full: bool) -> impl IntoView {
     let auth = expect_context::<AuthState>();
     let (recommendations, set_recommendations) = signal(Vec::<Recommendation>::new());
-    let history = RwSignal::new(Vec::<PastInsight>::new());
+    let history = RwSignal::new(History::default());
     let reload = RwSignal::new(0u64);
     let state = RwSignal::new("Loading insights…");
     let category = RwSignal::new(String::new());
@@ -322,7 +335,7 @@ pub fn Insights(full: bool) -> impl IntoView {
         let generation = reload.get();
         let owner = auth.user_id.get();
         set_recommendations.set(vec![]);
-        history.set(vec![]);
+        history.set(History::default());
         state.set("Loading insights…");
         if owner.is_none() {
             return;
@@ -331,9 +344,9 @@ pub fn Insights(full: bool) -> impl IntoView {
             let active =
                 api::get_json::<Vec<Recommendation>>("/api/intelligence/recommendations").await;
             let past = if full {
-                api::get_json::<Vec<PastInsight>>("/api/intelligence/history").await
+                api::get_json::<History>("/api/intelligence/history").await
             } else {
-                Ok(vec![])
+                Ok(History::default())
             };
             if auth.user_id.get_untracked() != owner
                 || reload.try_get_untracked() != Some(generation)
@@ -463,8 +476,15 @@ pub fn Insights(full: bool) -> impl IntoView {
     </For>
             </div>
             <Show when=move ||full>
+                <details class="yc-mt-2">
+                    <summary>"Completed periods"</summary>
+                    <p class="yc-muted">"Snapshots use task completion dates and focus start dates in your saved timezone. Breaks and later edits are excluded. Zero means no qualifying records at review time."</p>
+                    {move ||history.get().reviews.into_iter().map(|r|view!{
+                        <p class="yc-mt-1">{format!("Last {} · {} to {} · {} tasks completed · {} focus minutes",r.period,r.starts_on,r.ends_before.pred_opt().unwrap_or(r.ends_before),r.completed_tasks,r.focus_minutes)}</p>
+                    }).collect_view()}
+                </details>
                 <h3 class="yc-mt-2">"Recent history"</h3>
-                {move ||history.get().into_iter().filter(|h|matches(&h.payload)).map(|h|view!{
+                {move ||history.get().history.into_iter().filter(|h|matches(&h.payload)).map(|h|view!{
                     <details class="yc-mt-1">
                         <summary>{format!("{} · {} · {}",h.generated_at.date_naive(),h.status,h.payload.title)}</summary>
                         <p>{h.payload.observation}</p><p>{h.payload.supporting_data}</p><p>{h.payload.assumptions}</p>

@@ -1789,6 +1789,7 @@ pub async fn export_account_data(State(state): State<AppState>, headers: HeaderM
         "SELECT jsonb_build_object(
         'job',(SELECT to_jsonb(j)-'lease' FROM intelligence_jobs j WHERE user_id=$1),
         'preferences',(SELECT to_jsonb(p) FROM intelligence_prefs p WHERE user_id=$1),
+        'reviews',(SELECT jsonb_agg(r) FROM period_reviews r WHERE user_id=$1),
         'history',(SELECT jsonb_agg(i) FROM insights i WHERE user_id=$1),
         'feedback',(SELECT jsonb_agg(f) FROM recommendation_feedback f WHERE user_id=$1),
         'focus_sessions',(SELECT jsonb_agg(s) FROM focus_sessions s WHERE user_id=$1))",
@@ -2153,9 +2154,9 @@ pub async fn get_history(State(state): State<AppState>, headers: HeaderMap) -> R
         Ok(u) => u,
         Err(r) => return r,
     };
-    match sqlx::query_scalar::<_,serde_json::Value>("SELECT jsonb_build_object('generated_at',generated_at,'status',status,'payload',payload)
+    match sqlx::query_scalar::<_,serde_json::Value>("SELECT jsonb_build_object('reviews',coalesce((SELECT jsonb_agg(r ORDER BY ends_before DESC) FROM (SELECT DISTINCT ON(period) period,starts_on,ends_before,completed_tasks,focus_minutes FROM period_reviews WHERE user_id=$1 ORDER BY period,starts_on DESC) r),'[]'), 'history',coalesce((SELECT jsonb_agg(h) FROM (SELECT generated_at,status,payload
         FROM insights WHERE user_id=$1 AND (NOT current_version OR status NOT IN ('new','active','viewed'))
-        ORDER BY generated_at DESC,version DESC LIMIT 100").bind(id).fetch_all(pool).await{
+        ORDER BY generated_at DESC,version DESC LIMIT 100) h),'[]'))").bind(id).fetch_one(pool).await{
         Ok(rows)=>Json(rows).into_response(),
         Err(_)=>json_error(StatusCode::SERVICE_UNAVAILABLE,"History unavailable.")
     }

@@ -42,3 +42,15 @@ Wellness requires a fresh opt-in after migration because previous defaults were
 ambiguous. Preference changes invalidate cached output immediately. Journal text
 is excluded. Export includes job data without the lease, preferences, feedback
 and focus records. Account deletion cascades to the queue.
+
+## Period reviews
+
+Migration 008 captures the most recent closed calendar week (Monday start),
+month, quarter and year during successful publication. Local midnight boundaries
+are converted separately to UTC. A session counts in the period where it began.
+Only non-break sessions with positive recorded minutes and ordered timestamps
+count. Completed tasks use completed_at. These snapshots describe the records
+available at generation and remain unchanged after later edits. Downtime can
+leave gaps. History returns the latest snapshot per period and account export
+includes every retained snapshot. Disabling scheduling or global intelligence
+removes all period snapshots. The original tasks and sessions remain intact.
