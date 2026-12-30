@@ -224,6 +224,7 @@ pub fn SettingsPage() -> impl IntoView {
                 {section_btn("profile", "Profile")}
                 {section_btn("targets", "Targets & Schedule")}
                 {section_btn("appearance", "Environment")}
+                {section_btn("companion", "Companion")}
                 {section_btn("location", "Location & Weather")}
                 {section_btn("intelligence", "Intelligence")}
                 {section_btn("security", "Security")}
@@ -1039,6 +1040,156 @@ pub fn SettingsPage() -> impl IntoView {
                 </Card>
 
                 </div>
+                <div style:display=move || if active_section.get() == "companion" { "block" } else { "none" }>
+                {
+                    let companion_char = RwSignal::new({
+                        #[cfg(feature = "hydrate")]
+                        {
+                            web_sys::window()
+                                .and_then(|w| w.local_storage().ok().flatten())
+                                .and_then(|s| s.get_item("yc_wellness_character").ok().flatten())
+                                .unwrap_or_else(|| "sprout".to_string())
+                        }
+                        #[cfg(not(feature = "hydrate"))]
+                        {
+                            "sprout".to_string()
+                        }
+                    });
+                    let companion_enabled = RwSignal::new({
+                        #[cfg(feature = "hydrate")]
+                        {
+                            web_sys::window()
+                                .and_then(|w| w.local_storage().ok().flatten())
+                                .and_then(|s| s.get_item("yc_wellness_enabled").ok().flatten())
+                                .map(|v| v != "false")
+                                .unwrap_or(true)
+                        }
+                        #[cfg(not(feature = "hydrate"))]
+                        {
+                            true
+                        }
+                    });
+                    let companion_interval = RwSignal::new({
+                        #[cfg(feature = "hydrate")]
+                        {
+                            web_sys::window()
+                                .and_then(|w| w.local_storage().ok().flatten())
+                                .and_then(|s| s.get_item("yc_wellness_interval").ok().flatten())
+                                .unwrap_or_else(|| "30".to_string())
+                        }
+                        #[cfg(not(feature = "hydrate"))]
+                        {
+                            "30".to_string()
+                        }
+                    });
+                    let characters: [(&'static str, &'static str, &'static str); 6] = [
+                        ("sprout", "Sprout", "Calm botanical buddy"),
+                        ("rabbit", "Rabbit", "Gentle hopping check-ins"),
+                        ("lion", "Lion", "Warm steady encouragement"),
+                        ("tiger", "Tiger", "Focused active reminders"),
+                        ("elephant", "Elephant", "Mindful breathing & water"),
+                        ("panda", "Panda", "Relaxed quiet breaks"),
+                    ];
+                    view! {
+                        <Card>
+                            <div id="companion" class="yc-settings-section">
+                                <div class="yc-row-between" style="flex-wrap:wrap;gap:10px">
+                                    <div>
+                                        <h2>"Companion & Reminder Animations"</h2>
+                                        <p class="yc-subtle yc-mt-1">"Choose the character that pops up for water, stretching, eye rest, and breathing reminders."</p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        class="yc-btn yc-btn-sm yc-btn-primary"
+                                        on:click=move |_| {
+                                            #[cfg(feature = "hydrate")]
+                                            if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                let _ = s.set_item("yc_wellness_character", &companion_char.get_untracked());
+                                                let _ = s.set_item("yc_wellness_preview", "1");
+                                            }
+                                            auth.show_toast("Previewing reminder companion...");
+                                        }
+                                    >"Preview reminder"</button>
+                                </div>
+
+                                <div class="yc-eyebrow yc-mt-3">"Select character"</div>
+                                <div class="yc-companion-picker yc-mt-1">
+                                    {characters.into_iter().map(|(id, name, desc)| {
+                                        view! {
+                                            <button
+                                                type="button"
+                                                class=move || if companion_char.get() == id { "yc-char-card active" } else { "yc-char-card" }
+                                                aria-pressed=move || (companion_char.get() == id).to_string()
+                                                on:click=move |_| {
+                                                    companion_char.set(id.to_string());
+                                                    #[cfg(feature = "hydrate")]
+                                                    if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                        let _ = s.set_item("yc_wellness_character", id);
+                                                    }
+                                                    auth.show_toast(format!("{name} selected for reminders."));
+                                                }
+                                            >
+                                                <div class="yc-char-avatar">
+                                                    {crate::components::companion_avatar_svg(id)}
+                                                </div>
+                                                <div class="yc-char-meta">
+                                                    <strong>{name}</strong>
+                                                    <span class="yc-subtle">{desc}</span>
+                                                </div>
+                                            </button>
+                                        }
+                                    }).collect_view()}
+                                </div>
+
+                                <div class="yc-cash-grid yc-mt-3">
+                                    <div class="yc-field">
+                                        <label>"Reminder frequency"</label>
+                                        <select
+                                            class="yc-select"
+                                            prop:value=companion_interval
+                                            on:change=move |ev| {
+                                                let val = event_target_value(&ev);
+                                                companion_interval.set(val.clone());
+                                                #[cfg(feature = "hydrate")]
+                                                if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                    let _ = s.set_item("yc_wellness_interval", &val);
+                                                }
+                                                auth.show_toast("Reminder interval updated.");
+                                            }
+                                        >
+                                            <option value="15">"Every 15 minutes"</option>
+                                            <option value="30">"Every 30 minutes"</option>
+                                            <option value="45">"Every 45 minutes"</option>
+                                            <option value="60">"Every 60 minutes"</option>
+                                            <option value="90">"Every 90 minutes"</option>
+                                            <option value="120">"Every 2 hours"</option>
+                                        </select>
+                                    </div>
+                                    <div class="yc-field" style="justify-content:center">
+                                        <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer;margin-top:16px">
+                                            <input
+                                                type="checkbox"
+                                                prop:checked=companion_enabled
+                                                on:change=move |ev| {
+                                                    let checked = event_target_checked(&ev);
+                                                    companion_enabled.set(checked);
+                                                    #[cfg(feature = "hydrate")]
+                                                    if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                        let _ = s.set_item("yc_wellness_enabled", if checked { "true" } else { "false" });
+                                                    }
+                                                    auth.show_toast(if checked { "Companion reminders enabled." } else { "Companion reminders paused." });
+                                                }
+                                            />
+                                            <span>"Show scheduled reminder popups"</span>
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+                        </Card>
+                    }
+                }
+                </div>
+
                 <div style:display=move || if active_section.get() == "account" { "block" } else { "none" }>
                 {
                     let confirm_delete = RwSignal::new(false);
