@@ -148,7 +148,7 @@ pub fn SettingsPage() -> impl IntoView {
                                 let user = auth.username_slug();
                                 let now = chrono::Local::now();
                                 let url = format!(
-                                    "/Settings/{slug}/{user}/{}/{}/{}",
+                                    "/Settings/{slug}/{user}/{}/{}/{}.rs",
                                     now.format("%Y"),
                                     now.format("%B"),
                                     now.format("%d")

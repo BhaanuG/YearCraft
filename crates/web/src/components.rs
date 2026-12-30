@@ -46,7 +46,7 @@ pub fn PublicHeader() -> impl IntoView {
     view! {
         <header class="yc-public-nav">
             <div class="yc-public-nav-inner">
-                <a href="/Home" class="yc-brand" style="padding:0">
+                <a href="/Home.rs" class="yc-brand" style="padding:0">
                     <span class="yc-brand-mark" aria-hidden="true">
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M3 19l6-10 4 6 3-5 5 9"/>
@@ -56,8 +56,8 @@ pub fn PublicHeader() -> impl IntoView {
                     <span class="yc-brand-year">"2027"</span>
                 </a>
                 <nav class="yc-row" aria-label="Public navigation">
-                    <a href="/Sign-In" class="yc-btn yc-btn-sm">"Sign in"</a>
-                    <a href="/Sign-Up" class="yc-btn yc-btn-sm yc-btn-primary">"Create account"</a>
+                    <a href="/Sign-In.rs" class="yc-btn yc-btn-sm">"Sign in"</a>
+                    <a href="/Sign-Up.rs" class="yc-btn yc-btn-sm yc-btn-primary">"Create account"</a>
                 </nav>
             </div>
         </header>
@@ -86,9 +86,9 @@ pub fn AuthGate() -> impl IntoView {
                         "Your tasks, habits, health logs, goals, finances, journal, and vision board are private. Sign in or create an account to open your personal workspace."
                     </p>
                     <div class="yc-row yc-mt-3">
-                        <a href="/Sign-In" class="yc-btn yc-btn-primary">"Sign in"</a>
-                        <a href="/Sign-Up" class="yc-btn">"Create account"</a>
-                        <a href="/Home" class="yc-btn yc-btn-ghost">"← Back to Home"</a>
+                        <a href="/Sign-In.rs" class="yc-btn yc-btn-primary">"Sign in"</a>
+                        <a href="/Sign-Up.rs" class="yc-btn">"Create account"</a>
+                        <a href="/Home.rs" class="yc-btn yc-btn-ghost">"← Back to Home"</a>
                     </div>
                 </Card>
             </div>
@@ -125,22 +125,22 @@ pub fn Sidebar() -> impl IntoView {
     let auth = expect_context::<AuthState>();
 
     let daily = [
-        ("/Home", "Home", "home"),
-        ("/Today", "Today", "today"),
-        ("/Focus", "Focus", "focus"),
-        ("/Calendar", "Calendar", "calendar"),
-        ("/Health", "Health", "health"),
+        ("/Home.rs", "Home", "home"),
+        ("/Today.rs", "Today", "today"),
+        ("/Focus.rs", "Focus", "focus"),
+        ("/Calendar.rs", "Calendar", "calendar"),
+        ("/Health.rs", "Health", "health"),
     ];
     let growth = [
-        ("/Insights", "Insights", "dots"),
-        ("/Goals", "Goals", "goals"),
-        ("/Year-In-Dots", "Year in Dots", "dots"),
-        ("/Monthly-Reset", "Reset", "reset"),
+        ("/Insights.rs", "Insights", "dots"),
+        ("/Goals.rs", "Goals", "goals"),
+        ("/Year-In-Dots.rs", "Year in Dots", "dots"),
+        ("/Monthly-Reset.rs", "Reset", "reset"),
     ];
     let studio = [
-        ("/Finances", "Finances", "finances"),
-        ("/Content", "Content", "content"),
-        ("/Vision-Board", "Vision", "vision"),
+        ("/Finances.rs", "Finances", "finances"),
+        ("/Content.rs", "Content", "content"),
+        ("/Vision-Board.rs", "Vision", "vision"),
     ];
 
     let on_logout = move |_| {
@@ -152,23 +152,11 @@ pub fn Sidebar() -> impl IntoView {
         });
     };
 
-    let make_href = move |base: &'static str| {
-        if matches!(base, "/Home" | "/Insights") {
-            base.to_string()
-        } else if auth.user_id.get().is_some() {
-            format!(
-                "{base}/{}/{}",
-                auth.username_slug(),
-                AuthState::date_path_suffix()
-            )
-        } else {
-            base.to_string()
-        }
-    };
+    let make_href = move |base: &'static str| base.to_string();
 
     view! {
         <aside class="yc-sidebar" aria-label="Primary navigation">
-            <a href=move || make_href("/Home") class="yc-brand">
+            <a href="/Home.rs" class="yc-brand">
                 <span class="yc-brand-mark" aria-hidden="true">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M3 19l6-10 4 6 3-5 5 9"/>
@@ -209,7 +197,7 @@ pub fn Sidebar() -> impl IntoView {
             </div>
 
             <div class="yc-sidebar-bottom">
-                <A href=move || make_href("/Settings") attr:class="yc-nav-link">
+                <A href="/Settings.rs" attr:class="yc-nav-link">
                     {nav_icon("settings")}
                     <span>"Settings"</span>
                 </A>
@@ -218,10 +206,10 @@ pub fn Sidebar() -> impl IntoView {
                     when=move || auth.user_id.get().is_some()
                     fallback=move || view! {
                         <div class="yc-stack" style="gap:6px">
-                            <A href="/Sign-In" attr:class="yc-btn yc-btn-primary yc-btn-full">
+                            <A href="/Sign-In.rs" attr:class="yc-btn yc-btn-primary yc-btn-full">
                                 "Sign in"
                             </A>
-                            <A href="/Sign-Up" attr:class="yc-btn yc-btn-full yc-btn-sm">
+                            <A href="/Sign-Up.rs" attr:class="yc-btn yc-btn-full yc-btn-sm">
                                 "Create account"
                             </A>
                         </div>
@@ -316,7 +304,7 @@ pub fn AuthModal() -> impl IntoView {
                     }
                     set_password.set(String::new());
                     auth.auth_modal_open.set(false);
-                    navigate.with_value(|nav| nav("/Home", Default::default()));
+                    navigate.with_value(|nav| nav("/Home.rs", Default::default()));
                     auth.show_toast(if reg {
                         "Welcome to YearCraft. Your workspace is ready."
                     } else {
