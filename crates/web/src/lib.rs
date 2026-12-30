@@ -224,8 +224,8 @@ pub fn App() -> impl IntoView {
 
     view! {
         <Stylesheet id="leptos" href="/pkg/yearcraft-web.css"/>
-        <Title text="YearCraft — Personal Life Planner"/>
         <Router>
+            <PageTitle/>
             <AtmosphericBackdrop/>
             <div class=move || if auth.user_id.get().is_some() { "yc-shell" } else { "yc-public-shell" }>
                 <Show
@@ -326,6 +326,42 @@ pub fn App() -> impl IntoView {
             <AuthModal/>
         </Router>
     }
+}
+
+#[component]
+fn PageTitle() -> impl IntoView {
+    let location = leptos_router::hooks::use_location();
+    let title = move || {
+        let path = location.pathname.get();
+        let mut parts = path
+            .trim_start_matches('/')
+            .split('/')
+            .filter(|s| !s.is_empty());
+        let first = parts.next().unwrap_or("").to_ascii_lowercase();
+        let second = parts.next();
+        let name = match first.as_str() {
+            "" | "home" => "Home",
+            "today" => "Today",
+            "focus" => "Focus",
+            "calendar" => "Calendar",
+            "health" => "Health",
+            "goals" => match second {
+                Some(s) if s.len() > 20 => "Goal Details",
+                _ => "Goals",
+            },
+            "finances" => "Finances",
+            "content" => "Content",
+            "vision-board" => "Vision Board",
+            "year-in-dots" => "Year in Dots",
+            "monthly-reset" => "Monthly Reset",
+            "settings" => "Settings",
+            "sign-in" | "signin" => "Sign In",
+            "sign-up" | "signup" => "Sign Up",
+            _ => "Page Not Found",
+        };
+        format!("Year Craft | {name}")
+    };
+    view! { <Title text=title/> }
 }
 
 #[cfg(feature = "hydrate")]
