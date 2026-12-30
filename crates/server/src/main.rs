@@ -200,6 +200,10 @@ async fn main() {
             "/api/preferences/environment",
             get(api::get_environment_prefs).put(api::update_environment_prefs),
         )
+        .route(
+            "/api/preferences/targets",
+            get(api::get_personal_targets).put(api::update_personal_targets),
+        )
         .route("/api/environment/weather", get(api::get_weather))
         .route("/api/environment/geocode", get(api::geocode_city))
         .route("/api/intelligence/history", get(api::get_history))
@@ -227,6 +231,7 @@ async fn main() {
         .route("/api/dashboard", get(api::dashboard))
         .route("/api/account/export", get(api::export_account_data))
         .route("/api/account", delete(api::delete_account))
+        .route("/api/cash", get(api::cash_book).put(api::change_cash))
         .route("/api/planning", get(api::planning).put(api::change_plan))
         .route("/api/tasks", get(api::list_tasks).post(api::create_task))
         .route(
@@ -376,5 +381,6 @@ async fn main() {
         .await
         .expect("server error");
 }
+mod cash;
 mod decision;
 mod schedule;

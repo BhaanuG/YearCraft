@@ -142,6 +142,7 @@ pub fn SettingsPage() -> impl IntoView {
             <nav class="yc-settings-nav" aria-label="Settings sections">
                 <div class="yc-settings-nav-label">"Sections"</div>
                 <a href="#profile">"Profile"</a>
+                <a href="#targets">"Targets & Schedule"</a>
                 <a href="#appearance">"Environment"</a>
                 <a href="#location">"Location & Weather"</a>
                 <a href="#intelligence">"Intelligence"</a>
@@ -201,6 +202,147 @@ pub fn SettingsPage() -> impl IntoView {
                             </div>
                             <div class="yc-row yc-mt-1">
                                 <button type="submit" class="yc-btn yc-btn-sm yc-btn-primary">"Save profile"</button>
+                            </div>
+                        </form>
+                    </div>
+                </Card>
+
+                <Card>
+                    <div id="targets" class="yc-settings-section">
+                        <h2>"Personal Targets & Schedule"</h2>
+                        <p class="yc-subtle yc-mt-1">
+                            "Customize your daily water, steps, sleep, focus minutes, and day-phase hours across YearCraft."
+                        </p>
+                        <form
+                            class="yc-stack yc-mt-2"
+                            on:submit=move |ev: leptos::ev::SubmitEvent| {
+                                ev.prevent_default();
+                                if auth.user_id.get().is_none() {
+                                    auth.auth_modal_open.set(true);
+                                    return;
+                                }
+                                let t = auth.targets.get_untracked();
+                                api::spawn(async move {
+                                    match api::send_json::<_, yearcraft_shared::PersonalTargets>(
+                                        "PUT",
+                                        "/api/preferences/targets",
+                                        &t,
+                                    )
+                                    .await
+                                    {
+                                        Ok(saved) => {
+                                            auth.targets.set(saved);
+                                            auth.show_toast("Personal targets saved.");
+                                        }
+                                        Err(e) => auth.show_toast(e),
+                                    }
+                                });
+                            }
+                        >
+                            <div class="yc-form-grid-2">
+                                <div class="yc-field">
+                                    <label class="yc-eyebrow">"Daily water target (glasses)"</label>
+                                    <input
+                                        type="number" min="1" max="30" class="yc-input yc-num"
+                                        prop:value=move || auth.targets.get().water_target_glasses.to_string()
+                                        on:input=move |ev| {
+                                            if let Ok(v) = event_target_value(&ev).parse::<i16>() {
+                                                auth.targets.update(|t| t.water_target_glasses = v.clamp(1, 30));
+                                            }
+                                        }
+                                    />
+                                </div>
+                                <div class="yc-field">
+                                    <label class="yc-eyebrow">"Daily steps target"</label>
+                                    <input
+                                        type="number" min="500" max="100000" step="500" class="yc-input yc-num"
+                                        prop:value=move || auth.targets.get().steps_target.to_string()
+                                        on:input=move |ev| {
+                                            if let Ok(v) = event_target_value(&ev).parse::<i32>() {
+                                                auth.targets.update(|t| t.steps_target = v.clamp(500, 100_000));
+                                            }
+                                        }
+                                    />
+                                </div>
+                                <div class="yc-field">
+                                    <label class="yc-eyebrow">"Daily sleep target (hours)"</label>
+                                    <input
+                                        type="number" min="3" max="16" step="0.5" class="yc-input yc-num"
+                                        prop:value=move || format!("{:.1}", auth.targets.get().sleep_target_hours)
+                                        on:input=move |ev| {
+                                            if let Ok(v) = event_target_value(&ev).parse::<f32>() {
+                                                auth.targets.update(|t| t.sleep_target_hours = v.clamp(3.0, 16.0));
+                                            }
+                                        }
+                                    />
+                                </div>
+                                <div class="yc-field">
+                                    <label class="yc-eyebrow">"Daily focus target (minutes)"</label>
+                                    <input
+                                        type="number" min="10" max="720" step="10" class="yc-input yc-num"
+                                        prop:value=move || auth.targets.get().focus_target_minutes.to_string()
+                                        on:input=move |ev| {
+                                            if let Ok(v) = event_target_value(&ev).parse::<i32>() {
+                                                auth.targets.update(|t| t.focus_target_minutes = v.clamp(10, 720));
+                                            }
+                                        }
+                                    />
+                                </div>
+                            </div>
+
+                            <div class="yc-eyebrow yc-mt-2">"Custom day-phase start hours (0–23)"</div>
+                            <div class="yc-form-grid-2">
+                                <div class="yc-field">
+                                    <label class="yc-subtle">"Morning starts (hour)"</label>
+                                    <input
+                                        type="number" min="0" max="23" class="yc-input yc-num"
+                                        prop:value=move || auth.targets.get().morning_start_hour.to_string()
+                                        on:input=move |ev| {
+                                            if let Ok(v) = event_target_value(&ev).parse::<i16>() {
+                                                auth.targets.update(|t| t.morning_start_hour = v.clamp(0, 23));
+                                            }
+                                        }
+                                    />
+                                </div>
+                                <div class="yc-field">
+                                    <label class="yc-subtle">"Afternoon starts (hour)"</label>
+                                    <input
+                                        type="number" min="0" max="23" class="yc-input yc-num"
+                                        prop:value=move || auth.targets.get().afternoon_start_hour.to_string()
+                                        on:input=move |ev| {
+                                            if let Ok(v) = event_target_value(&ev).parse::<i16>() {
+                                                auth.targets.update(|t| t.afternoon_start_hour = v.clamp(0, 23));
+                                            }
+                                        }
+                                    />
+                                </div>
+                                <div class="yc-field">
+                                    <label class="yc-subtle">"Evening starts (hour)"</label>
+                                    <input
+                                        type="number" min="0" max="23" class="yc-input yc-num"
+                                        prop:value=move || auth.targets.get().evening_start_hour.to_string()
+                                        on:input=move |ev| {
+                                            if let Ok(v) = event_target_value(&ev).parse::<i16>() {
+                                                auth.targets.update(|t| t.evening_start_hour = v.clamp(0, 23));
+                                            }
+                                        }
+                                    />
+                                </div>
+                                <div class="yc-field">
+                                    <label class="yc-subtle">"Night starts (hour)"</label>
+                                    <input
+                                        type="number" min="0" max="23" class="yc-input yc-num"
+                                        prop:value=move || auth.targets.get().night_start_hour.to_string()
+                                        on:input=move |ev| {
+                                            if let Ok(v) = event_target_value(&ev).parse::<i16>() {
+                                                auth.targets.update(|t| t.night_start_hour = v.clamp(0, 23));
+                                            }
+                                        }
+                                    />
+                                </div>
+                            </div>
+                            <div class="yc-row yc-mt-1">
+                                <button type="submit" class="yc-btn yc-btn-sm yc-btn-primary">"Save targets & schedule"</button>
                             </div>
                         </form>
                     </div>

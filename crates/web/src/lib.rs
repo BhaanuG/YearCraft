@@ -1,4 +1,4 @@
-//! Leptos frontend application (SSR + WASM hydration) for YearCraft.
+//ge ! Leptos frontend application (SSR + WASM hydration) for YearCraft.
 
 pub mod api;
 pub mod components;
@@ -20,7 +20,7 @@ use pages::{
 #[cfg(feature = "hydrate")]
 use serde::Deserialize;
 use uuid::Uuid;
-use yearcraft_shared::UserPreferences;
+use yearcraft_shared::{PersonalTargets, UserPreferences};
 
 #[derive(Clone, Copy)]
 pub struct AuthState {
@@ -32,6 +32,7 @@ pub struct AuthState {
     pub theme_mode: RwSignal<String>,
     pub scene_preference: RwSignal<String>,
     pub reduced_motion: RwSignal<bool>,
+    pub targets: RwSignal<PersonalTargets>,
     pub auth_checked: RwSignal<bool>,
     pub auth_modal_open: RwSignal<bool>,
     pub toast: RwSignal<Option<String>>,
@@ -48,6 +49,7 @@ impl AuthState {
             theme_mode: RwSignal::new("system".to_string()),
             scene_preference: RwSignal::new("auto".to_string()),
             reduced_motion: RwSignal::new(false),
+            targets: RwSignal::new(PersonalTargets::default()),
             auth_checked: RwSignal::new(false),
             auth_modal_open: RwSignal::new(false),
             toast: RwSignal::new(None),
@@ -195,14 +197,24 @@ pub fn App() -> impl IntoView {
                 Ok(me) => {
                     auth.user_id.set(Some(me.user_id));
                     auth.apply_prefs(me.preferences);
-                    if let Ok(env_prefs) = api::get_json::<
-                        yearcraft_shared::environment::EnvironmentPreferences,
-                    >("/api/preferences/environment")
-                    .await
-                    {
-                        env_ctx.apply_preferences(env_prefs);
-                        environment::fetch_weather_if_needed(env_ctx, false);
-                    }
+                    // Load environment & personal targets in parallel (zero extra waterfall latency).
+                    api::spawn(async move {
+                        if let Ok(env_prefs) = api::get_json::<
+                            yearcraft_shared::environment::EnvironmentPreferences,
+                        >("/api/preferences/environment")
+                        .await
+                        {
+                            env_ctx.apply_preferences(env_prefs);
+                            environment::fetch_weather_if_needed(env_ctx, false);
+                        }
+                    });
+                    api::spawn(async move {
+                        if let Ok(t) =
+                            api::get_json::<PersonalTargets>("/api/preferences/targets").await
+                        {
+                            auth.targets.set(t);
+                        }
+                    });
                 }
                 Err(_) => {
                     auth.user_id.set(None);

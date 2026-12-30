@@ -2368,3 +2368,86 @@ pub async fn delete_focus_session(
         .await?;
     Ok(res.rows_affected() > 0)
 }
+
+/// Load customizable daily targets & phase schedule hours strictly for `user_id`.
+pub async fn get_personal_targets(
+    pool: &PgPool,
+    user_id: Uuid,
+) -> Result<yearcraft_shared::PersonalTargets, sqlx::Error> {
+    let row = sqlx::query(
+        r#"
+        SELECT water_target_glasses, steps_target, sleep_target_hours, focus_target_minutes,
+               morning_start_hour, afternoon_start_hour, evening_start_hour, night_start_hour
+        FROM user_personal_targets
+        WHERE user_id = $1
+        "#,
+    )
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await?;
+
+    Ok(match row {
+        Some(r) => yearcraft_shared::PersonalTargets {
+            water_target_glasses: r.get("water_target_glasses"),
+            steps_target: r.get("steps_target"),
+            sleep_target_hours: r.get("sleep_target_hours"),
+            focus_target_minutes: r.get("focus_target_minutes"),
+            morning_start_hour: r.get("morning_start_hour"),
+            afternoon_start_hour: r.get("afternoon_start_hour"),
+            evening_start_hour: r.get("evening_start_hour"),
+            night_start_hour: r.get("night_start_hour"),
+        },
+        None => yearcraft_shared::PersonalTargets::default(),
+    })
+}
+
+/// Persist customizable daily targets & phase schedule hours strictly for `user_id`.
+pub async fn upsert_personal_targets(
+    pool: &PgPool,
+    user_id: Uuid,
+    t: &yearcraft_shared::PersonalTargets,
+) -> Result<yearcraft_shared::PersonalTargets, sqlx::Error> {
+    let r = sqlx::query(
+        r#"
+        INSERT INTO user_personal_targets (
+            user_id, water_target_glasses, steps_target, sleep_target_hours, focus_target_minutes,
+            morning_start_hour, afternoon_start_hour, evening_start_hour, night_start_hour, updated_at
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
+        ON CONFLICT (user_id)
+        DO UPDATE SET water_target_glasses = EXCLUDED.water_target_glasses,
+                      steps_target = EXCLUDED.steps_target,
+                      sleep_target_hours = EXCLUDED.sleep_target_hours,
+                      focus_target_minutes = EXCLUDED.focus_target_minutes,
+                      morning_start_hour = EXCLUDED.morning_start_hour,
+                      afternoon_start_hour = EXCLUDED.afternoon_start_hour,
+                      evening_start_hour = EXCLUDED.evening_start_hour,
+                      night_start_hour = EXCLUDED.night_start_hour,
+                      updated_at = NOW()
+        RETURNING water_target_glasses, steps_target, sleep_target_hours, focus_target_minutes,
+                  morning_start_hour, afternoon_start_hour, evening_start_hour, night_start_hour
+        "#,
+    )
+    .bind(user_id)
+    .bind(t.water_target_glasses.clamp(1, 30))
+    .bind(t.steps_target.clamp(500, 100_000))
+    .bind(t.sleep_target_hours.clamp(3.0, 16.0))
+    .bind(t.focus_target_minutes.clamp(10, 720))
+    .bind(t.morning_start_hour.clamp(0, 23))
+    .bind(t.afternoon_start_hour.clamp(0, 23))
+    .bind(t.evening_start_hour.clamp(0, 23))
+    .bind(t.night_start_hour.clamp(0, 23))
+    .fetch_one(pool)
+    .await?;
+
+    Ok(yearcraft_shared::PersonalTargets {
+        water_target_glasses: r.get("water_target_glasses"),
+        steps_target: r.get("steps_target"),
+        sleep_target_hours: r.get("sleep_target_hours"),
+        focus_target_minutes: r.get("focus_target_minutes"),
+        morning_start_hour: r.get("morning_start_hour"),
+        afternoon_start_hour: r.get("afternoon_start_hour"),
+        evening_start_hour: r.get("evening_start_hour"),
+        night_start_hour: r.get("night_start_hour"),
+    })
+}

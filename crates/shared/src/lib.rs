@@ -1,6 +1,7 @@
 //! Shared domain models, DTOs, validation, and pure calculations for YearCraft.
 
 pub mod calc;
+pub mod cash;
 pub mod environment;
 pub mod intelligence;
 pub mod nlp;
@@ -44,6 +45,34 @@ use uuid::Uuid;
 pub enum ValidationError {
     #[error("{0}")]
     Invalid(String),
+}
+
+/// Per-user customizable daily targets and local-time phase boundaries.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PersonalTargets {
+    pub water_target_glasses: i16,
+    pub steps_target: i32,
+    pub sleep_target_hours: f32,
+    pub focus_target_minutes: i32,
+    pub morning_start_hour: i16,
+    pub afternoon_start_hour: i16,
+    pub evening_start_hour: i16,
+    pub night_start_hour: i16,
+}
+
+impl Default for PersonalTargets {
+    fn default() -> Self {
+        Self {
+            water_target_glasses: 8,
+            steps_target: 8000,
+            sleep_target_hours: 8.0,
+            focus_target_minutes: 90,
+            morning_start_hour: 4,
+            afternoon_start_hour: 12,
+            evening_start_hour: 17,
+            night_start_hour: 21,
+        }
+    }
 }
 
 /// Recorded Focus Studio session (Pomodoro, deep work, break, or stopwatch).

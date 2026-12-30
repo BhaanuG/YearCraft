@@ -273,7 +273,7 @@ pub fn HomePage() -> impl IntoView {
                                         <a href=move || route_for("/Health") class="yc-ed-row-link">"Open →"</a>
                                     </div>
                                     <div class="yc-stack yc-mt-2" style="gap:8px">
-                                        <div class="yc-row-between"><span class="yc-muted">"Water"</span><span class="yc-num" style="font-weight:600">{format!("{}/8 glasses", snap.water_today)}</span></div>
+                                        <div class="yc-row-between"><span class="yc-muted">"Water"</span><span class="yc-num" style="font-weight:600">{move || format!("{}/{} glasses", snap.water_today, auth.targets.get().water_target_glasses)}</span></div>
                                         <div class="yc-row-between"><span class="yc-muted">"Steps"</span><span class="yc-num" style="font-weight:600">{snap.steps_today}</span></div>
                                         <div class="yc-row-between"><span class="yc-muted">"Sleep"</span><span class="yc-num" style="font-weight:600">{snap.sleep_hours_today.map(|h| format!("{h}h")).unwrap_or_else(|| "—".into())}</span></div>
                                     </div>
@@ -283,7 +283,7 @@ pub fn HomePage() -> impl IntoView {
                                     <h3>"Today's Journal"</h3>
                                     <p class="yc-muted yc-mt-1" style="line-height:1.6">
                                         {snap.latest_journal_excerpt.unwrap_or_else(|| "No journal entry yet today. Capture a quick reflection when you're ready.".into())}
-                                    </p>
+                                    </ppp >
                                     <div class="yc-mt-2">
                                         <a href=move || route_for("/Today") class="yc-ed-row-link">"Write in Today →"</a>
                                     </div>

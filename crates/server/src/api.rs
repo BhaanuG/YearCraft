@@ -1845,6 +1845,10 @@ pub async fn export_account_data(State(state): State<AppState>, headers: HeaderM
 
     let intelligence = match sqlx::query_scalar::<_, serde_json::Value>(
         "SELECT jsonb_build_object(
+        'accounts',(SELECT jsonb_agg(a) FROM cash_accounts a WHERE user_id=$1),
+        'cash_rules',(SELECT jsonb_agg(r) FROM cash_rules r WHERE user_id=$1),
+        'budgets',(SELECT jsonb_agg(b) FROM budgets b WHERE user_id=$1),
+        'contributions',(SELECT jsonb_agg(c) FROM savings_entries c WHERE user_id=$1),
         'hours',(SELECT to_jsonb(h) FROM work_hours h WHERE user_id=$1),
         'plans',(SELECT jsonb_agg(jsonb_build_object('id',id,'estimate',estimate_minutes,'dependency',prerequisite)) FROM tasks WHERE user_id=$1),
         'calendar_links',(SELECT jsonb_agg(jsonb_build_object('id',id,'task_id',task_id)) FROM calendar_events WHERE user_id=$1 AND task_id IS NOT NULL),
@@ -2222,6 +2226,46 @@ pub async fn delete_focus_session(
         ),
     }
 }
+
+pub async fn get_personal_targets(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::get_personal_targets(pool, user_id).await {
+        Ok(t) => (StatusCode::OK, Json(t)).into_response(),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to load personal targets.",
+        ),
+    }
+}
+
+pub async fn update_personal_targets(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<yearcraft_shared::PersonalTargets>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::upsert_personal_targets(pool, user_id, &req).await {
+        Ok(t) => (StatusCode::OK, Json(t)).into_response(),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to save personal targets.",
+        ),
+    }
+}
 pub async fn get_history(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let pool = match require_pool(&state) {
         Ok(p) => p,
@@ -2294,5 +2338,46 @@ pub async fn change_plan(
             "Check availability, duration and dependencies. Circular dependencies are not allowed.",
         ),
         Err(_) => json_error(StatusCode::SERVICE_UNAVAILABLE, "Could not save this plan."),
+    }
+}
+
+pub async fn cash_book(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match crate::cash::book(pool, id).await {
+        Ok(book) => Json(book).into_response(),
+        Err(_) => json_error(StatusCode::SERVICE_UNAVAILABLE, "Unable to load balances."),
+    }
+}
+
+pub async fn change_cash(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(change): Json<yearcraft_shared::cash::CashChange>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match crate::cash::save(pool, id, change).await {
+        Ok(()) => Json(json!({"ok":true})).into_response(),
+        Err(sqlx::Error::RowNotFound) => json_error(
+            StatusCode::BAD_REQUEST,
+            "Check the amount, date, account reserve and selected goal.",
+        ),
+        Err(_) => json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Unable to confirm this entry. Refresh to check the saved record.",
+        ),
     }
 }

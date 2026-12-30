@@ -233,7 +233,8 @@ pub fn TodayPage() -> impl IntoView {
     };
 
     let save_water = move |val: i16| {
-        let v = val.clamp(0, 8);
+        let max_g = auth.targets.get_untracked().water_target_glasses.clamp(1, 30);
+        let v = val.clamp(0, max_g);
         set_water.set(v);
         if auth.user_id.get().is_none() {
             auth.auth_modal_open.set(true);
@@ -517,26 +518,29 @@ pub fn TodayPage() -> impl IntoView {
                 <Card class="yc-card-tight">
                     <div class="yc-row-between">
                         <h3>"Water"</h3>
-                        <span class="yc-subtle yc-num">{move || format!("{} / 8 glasses", water.get())}</span>
+                        <span class="yc-subtle yc-num">{move || format!("{} / {} glasses", water.get(), auth.targets.get().water_target_glasses)}</span>
                     </div>
                     <div class="yc-water-glasses">
-                        {(1..=8i16).map(|n| {
-                            let label = format!("Set water to {n} glasses");
-                            view! {
-                                <button
-                                    type="button"
-                                    class=move || {
-                                        if water.get() >= n {
-                                            "yc-glass-cup filled"
-                                        } else {
-                                            "yc-glass-cup"
+                        {move || {
+                            let target = auth.targets.get().water_target_glasses.clamp(1, 30);
+                            (1..=target).map(|n| {
+                                let label = format!("Set water to {n} glasses");
+                                view! {
+                                    <button
+                                        type="button"
+                                        class=move || {
+                                            if water.get() >= n {
+                                                "yc-glass-cup filled"
+                                            } else {
+                                                "yc-glass-cup"
+                                            }
                                         }
-                                    }
-                                    aria-label=label
-                                    on:click=move |_| save_water(n)
-                                ></button>
-                            }
-                        }).collect_view()}
+                                        aria-label=label
+                                        on:click=move |_| save_water(n)
+                                    ></button>
+                                }
+                            }).collect_view()
+                        }}
                     </div>
                 </Card>
 

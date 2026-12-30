@@ -94,12 +94,18 @@ pub fn HealthPage() -> impl IntoView {
         });
     };
 
-    let water_pct = Signal::derive(move || ((water.get().clamp(0, 8) as u16 * 100) / 8) as u8);
-    let steps_pct =
-        Signal::derive(move || ((steps.get().clamp(0, 10000) as u32 * 100) / 10000) as u8);
+    let water_pct = Signal::derive(move || {
+        let tgt = auth.targets.get().water_target_glasses.max(1) as u16;
+        ((water.get().max(0) as u16 * 100) / tgt).min(100) as u8
+    });
+    let steps_pct = Signal::derive(move || {
+        let tgt = auth.targets.get().steps_target.max(1) as u64;
+        ((steps.get().max(0) as u64 * 100) / tgt).min(100) as u8
+    });
     let sleep_pct = Signal::derive(move || {
+        let tgt = auth.targets.get().sleep_target_hours.max(1.0);
         let h = sleep_hrs.get().trim().parse::<f32>().unwrap_or(0.0);
-        ((h / 8.0) * 100.0).clamp(0.0, 100.0) as u8
+        ((h / tgt) * 100.0).clamp(0.0, 100.0) as u8
     });
 
     let log_workout = move |_| {

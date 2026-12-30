@@ -217,7 +217,7 @@ pub fn FocusPage() -> impl IntoView {
                 <div class="yc-eyebrow">"Deep Work"</div>
                 <h1>"Focus Studio"</h1>
             </div>
-            <span class="yc-badge yc-badge-accent yc-num">{move || format!("{} min today", today_mins())}</span>
+            <span class="yc-badge yc-badge-accent yc-num">{move || format!("{} / {} min today", today_mins(), auth.targets.get().focus_target_minutes)}</span>
         </header>
 
         <div class="yc-today-grid">
