@@ -478,7 +478,15 @@ async fn queue_recovery() {
     .execute(&pool)
     .await
     .unwrap();
-    let habit = Uuid::parse_str(&visible(&pool, id).await.unwrap()[0].key).unwrap();
+    let active = visible(&pool, id).await.unwrap();
+    let habit = Uuid::parse_str(
+        &active
+            .iter()
+            .find(|r| r.category == yearcraft_shared::intelligence::InsightCategory::Habit)
+            .unwrap()
+            .key,
+    )
+    .unwrap();
     assert!(apply(&pool, id, habit, "routine", Some("0")).await.is_err());
     apply(&pool, id, habit, "routine", Some("3")).await.unwrap();
     apply(&pool, id, habit, "undo", None).await.unwrap();

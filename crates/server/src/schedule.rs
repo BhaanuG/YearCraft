@@ -227,7 +227,20 @@ pub async fn suggestions(
         assumptions:"Seven days of shift starts. Repeated hours and clock changes are excluded. Focus minutes count as work. Unestimated work is excluded from totals.".into(),
         suggested_action_label:"Review estimates".into(),action:RecommendationAction::OpenModule{href:"/Today".into(),label:"Review estimates".into()},module_href:"/Today".into()
     };
-    if let Some((task, title, minutes, starts, total, logged, booked, learned)) = candidate {
+    if let Some((task, title, minutes, mut starts, total, logged, booked, learned)) = candidate {
+        let choices=sqlx::query_as::<_,(i32,Vec<Uuid>)>("SELECT extract(hour FROM ev.start_time)::int,array_agg(ev.id ORDER BY ev.id)
+          FROM insights i JOIN calendar_events ev ON ev.user_id=$1 AND ev.id=i.result_id
+          LEFT JOIN planning_preferences p ON p.user_id=i.user_id
+          WHERE i.user_id=$1 AND i.operation='event' AND i.category='scheduling' AND ev.task_id IS NOT NULL
+          AND ev.start_time IS NOT NULL AND i.undone_at IS NULL AND coalesce(p.adaptive,true)
+          AND i.executed_at>greatest(now()-interval '90 days',p.reset_at)
+          GROUP BY 1 HAVING count(*)>=5 AND count(DISTINCT ev.event_date)>=3
+          ORDER BY count(*) DESC,1 LIMIT 1").bind(id).fetch_optional(pool).await?;
+        if let Some((hour, events)) = choices {
+            starts.sort_by_key(|s| (s[..10].to_owned(), s[11..13].parse::<i32>() != Ok(hour)));
+            rec.assumptions.push_str(&format!(" Within each day, starts around {hour:02}:00 appear first where available, based on {} approved blocks on at least three dates in the past 90 days.",events.len()));
+            rec.sources.extend(events);
+        }
         rec.sources.insert(0, task);
         rec.key = format!("schedule:block:{task}:{today}:{logged}:{booked}:{total}");
         rec.title = format!("Plan {minutes} minutes for {title}");

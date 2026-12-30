@@ -158,6 +158,26 @@ pub async fn day(pool: &PgPool, id: Uuid) -> Result<DayPlan, Error> {
         d.targets = groups.into_iter().map(|(s, (a, b))| (s, a, b)).collect();
         d.reviews=sqlx::query_scalar::<_,sqlx::types::Json<Review>>("SELECT to_jsonb(r)||jsonb_build_object('details',coalesce((SELECT jsonb_object_agg(key,value) FROM jsonb_each_text(r.details)),'{}'::jsonb)) FROM period_reviews r WHERE user_id=$1 ORDER BY ends_before DESC,period LIMIT 100").bind(id).fetch_all(pool).await?.into_iter().map(|v|v.0).collect();
     }
+    for index in 0..d.reviews.len() {
+        let (earlier, rest) = d.reviews.split_at_mut(index + 1);
+        let current = &mut earlier[index];
+        if let Some(previous) = rest
+            .iter()
+            .find(|old| old.period == current.period && old.ends_before == current.starts_on)
+        {
+            let priority = |r: &Review| {
+                r.details
+                    .get("High priority completions")
+                    .and_then(|n| n.parse::<i64>().ok())
+            };
+            if let (Some(a), Some(b)) = (priority(current), priority(previous)) {
+                current.details.insert(
+                    "Change in high priority completions from prior period".into(),
+                    format!("{:+}", a - b),
+                );
+            }
+        }
+    }
     if prefs.finance_enabled {
         let book = crate::cash::book(pool, id).await?;
         if let Some((date, i)) = book
