@@ -43,17 +43,25 @@
         width: 100%;
         background: var(--paper);
         border: 1px solid var(--border);
-        border-radius: 15px;
-        box-shadow: 0 12px 30px rgba(20, 20, 17, 0.22);
-        padding: 12px 13px 11px;
+        border-radius: 14px;
+        box-shadow: 0 12px 28px rgba(20, 20, 17, 0.22);
+        padding: 13px 14px 12px;
         flex-direction: column;
-        gap: 8px;
-        max-height: 298px;
+        gap: 10px;
+        max-height: 318px;
+        overflow-x: hidden;
         overflow-y: auto;
         flex-shrink: 0;
       }
       .shell.expanded .panel { display: flex; }
       .shell.expanded .thought-cloud { display: none !important; }
+      .view {
+        display: none;
+        flex-direction: column;
+        width: 100%;
+        gap: 9px;
+      }
+      .view.active { display: flex; }
 
       .panel-head {
         display: flex;
@@ -145,22 +153,22 @@
         border-radius: 999px;
       }
       .tabs {
-        display: flex;
-        justify-content: center;
-        gap: 3px;
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 4px;
         border-top: 1px solid var(--border);
-        padding-top: 7px;
-        flex-wrap: wrap;
+        padding-top: 8px;
       }
       .tab {
         border: 1px solid transparent;
         background: transparent;
         color: var(--muted);
-        font-size: 10px;
+        font-size: 10.5px;
         font-weight: 600;
-        padding: 3px 6px;
-        border-radius: 999px;
+        padding: 4px 4px;
+        border-radius: 7px;
         cursor: pointer;
+        text-align: center;
       }
       .tab:hover { background: #ece8df; color: var(--ink); }
       .tab.active { background: var(--sage-soft); border-color: var(--sage-line); color: var(--sage); }
@@ -261,9 +269,9 @@
         </div>
 
         <!-- Primary contextual reminder view -->
-        <div id="viewMenu" style="display:flex;flex-direction:column;gap:8px">
+        <div id="viewMenu" class="view active">
           <div class="hero" id="activePromptTitle">Take a calm moment for yourself.</div>
-          <div class="status status-center" id="contextSub">Not signed in · local mode</div>
+          <div class="status status-center" id="contextSub">Local mode</div>
           <div class="progress-track" id="waterBarWrap" style="display:none">
             <div class="progress-fill" id="waterBarFill"></div>
           </div>
@@ -285,7 +293,7 @@
         </div>
 
         <!-- Water logging -->
-        <div id="viewWater" style="display:none;flex-direction:column;gap:8px">
+        <div id="viewWater" class="view">
           <div class="status status-center" id="waterSummary">1 glass = 250 ml</div>
           <div class="progress-track"><div class="progress-fill" id="waterViewFill"></div></div>
           <div class="grid-3">
@@ -301,7 +309,7 @@
         </div>
 
         <!-- Guided timer (Stretch / Eye Rest / 4-6 Breathing) -->
-        <div id="viewTimer" style="display:none;flex-direction:column;gap:7px">
+        <div id="viewTimer" class="view">
           <span class="phase-pill" id="phasePill">Ready</span>
           <div class="timer" id="timerDisplay">00:30</div>
           <div class="status status-center" id="timerHint">Follow Sprout gently.</div>
@@ -312,7 +320,7 @@
         </div>
 
         <!-- Mood check-in -->
-        <div id="viewMood" style="display:none;flex-direction:column;gap:7px">
+        <div id="viewMood" class="view">
           <div class="status status-center">How are you feeling right now?</div>
           <div class="grid-3">
             <button class="btn btn-sm" data-mood="radiant">Radiant</button>
@@ -326,7 +334,7 @@
         </div>
 
         <!-- Meal / Sleep quick log -->
-        <div id="viewCheckin" style="display:none;flex-direction:column;gap:7px">
+        <div id="viewCheckin" class="view">
           <div class="hero" id="checkinTitle">Meal break</div>
           <input class="input" id="checkinNote" placeholder="Optional note..." />
           <div class="grid-3">
@@ -338,7 +346,7 @@
         </div>
 
         <!-- Settings & Preferences -->
-        <div id="viewSettings" style="display:none;flex-direction:column;gap:7px">
+        <div id="viewSettings" class="view">
           <div class="eyebrow">Companion Character</div>
           <div class="char-grid" id="charGrid">
             <button class="char-btn" data-char="sprout">Sprout</button>
@@ -377,6 +385,8 @@
             <button class="btn btn-sm" id="btnTopToggle">On top: ON</button>
             <button class="btn btn-sm" id="btnClickThrough">Click-through: OFF</button>
           </div>
+          <div class="eyebrow">Custom Reminder</div>
+          <input class="input" id="customReminderText" placeholder="What should I remind you about?" />
           <div class="eyebrow">Reminders & Quiet Hours</div>
           <div class="grid-3">
             <button class="btn btn-sm" data-mute="15">Mute 15m</button>
@@ -451,10 +461,11 @@
         character: "sprout",
         autoRotate: true,
         screenWalk: true,
+        customText: "",
         size: 1,
         tone: "gentle",
         intensity: "calm",
-        alwaysOnTop: true,
+        alwaysOnTop: false,
         clickThrough: false,
         intervalMin: 60,
         quietStart: 22,
@@ -563,6 +574,9 @@
       }
 
       function composeContextPrompt(kind) {
+        if (prefs.customText && prefs.customText.trim() && kind === "custom") {
+          return prefs.customText.trim();
+        }
         if (kind === "hydration") {
           if (signedIn && waterGlasses !== null) {
             const pct = Math.round((waterGlasses / Math.max(1, waterGoal)) * 100);
@@ -667,7 +681,7 @@
 
       function showView(name, title) {
         views.forEach((v) => {
-          document.getElementById("view" + v).style.display = v === name ? "flex" : "none";
+          document.getElementById("view" + v).classList.toggle("active", v === name);
         });
         document.getElementById("panelTitle").textContent = title || "Reminder";
         document.getElementById("btnBack").style.display = name === "Menu" ? "none" : "inline-block";
@@ -692,6 +706,7 @@
         if (prefs.cats.eye) list.push("eye_rest");
         if (prefs.cats.breath) list.push("breathing");
         if (prefs.cats.mood) list.push("mood_check");
+        if (prefs.customText && prefs.customText.trim()) list.push("custom");
         return list.length ? list : ["hydration"];
       }
 
@@ -992,6 +1007,11 @@
           triggerDropIn(composeContextPrompt(activeKind), KIND_STATE[activeKind] || "waving");
         };
       });
+      document.getElementById("customReminderText").value = prefs.customText || "";
+      document.getElementById("customReminderText").onchange = (e) => {
+        prefs.customText = e.target.value.trim();
+        savePrefs();
+      };
       document.getElementById("btnAutoRotate").onclick = () => {
         prefs.autoRotate = !prefs.autoRotate;
         savePrefs();

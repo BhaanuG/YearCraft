@@ -14,7 +14,7 @@ static CLICK_THROUGH: AtomicBool = AtomicBool::new(false);
 fn set_expanded(window: tauri::WebviewWindow, expanded: bool) -> Result<(), String> {
     let scale = window.scale_factor().unwrap_or(1.0);
     let (target_lw, target_lh) = if expanded {
-        (308.0_f64, 430.0_f64)
+        (336.0_f64, 444.0_f64)
     } else {
         (210.0_f64, 176.0_f64)
     };
