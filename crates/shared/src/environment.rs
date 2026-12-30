@@ -64,7 +64,7 @@ impl EnvironmentPhase {
     /// Never returns "Good Evening" at midnight or "Good Morning" during the night.
     pub fn greeting(&self) -> &'static str {
         match self {
-            EnvironmentPhase::Dawn => "Early Light",
+            EnvironmentPhase::Dawn => "Good Morning",
             EnvironmentPhase::Morning => "Good Morning",
             EnvironmentPhase::Midday => "Good Afternoon",
             EnvironmentPhase::Afternoon => "Good Afternoon",
@@ -834,16 +834,20 @@ pub fn resolve_environment(
 
     let s = solar.unwrap_or_default();
     let sr = s.sunrise_min as f32;
-    let noon = s.solar_noon_min as f32;
     let ss = s.sunset_min as f32;
     let m = minute_of_day.rem_euclid(1440.0);
 
-    let dawn_start = (sr - 60.0).max(0.0);
-    let morning_start = sr + 20.0;
-    let midday_start = 720.0_f32.max(morning_start + 60.0);
-    let afternoon_start = noon + 90.0;
-    let sunset_start = (ss - 45.0).max(afternoon_start);
-    let night_start = (ss + 40.0).min(1439.0);
+    // Exact local-time phase windows (device local clock):
+    // Morning:   4:00 AM – 12:00 PM (240..720) — Dawn lighting 4:00–6:00 AM, Morning 6:00–12:00 PM
+    // Afternoon: 12:00 PM – 5:00 PM (720..1020) — Midday lighting 12:00–2:30 PM, Afternoon 2:30–5:00 PM
+    // Evening:   5:00 PM – 9:00 PM (1020..1260) — Sunset/Evening atmosphere
+    // Night:     9:00 PM – 4:00 AM (1260..1440, 0..240) — Dark moonlit atmosphere
+    let dawn_start = 240.0_f32;       // 4:00 AM
+    let morning_start = 360.0_f32;    // 6:00 AM
+    let midday_start = 720.0_f32;     // 12:00 PM
+    let afternoon_start = 870.0_f32;  // 2:30 PM
+    let sunset_start = 1020.0_f32;    // 5:00 PM
+    let night_start = 1260.0_f32;     // 9:00 PM
 
     // Smooth celestial arc across daytime (sun) or nighttime (moon).
     let (cx, cy) = if m >= sr && m <= ss && ss > sr {
@@ -935,20 +939,25 @@ mod tests {
     #[test]
     fn all_six_phases_resolve_correctly_with_synchronized_greetings() {
         let cases = [
-            (60.0, EnvironmentPhase::Night, "Quiet Night"),
-            (360.0, EnvironmentPhase::Dawn, "Early Light"),
-            (510.0, EnvironmentPhase::Morning, "Good Morning"),
-            (630.0, EnvironmentPhase::Morning, "Good Morning"), // 10:30 AM
-            (719.0, EnvironmentPhase::Morning, "Good Morning"), // 11:59 AM
-            (750.0, EnvironmentPhase::Midday, "Good Afternoon"),
-            (990.0, EnvironmentPhase::Afternoon, "Good Afternoon"),
-            (1110.0, EnvironmentPhase::Sunset, "Good Evening"),
-            (1380.0, EnvironmentPhase::Night, "Quiet Night"),
+            (60.0, EnvironmentPhase::Night, "Quiet Night"),        // 1:00 AM
+            (239.0, EnvironmentPhase::Night, "Quiet Night"),       // 3:59 AM
+            (240.0, EnvironmentPhase::Dawn, "Good Morning"),       // 4:00 AM
+            (360.0, EnvironmentPhase::Morning, "Good Morning"),    // 6:00 AM
+            (510.0, EnvironmentPhase::Morning, "Good Morning"),    // 8:30 AM
+            (630.0, EnvironmentPhase::Morning, "Good Morning"),    // 10:30 AM
+            (719.0, EnvironmentPhase::Morning, "Good Morning"),    // 11:59 AM
+            (720.0, EnvironmentPhase::Midday, "Good Afternoon"),   // 12:00 PM
+            (900.0, EnvironmentPhase::Afternoon, "Good Afternoon"),// 3:00 PM
+            (1019.0, EnvironmentPhase::Afternoon, "Good Afternoon"),// 4:59 PM
+            (1020.0, EnvironmentPhase::Sunset, "Good Evening"),    // 5:00 PM
+            (1259.0, EnvironmentPhase::Sunset, "Good Evening"),    // 8:59 PM
+            (1260.0, EnvironmentPhase::Night, "Quiet Night"),      // 9:00 PM
+            (1380.0, EnvironmentPhase::Night, "Quiet Night"),      // 11:00 PM
         ];
         for (min, expected_phase, expected_greeting) in cases {
             let state = resolve_environment(min, None, None);
             assert_eq!(state.phase, expected_phase, "minute {min}");
-            assert_eq!(state.phase.greeting(), expected_greeting);
+            assert_eq!(state.phase.greeting(), expected_greeting, "minute {min}");
         }
     }
 

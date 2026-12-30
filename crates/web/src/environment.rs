@@ -243,7 +243,8 @@ pub fn fetch_weather_if_needed(ctx: EnvironmentContext, force: bool) {
         }
     }
     ctx.weather_in_flight.set(true);
-    let tz = if p.timezone.trim().is_empty() {
+    // Always follow the device's live timezone in auto mode (or when none is set).
+    let tz = if p.location_mode == "auto" || p.timezone.trim().is_empty() || p.timezone == "UTC" {
         browser_timezone()
     } else {
         p.timezone.clone()
