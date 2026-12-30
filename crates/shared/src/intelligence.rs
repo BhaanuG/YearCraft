@@ -52,6 +52,10 @@ impl InsightUrgency {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum RecommendationAction {
+    Schedule {
+        starts: Vec<String>,
+        minutes: i32,
+    },
     CreateTask {
         title: String,
         due_date: Option<NaiveDate>,

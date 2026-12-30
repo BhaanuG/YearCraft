@@ -6,6 +6,34 @@ pub mod intelligence;
 pub mod nlp;
 pub mod validation;
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Hours {
+    pub starts: NaiveTime,
+    pub ends: NaiveTime,
+    pub weekdays: String,
+    pub pause: i32,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct TaskPlan {
+    pub id: Uuid,
+    pub estimate_minutes: Option<i32>,
+    pub prerequisite: Option<Uuid>,
+    pub priority: i16,
+    pub due_date: Option<NaiveDate>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PlanningData {
+    pub hours: Option<Hours>,
+    pub tasks: Vec<TaskPlan>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanningChange {
+    Hours(Hours),
+    Task(TaskPlan),
+    Disable,
+}
+
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -290,6 +318,7 @@ pub struct CalendarEvent {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CreateCalendarEventRequest {
+    pub weeks: Option<i32>,
     pub title: String,
     pub description: Option<String>,
     pub event_date: NaiveDate,

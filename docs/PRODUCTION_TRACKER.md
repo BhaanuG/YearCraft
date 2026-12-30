@@ -47,3 +47,9 @@ reports and have not been independently reverified for this milestone.
 | P3 and P4 | Pending | Browser journeys, accessibility, offline recovery and load testing required before release. |
 | Insights workspace | Core verified in Chrome | /Insights shows filters, active suggestions and up to 100 history entries. Home shows three. CI exercises a 390px and 1280px viewport. Broader device and accessibility testing belongs to P4. |
 | Period reviews | Partial, requires migration 008 and scheduling consent | Last week, month, quarter and year show recorded completions and focus minutes. CI checks exclusion of breaks and consent cleanup. Reflections, additional domains and recovery advice remain open. |
+
+## P1 planning milestones
+
+| Milestone | Implemented | Verification and limits |
+| --- | --- | --- |
+| P1.1 Scheduling | Migration 010. Today saves one recurring weekly availability window, break length, priority, deadline, an effort estimate and one prerequisite per task. Calendar adds timed and overnight events and up to 52 weekly occurrences. Insights offers editable choices for the next focus block through P0. | The Rust test checks overlapping commitments, overnight slots and breaks. The CI journey checks cycles, approval and Calendar persistence. Shifts crossing offset changes are excluded. Recorded focus counts toward the estimate and at least three completed same-title tasks within 180 days supply a median when the estimate is blank. Tasks awaiting prerequisites remain blocked. Suggestions reserve no time before confirmation. |

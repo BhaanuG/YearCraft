@@ -728,19 +728,20 @@ pub async fn create_calendar_event(
     title: &str,
     event_date: NaiveDate,
     category: &str,
+    times: Option<(chrono::NaiveTime, chrono::NaiveTime)>,
+    weeks: i32,
 ) -> Result<CalendarEvent, sqlx::Error> {
     let r = sqlx::query(
         r#"
-        INSERT INTO calendar_events (user_id, title, event_date, category)
-        VALUES ($1, $2, $3, $4)
-        RETURNING id, user_id, title, description, event_date, start_time, end_time,
-                  category, color, all_day
+        WITH added AS (INSERT INTO calendar_events (user_id,title,event_date,category,start_time,end_time,all_day)
+        SELECT $1,$2,$3::date+7*n,$4,$5,$6,$5::time IS NULL FROM generate_series(0,$7::int-1) n
+        RETURNING *) SELECT * FROM added ORDER BY event_date LIMIT 1
         "#,
     )
     .bind(user_id)
     .bind(title)
     .bind(event_date)
-    .bind(category)
+    .bind(category).bind(times.map(|t|t.0)).bind(times.map(|t|t.1)).bind(weeks)
     .fetch_one(pool)
     .await?;
     Ok(CalendarEvent {

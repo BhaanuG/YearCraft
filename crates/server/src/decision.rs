@@ -39,7 +39,7 @@ pub async fn apply(
         WHEN 'task' THEN result_snapshot->>'title'=coalesce($4,payload->'action'->>'title')
             AND EXISTS(SELECT FROM tasks t WHERE t.user_id=$1 AND t.id=result_id AND to_jsonb(t)=result_snapshot)
         WHEN 'milestone' THEN result_snapshot->>'title'=coalesce($4,payload->'action'->>'title')
-        WHEN 'event' THEN result_snapshot->>'event_date'=$4
+        WHEN 'event' THEN (result_snapshot->>'event_date'||CASE WHEN result_snapshot->>'start_time' IS NULL THEN '' ELSE 'T'||left(result_snapshot->>'start_time',5) END)=$4
         WHEN 'routine' THEN result_snapshot->>'target_per_week'=$4
         WHEN 'deadline' THEN result_snapshot->>'target_date'=$4 END IS TRUE
         FROM insights WHERE user_id=$1 AND id=$2 AND operation=$3 AND undone_at IS NULL")
@@ -115,14 +115,28 @@ pub async fn apply(
             }
         }
         ("event", InsightCategory::Scheduling) => {
-            let day = value
-                .ok_or(invalid)?
-                .parse::<NaiveDate>()
-                .map_err(|_| Error::RowNotFound)?;
-            sqlx::query_as("INSERT INTO calendar_events AS e(user_id,title,event_date)
+            if let RecommendationAction::Schedule { starts, minutes } = rec.action {
+                let choice = value.ok_or(invalid)?;
+                if !starts.iter().any(|s| s == choice) {
+                    return Err(Error::RowNotFound);
+                }
+                let start = chrono::NaiveDateTime::parse_from_str(choice, "%Y-%m-%dT%H:%M")
+                    .map_err(|_| Error::RowNotFound)?;
+                sqlx::query_as("INSERT INTO calendar_events AS ev(user_id,title,event_date,start_time,end_time,task_id,all_day,category)
+                    SELECT $1,left(t.title,200),$3::timestamp::date,$3::timestamp::time,($3::timestamp+$4::int*interval '1 minute')::time,t.id,false,'focus'
+                    FROM tasks t JOIN user_preferences p USING(user_id) LEFT JOIN user_environment_prefs e USING(user_id)
+                    WHERE t.user_id=$1 AND t.id=$2 AND NOT t.completed AND $3::timestamp > (clock_timestamp() AT TIME ZONE coalesce(e.timezone,p.timezone))
+                    RETURNING ev.id,to_jsonb(ev)").bind(user).bind(source).bind(start).bind(minutes).fetch_one(&mut *tx).await?
+            } else {
+                let day = value
+                    .ok_or(invalid)?
+                    .parse::<NaiveDate>()
+                    .map_err(|_| Error::RowNotFound)?;
+                sqlx::query_as("INSERT INTO calendar_events AS e(user_id,title,event_date)
                 SELECT $1,'Review overdue tasks',$2 FROM tasks WHERE user_id=$1 AND id=$3 AND NOT completed
                 AND $2 >= $4 AND $2 <= $4::date+365 RETURNING e.id,to_jsonb(e)")
                 .bind(user).bind(day).bind(source).bind(rec.as_of).fetch_one(&mut *tx).await?
+            }
         }
         ("routine", InsightCategory::Habit) => {
             let target = value

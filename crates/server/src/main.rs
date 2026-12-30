@@ -227,6 +227,7 @@ async fn main() {
         .route("/api/dashboard", get(api::dashboard))
         .route("/api/account/export", get(api::export_account_data))
         .route("/api/account", delete(api::delete_account))
+        .route("/api/planning", get(api::planning).put(api::change_plan))
         .route("/api/tasks", get(api::list_tasks).post(api::create_task))
         .route(
             "/api/tasks/:id",
@@ -376,3 +377,4 @@ async fn main() {
         .expect("server error");
 }
 mod decision;
+mod schedule;

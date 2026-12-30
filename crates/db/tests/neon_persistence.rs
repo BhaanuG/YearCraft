@@ -220,7 +220,7 @@ async fn neon_schema_persistence_and_user_isolation() {
     );
 
     // Calendar, Health, Goals, Savings, Content, Vision Board, Year in Dots, Monthly Reset
-    yearcraft_db::create_calendar_event(&pool, ua.id, "Launch Day", today, "work")
+    yearcraft_db::create_calendar_event(&pool, ua.id, "Launch Day", today, "work", None, 1)
         .await
         .expect("create calendar event");
     let health = yearcraft_db::upsert_health_log(
@@ -363,7 +363,7 @@ async fn neon_schema_persistence_and_user_isolation() {
     );
 
     // Calendar, Health, Goals, Savings, Content, Vision Board, Year in Dots, Monthly Reset
-    yearcraft_db::create_calendar_event(&pool, ua.id, "Launch Day", today, "work")
+    yearcraft_db::create_calendar_event(&pool, ua.id, "Launch Day", today, "work", None, 1)
         .await
         .expect("create calendar event");
     let health = yearcraft_db::upsert_health_log(

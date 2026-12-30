@@ -15,6 +15,38 @@ pub fn TodayPage() -> impl IntoView {
     let today = today_naive();
     let date_label = today.format("%A, %d %B %Y").to_string();
 
+    let plan = RwSignal::new(None::<yearcraft_shared::PlanningData>);
+    let start = RwSignal::new("09:00".to_string());
+    let end = RwSignal::new("17:00".to_string());
+    let weekdays = RwSignal::new("12345".to_string());
+    let pause = RwSignal::new("10".to_string());
+    let load_plan = move || {
+        api::spawn(async move {
+            if let Ok(data) = api::get_json::<yearcraft_shared::PlanningData>("/api/planning").await
+            {
+                if let Some(h) = &data.hours {
+                    start.set(h.starts.format("%H:%M").to_string());
+                    end.set(h.ends.format("%H:%M").to_string());
+                    weekdays.set(h.weekdays.clone());
+                    pause.set(h.pause.to_string());
+                }
+                plan.set(Some(data));
+            } else {
+                auth.show_toast("Planning details unavailable.")
+            }
+        })
+    };
+    let save_plan = move |change: yearcraft_shared::PlanningChange| {
+        api::spawn(async move {
+            match api::send_json::<_, serde_json::Value>("PUT", "/api/planning", &change).await {
+                Ok(_) => {
+                    load_plan();
+                    auth.show_toast("Plan saved. Review your next block in Insights.")
+                }
+                Err(e) => auth.show_toast(e),
+            }
+        })
+    };
     let (tasks, set_tasks) = signal(Vec::<TaskItem>::new());
     let (task_input, set_task_input) = signal(String::new());
     let (habits, set_habits) = signal(Vec::<HabitItem>::new());
@@ -58,6 +90,7 @@ pub fn TodayPage() -> impl IntoView {
     Effect::new(move |_| {
         if auth.user_id.get().is_some() {
             api::spawn(async move {
+                load_plan();
                 if let Ok(list) = api::get_json::<Vec<TaskItem>>("/api/tasks").await {
                     set_tasks.set(list);
                 }
@@ -128,6 +161,7 @@ pub fn TodayPage() -> impl IntoView {
             match api::send_json::<_, TaskItem>("POST", "/api/tasks", &body).await {
                 Ok(t) => {
                     set_tasks.update(|l| l.insert(0, t));
+                    load_plan();
                     set_task_input.set(String::new());
                     if parsed_explicit {
                         auth.show_toast(format!("Scheduled for {due}."));
@@ -272,6 +306,53 @@ pub fn TodayPage() -> impl IntoView {
                         <h2>"Focus & Tasks"</h2>
                         <span class="yc-subtle yc-num">{move || format!("{} items", tasks.get().len())}</span>
                     </div>
+                    <details class="yc-mt-2">
+                      <summary>"Working hours & estimates"</summary>
+                      <p class="yc-muted">"Save your availability to enable time planning. Use weekday numbers 1 (Monday) to 7 (Sunday). An earlier end means overnight. Times use your saved timezone."</p>
+                      <form class="yc-inline-form" on:submit=move |ev:leptos::ev::SubmitEvent|{
+                        ev.prevent_default();
+                        let (Ok(starts),Ok(ends),Ok(rest))=(start.get().parse(),end.get().parse(),pause.get().parse()) else{auth.show_toast("Check the times and break length.");return};
+                        save_plan(yearcraft_shared::PlanningChange::Hours(yearcraft_shared::Hours{starts,ends,pause:rest,weekdays:weekdays.get()}));
+                      }>
+                        <label>"Start"<input class="yc-input" type="time" required prop:value=start on:input=move|e|start.set(event_target_value(&e))/></label>
+                        <label>"End"<input class="yc-input" type="time" required prop:value=end on:input=move|e|end.set(event_target_value(&e))/></label>
+                        <label>"Weekdays"<input class="yc-input" required pattern="[1-7]{1,7}" prop:value=weekdays on:input=move|e|weekdays.set(event_target_value(&e))/></label>
+                        <label>"Break minutes"<input class="yc-input" type="number" required min="1" max="60" prop:value=pause on:input=move|e|pause.set(event_target_value(&e))/></label>
+                        <button class="yc-btn yc-btn-primary" disabled=move ||plan.get().is_none()>"Save hours"</button>
+                      </form>
+                      <Show when=move ||plan.get().is_some_and(|d|d.hours.is_some())>
+                        <button class="yc-btn" on:click=move |_|save_plan(yearcraft_shared::PlanningChange::Disable)>"Remove availability"</button>
+                      </Show>
+                      <a class="yc-btn" href="/Insights">"Review suggested blocks"</a>
+                      <p class="yc-subtle">"Enter total effort including recorded focus. Leave blank to use comparable history when available."</p>
+                      <For each=move ||plan.get().map(|p|p.tasks).unwrap_or_default() key=|t|(t.id,t.estimate_minutes,t.priority,t.due_date,t.prerequisite) let:t>
+                       {let id=t.id;
+                        let minutes=RwSignal::new(t.estimate_minutes.map(|n|n.to_string()).unwrap_or_default());
+                        let due=RwSignal::new(t.due_date.map(|d|d.to_string()).unwrap_or_default());
+                        let dependency=RwSignal::new(t.prerequisite.map(|d|d.to_string()).unwrap_or_default());
+                        let priority=RwSignal::new(t.priority.to_string());
+                        view!{
+                         <details class="yc-mt-2">
+                           <summary>{move ||tasks.get().iter().find(|x|x.id==id).map(|x|x.title.clone())}</summary>
+                           <form class="yc-inline-form" on:submit=move |e:leptos::ev::SubmitEvent|{
+                               e.prevent_default();
+                               save_plan(yearcraft_shared::PlanningChange::Task(yearcraft_shared::TaskPlan{id,estimate_minutes:minutes.get().parse().ok(),due_date:due.get().parse().ok(),prerequisite:dependency.get().parse().ok(),priority:priority.get().parse().unwrap_or(1)}));
+                           }>
+                            <label>"Total minutes"<input type="number" min="1" max="43200" class="yc-input" prop:value=minutes on:input=move|e|minutes.set(event_target_value(&e))/></label>
+                            <label>"Due date"<input type="date" class="yc-input" prop:value=due on:input=move|e|due.set(event_target_value(&e))/></label>
+                            <label>"Priority"<select class="yc-select" prop:value=priority on:change=move|e|priority.set(event_target_value(&e))>
+                              <option value="0">"Low"</option><option value="1">"Normal"</option><option value="2">"High"</option>
+                            </select></label>
+                            <label>"Requires"<select class="yc-select" on:change=move|e|dependency.set(event_target_value(&e))>
+                              <option value="">"None"</option>
+                              {move ||tasks.get().into_iter().filter(|x|x.id!=id).map(|x|view!{<option value=x.id.to_string() selected=t.prerequisite==Some(x.id)>{x.title}</option>}).collect_view()}
+                            </select></label>
+                            <button class="yc-btn">"Save estimate"</button>
+                           </form>
+                         </details>
+                        }}
+                      </For>
+                    </details>
                     <form class="yc-inline-form" on:submit=add_task>
                         <input type="text" class="yc-input" placeholder="Add a task (e.g. 'Call mom tomorrow' or 'Pay rent last day of month')..." prop:value=task_input on:input=move |ev| set_task_input.set(event_target_value(&ev))/>
                         <button type="submit" class="yc-btn yc-btn-primary">"Add task"</button>
@@ -299,7 +380,7 @@ pub fn TodayPage() -> impl IntoView {
                                                     let next = !task.completed;
                                                     api::spawn(async move {
                                                         if let Ok(updated) = api::send_json::<_, TaskItem>("PATCH", &format!("/api/tasks/{tid}"), &ToggleCompletedBody { completed: next }).await {
-                                                            set_tasks.update(|l| { if let Some(x) = l.iter_mut().find(|i| i.id == tid) { *x = updated; } });
+                                                            set_tasks.update(|l| { if let Some(x) = l.iter_mut().find(|i| i.id == tid) { *x = updated; } });load_plan();
                                                         }
                                                     });
                                                 }
@@ -310,7 +391,7 @@ pub fn TodayPage() -> impl IntoView {
                                             let tid = task.id;
                                             api::spawn(async move {
                                                 if api::send_empty("DELETE", &format!("/api/tasks/{tid}")).await.is_ok() {
-                                                    set_tasks.update(|l| l.retain(|x| x.id != tid));
+                                                    set_tasks.update(|l| l.retain(|x| x.id != tid));load_plan();
                                                 }
                                             });
                                         }>"×"</button>

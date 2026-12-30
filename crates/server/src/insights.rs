@@ -26,7 +26,7 @@ async fn refresh(pool: &PgPool, owner: Option<Uuid>) -> Result<bool, Error> {
         retry_at=now()+interval '45 seconds' WHERE user_id=(
         SELECT user_id FROM intelligence_jobs WHERE ($1::uuid IS NULL OR user_id=$1)
         AND greatest(due_at,retry_at)<=now() ORDER BY greatest(due_at,retry_at)
-        LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING user_id,lease,CASE WHEN daily_at<=now() THEN ARRAY['all'] ELSE dirty END",
+        LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING user_id,lease,CASE WHEN daily_at<=now() THEN ARRAY['all'] WHEN cardinality(dirty)=0 THEN ARRAY['scheduling'] ELSE dirty END",
     )
     .bind(owner)
     .fetch_optional(pool)
@@ -179,6 +179,9 @@ async fn analyse(
         .find(|r| r.category == yearcraft_shared::intelligence::InsightCategory::Wellness)
     {
         sleep.sources = sleep_ids;
+    }
+    if prefs.scheduling_enabled {
+        rows.extend(crate::schedule::suggestions(pool, user_id, today).await?);
     }
     Ok(rows)
 }

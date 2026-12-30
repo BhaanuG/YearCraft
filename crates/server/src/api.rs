@@ -632,7 +632,29 @@ pub async fn create_calendar_event(
         Err(e) => return json_error(StatusCode::BAD_REQUEST, &e.to_string()),
     };
     let cat = req.category.unwrap_or_else(|| "general".into());
-    match yearcraft_db::create_calendar_event(pool, user_id, &title, req.event_date, &cat).await {
+    let weeks = req.weeks.unwrap_or(1);
+    let times = req.start_time.zip(req.end_time);
+    if !(1..=52).contains(&weeks)
+        || req.start_time.is_some() != req.end_time.is_some()
+        || times.is_some_and(|(a, b)| a == b)
+        || req.all_day == Some(false) && times.is_none()
+    {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "Set both times and choose 1 to 52 occurrences.",
+        );
+    }
+    match yearcraft_db::create_calendar_event(
+        pool,
+        user_id,
+        &title,
+        req.event_date,
+        &cat,
+        times,
+        weeks,
+    )
+    .await
+    {
         Ok(ev) => (StatusCode::CREATED, Json(ev)).into_response(),
         Err(_) => json_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed to create event."),
     }
@@ -1823,6 +1845,9 @@ pub async fn export_account_data(State(state): State<AppState>, headers: HeaderM
 
     let intelligence = match sqlx::query_scalar::<_, serde_json::Value>(
         "SELECT jsonb_build_object(
+        'hours',(SELECT to_jsonb(h) FROM work_hours h WHERE user_id=$1),
+        'plans',(SELECT jsonb_agg(jsonb_build_object('id',id,'estimate',estimate_minutes,'dependency',prerequisite)) FROM tasks WHERE user_id=$1),
+        'calendar_links',(SELECT jsonb_agg(jsonb_build_object('id',id,'task_id',task_id)) FROM calendar_events WHERE user_id=$1 AND task_id IS NOT NULL),
         'job',(SELECT to_jsonb(j)-'lease' FROM intelligence_jobs j WHERE user_id=$1),
         'preferences',(SELECT to_jsonb(p) FROM intelligence_prefs p WHERE user_id=$1),
         'savings_goals',(SELECT jsonb_agg(g) FROM savings_goals g WHERE user_id=$1),
@@ -2211,5 +2236,63 @@ pub async fn get_history(State(state): State<AppState>, headers: HeaderMap) -> R
         ORDER BY generated_at DESC,version DESC LIMIT 100) h),'[]'))").bind(id).fetch_one(pool).await{
         Ok(rows)=>Json(rows).into_response(),
         Err(_)=>json_error(StatusCode::SERVICE_UNAVAILABLE,"History unavailable.")
+    }
+}
+
+pub async fn planning(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match sqlx::query_scalar::<_,sqlx::types::Json<yearcraft_shared::PlanningData>>("SELECT jsonb_build_object('hours',(SELECT to_jsonb(h) FROM work_hours h WHERE user_id=$1),'tasks',coalesce((SELECT jsonb_agg(jsonb_build_object('id',id,'estimate_minutes',estimate_minutes,'prerequisite',prerequisite,'priority',priority,'due_date',due_date)) FROM tasks WHERE user_id=$1 AND NOT completed),'[]'))").bind(id).fetch_one(pool).await{
+        Ok(v)=>Json(v.0).into_response(),Err(_)=>json_error(StatusCode::SERVICE_UNAVAILABLE,"Could not load planning details.")
+    }
+}
+
+pub async fn change_plan(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(change): Json<yearcraft_shared::PlanningChange>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    use yearcraft_shared::PlanningChange::*;
+    let result:Result<(),sqlx::Error>=async{
+        let mut tx=pool.begin().await?;
+        sqlx::query("SELECT id FROM users WHERE id=$1 FOR UPDATE").bind(id).fetch_one(&mut *tx).await?;
+        match change{
+            Hours(h) if h.starts!=h.ends&&(1..=60).contains(&h.pause)&&(1..=7).contains(&h.weekdays.len())&&h.weekdays.bytes().all(|d|(b'1'..=b'7').contains(&d))=>{
+                sqlx::query("INSERT INTO work_hours(user_id,starts,ends,weekdays,pause) VALUES($1,$2,$3,$4,$5) ON CONFLICT(user_id) DO UPDATE SET starts=$2,ends=$3,weekdays=$4,pause=$5").bind(id).bind(h.starts).bind(h.ends).bind(h.weekdays).bind(h.pause).execute(&mut *tx).await?;
+            }
+            Disable=>{sqlx::query("DELETE FROM work_hours WHERE user_id=$1").bind(id).execute(&mut *tx).await?;}
+            Task(t) if (0..=2).contains(&t.priority)&&t.estimate_minutes.is_none_or(|v|(1..=43200).contains(&v))=>{
+                sqlx::query("WITH RECURSIVE chain AS (SELECT id,prerequisite FROM tasks WHERE user_id=$1 AND id=$3
+                  UNION SELECT t.id,t.prerequisite FROM tasks t JOIN chain ON chain.prerequisite=t.id WHERE t.user_id=$1)
+                  UPDATE tasks SET prerequisite=$3,estimate_minutes=$4,priority=$5,due_date=$6,updated_at=now()
+                  WHERE user_id=$1 AND id=$2 AND NOT completed AND ($3 IS NULL OR EXISTS(SELECT FROM chain))
+                  AND NOT EXISTS(SELECT FROM chain WHERE id=$2) RETURNING id")
+                  .bind(id).bind(t.id).bind(t.prerequisite).bind(t.estimate_minutes).bind(t.priority).bind(t.due_date).fetch_one(&mut *tx).await?;
+            }
+            _=>return Err(sqlx::Error::RowNotFound)
+        }
+        tx.commit().await
+    }.await;
+    match result {
+        Ok(()) => Json(json!({"ok":true})).into_response(),
+        Err(sqlx::Error::RowNotFound) => json_error(
+            StatusCode::BAD_REQUEST,
+            "Check availability, duration and dependencies. Circular dependencies are not allowed.",
+        ),
+        Err(_) => json_error(StatusCode::SERVICE_UNAVAILABLE, "Could not save this plan."),
     }
 }

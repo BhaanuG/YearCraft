@@ -496,10 +496,20 @@ pub fn Insights(full: bool) -> impl IntoView {
                             </details>
                         }.into_any()
                     }
+                    RecommendationAction::Schedule{starts,minutes}=>{
+                        let chosen=RwSignal::new(starts[0].clone());
+                        let key=rec.key.clone();
+                        view!{<details><summary>"Choose a calendar block"</summary>
+                            <label>"Start in saved timezone"<select class="yc-select" on:change=move |ev|chosen.set(event_target_value(&ev))>
+                                {starts.into_iter().map(|s|view!{<option value=s.clone()>{s.replace('T'," ")}</option>}).collect_view()}
+                            </select></label>
+                            <button class="yc-btn yc-btn-primary" on:click=move |_|send_rec_feedback(key.clone(),"event",Some(chosen.get_untracked()))>{format!("Schedule {minutes} min")}</button>
+                        </details>}.into_any()
+                    }
                     RecommendationAction::OpenModule { href, label } => {
                         use yearcraft_shared::intelligence::InsightCategory;
                         let option=match rec.category{
-                            InsightCategory::Scheduling=>Some(("event","Add an all-day reminder called “Review overdue tasks” within one year","date","Confirm reminder")),
+                            InsightCategory::Scheduling if !rec.sources.is_empty() && href=="/Today" && rec.title.contains("overdue")=>Some(("event","Add an all-day reminder called “Review overdue tasks” within one year","date","Confirm reminder")),
                             InsightCategory::Finance=>Some(("deadline","Choose a later savings deadline. No money will move.","date","Confirm new deadline")),
                             InsightCategory::Habit if rec.routine_limit.unwrap_or(0)>1=>Some(("routine","Reduce the weekly target shown in the explanation","number","Confirm weekly target")),
                             _=>None

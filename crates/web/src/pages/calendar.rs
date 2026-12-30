@@ -51,6 +51,9 @@ pub fn CalendarPage() -> impl IntoView {
             .unwrap_or(today)
     };
 
+    let start = RwSignal::new(String::new());
+    let end = RwSignal::new(String::new());
+    let weeks = RwSignal::new("1".to_owned());
     let add_event = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         if auth.user_id.get().is_none() {
@@ -62,20 +65,32 @@ pub fn CalendarPage() -> impl IntoView {
             return;
         }
         let date = selected_date();
+        let times = (start.get().parse().ok(), end.get().parse().ok());
+        let count = weeks.get().parse().unwrap_or(0);
         api::spawn(async move {
             let body = CreateCalendarEventRequest {
                 title: text,
                 description: None,
                 event_date: date,
-                start_time: None,
-                end_time: None,
+                start_time: times.0,
+                end_time: times.1,
+                weeks: Some(count),
                 category: Some("general".into()),
                 color: None,
-                all_day: Some(true),
+                all_day: Some(times.0.is_none() && times.1.is_none()),
             };
             match api::send_json::<_, CalendarEvent>("POST", "/api/calendar/events", &body).await {
                 Ok(created) => {
                     set_events.update(|l| l.push(created));
+                    if count > 1 {
+                        if let Ok(list) =
+                            api::get_json::<Vec<CalendarEvent>>("/api/calendar/events").await
+                        {
+                            set_events.set(list)
+                        } else {
+                            auth.show_toast("Saved. Refresh to load the series.")
+                        }
+                    }
                     set_event_input.set(String::new());
                 }
                 Err(e) => auth.show_toast(e),
@@ -144,6 +159,10 @@ pub fn CalendarPage() -> impl IntoView {
                 <h2 class="yc-mt-1">{move || selected_date().format("%A, %d %b").to_string()}</h2>
                 <form class="yc-inline-form yc-mt-2" on:submit=add_event>
                     <input type="text" class="yc-input" placeholder="Add event or reminder..." prop:value=event_input on:input=move |ev| set_event_input.set(event_target_value(&ev))/>
+                    <label>"Start"<input type="time" class="yc-input" prop:value=start on:input=move |e|start.set(event_target_value(&e))/></label>
+                    <label>"End"<input type="time" class="yc-input" prop:value=end on:input=move |e|end.set(event_target_value(&e))/></label>
+                    <label>"Weekly occurrences"<input type="number" class="yc-input" min="1" max="52" required prop:value=weeks on:input=move |e|weeks.set(event_target_value(&e))/></label>
+                    <p class="yc-subtle">"Leave both times blank for all day. An earlier end means the next day. Repeats are separate events."</p>
                     <button type="submit" class="yc-btn yc-btn-primary yc-btn-sm">"Add"</button>
                 </form>
 
@@ -166,7 +185,7 @@ pub fn CalendarPage() -> impl IntoView {
                                 let:ev_item
                             >
                                 <li class="yc-task-row">
-                                    <span>{ev_item.title.clone()}</span>
+                                    <span>{ev_item.start_time.zip(ev_item.end_time).map(|(a,b)|format!("{}–{}{} · ",a.format("%H:%M"),b.format("%H:%M"),if b<a{" (+1 day)"}else{""}))}{ev_item.title.clone()}</span>
                                     <button type="button" class="yc-icon-btn" on:click=move |_| {
                                         let eid = ev_item.id;
                                         api::spawn(async move {
