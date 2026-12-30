@@ -462,7 +462,10 @@ async fn main() {
             "/api/vision-board",
             get(api::list_vision_items).post(api::create_vision_item),
         )
-        .route("/api/vision-board/:id", delete(api::delete_vision_item))
+        .route(
+            "/api/vision-board/:id",
+            delete(api::delete_vision_item).patch(api::link_vision),
+        )
         .route(
             "/api/monthly-resets",
             get(api::list_monthly_resets).put(api::upsert_monthly_reset),

@@ -448,7 +448,7 @@ pub async fn list_goals(pool: &PgPool, user_id: Uuid) -> Result<Vec<GoalItem>, s
 
     let milestone_rows = sqlx::query(
         r#"
-        SELECT id, goal_id, title, completed, sort_order
+        SELECT id, goal_id, title, completed, sort_order, completed_at
         FROM goal_milestones
         WHERE user_id = $1
         ORDER BY sort_order ASC, created_at ASC
@@ -461,6 +461,7 @@ pub async fn list_goals(pool: &PgPool, user_id: Uuid) -> Result<Vec<GoalItem>, s
     let mut milestones: Vec<GoalMilestone> = milestone_rows
         .into_iter()
         .map(|m| GoalMilestone {
+            completed_at: m.get("completed_at"),
             id: m.get("id"),
             goal_id: m.get("goal_id"),
             title: m.get("title"),
@@ -1879,7 +1880,7 @@ pub async fn create_goal_milestone(
         r#"
         INSERT INTO goal_milestones (user_id, goal_id, title)
         VALUES ($1, $2, $3)
-        RETURNING id, goal_id, title, completed, sort_order
+        RETURNING id, goal_id, title, completed, sort_order, completed_at
         "#,
     )
     .bind(user_id)
@@ -1888,6 +1889,7 @@ pub async fn create_goal_milestone(
     .fetch_one(pool)
     .await?;
     Ok(Some(GoalMilestone {
+        completed_at: r.get("completed_at"),
         id: r.get("id"),
         goal_id: r.get("goal_id"),
         title: r.get("title"),

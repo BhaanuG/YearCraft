@@ -7,6 +7,7 @@ use yearcraft_shared::VisionBoardItem;
 #[component]
 pub fn VisionBoardPage() -> impl IntoView {
     let auth = expect_context::<AuthState>();
+    let goals = RwSignal::new(Vec::<yearcraft_shared::GoalItem>::new());
     let (cards, set_cards) = signal(Vec::<VisionBoardItem>::new());
     let (composer_open, set_composer_open) = signal(false);
     let (title, set_title) = signal(String::new());
@@ -16,8 +17,13 @@ pub fn VisionBoardPage() -> impl IntoView {
     Effect::new(move |_| {
         if auth.user_id.get().is_some() {
             api::spawn(async move {
-                if let Ok(list) = api::get_json::<Vec<VisionBoardItem>>("/api/vision-board").await {
-                    set_cards.set(list);
+                match api::get_json::<Vec<VisionBoardItem>>("/api/vision-board").await {
+                    Ok(list) => set_cards.set(list),
+                    Err(e) => auth.show_toast(e),
+                }
+                match api::get_json::<Vec<yearcraft_shared::GoalItem>>("/api/goals").await {
+                    Ok(rows) => goals.set(rows),
+                    Err(e) => auth.show_toast(e),
                 }
             });
         }
@@ -77,6 +83,20 @@ pub fn VisionBoardPage() -> impl IntoView {
             </div>
         </header>
 
+        <details><summary>"Goal and milestone timeline"</summary>
+        {move ||{
+         let mut history=Vec::new();
+         for goal in goals.get(){
+          if let Some(d)=goal.completed_at.filter(|_|goal.progress==100){history.push((d,goal.id,goal.title.clone()));}
+          for m in goal.milestones{
+           if let Some(d)=m.completed_at.filter(|_|m.completed){history.push((d,goal.id,format!("{} · {}",goal.title,m.title)));}
+          }
+         }
+         history.sort_by_key(|row|std::cmp::Reverse(row.0));
+         if history.is_empty(){return view!{<p>"Completed goals and milestones with recorded dates will appear here."</p>}.into_any()}
+         view!{<ol>{history.into_iter().map(|(d,id,label)|view!{<li>{d.with_timezone(&chrono::Local).format("%d %b %Y").to_string()}" · "<a href=format!("/Goals/{id}")>{label}</a></li>}).collect_view()}</ol>}.into_any()
+        }}
+        </details>
         <Show when=move || composer_open.get()>
             <Card class="yc-mt-2">
                 <div class="yc-card-head">
@@ -114,17 +134,17 @@ pub fn VisionBoardPage() -> impl IntoView {
                             <rect x="14" y="12" width="7" height="9" rx="1"/>
                             <rect x="3" y="16" width="7" height="5" rx="1"/>
                         </svg>
-                        <div class="yc-library-empty-title">"Your visual compass for 2027"</div>
+                        <div class="yc-library-empty-title">"Start your vision board"</div>
                         <div class="yc-subtle">"Click + Add card above to pin your first goal, affirmation, or image."</div>
                     </div>
                 </Card>
             }
         >
             <div class="yc-masonry yc-mt-2">
-                <For each=move || cards.get() key=|c| c.id let:c>
+                <For each=move || cards.get() key=|c| (c.id,c.goal_id) let:c>
                     <article class="yc-vision-card">
                         {if let Some(url) = c.image_url.clone().filter(|u| !u.is_empty()) {
-                            view! { <img src=url alt=c.title.clone() class="yc-vision-img"/> }.into_any()
+                            view! { <img referrerpolicy="no-referrer" src=url alt=c.title.clone() class="yc-vision-img"/> }.into_any()
                         } else {
                             view! { <span></span> }.into_any()
                         }}
@@ -140,6 +160,7 @@ pub fn VisionBoardPage() -> impl IntoView {
                                     });
                                 }>"×"</button>
                             </div>
+                            <VisionGoal id=c.id current=c.goal_id goals set_cards/>
                             {if !c.note.trim().is_empty() {
                                 view! { <p class="yc-vision-quote">{format!("“{}”", c.note.trim())}</p> }.into_any()
                             } else {
@@ -150,5 +171,57 @@ pub fn VisionBoardPage() -> impl IntoView {
                 </For>
             </div>
         </Show>
+    }
+}
+
+#[component]
+fn VisionGoal(
+    id: uuid::Uuid,
+    current: Option<uuid::Uuid>,
+    goals: RwSignal<Vec<yearcraft_shared::GoalItem>>,
+    set_cards: WriteSignal<Vec<VisionBoardItem>>,
+) -> impl IntoView {
+    let choice = RwSignal::new(current);
+    let busy = RwSignal::new(false);
+    let auth = expect_context::<AuthState>();
+    let save = move |_| {
+        if busy.get_untracked() {
+            return;
+        }
+        busy.set(true);
+        let goal = choice.get_untracked();
+        api::spawn(async move {
+            let body = yearcraft_shared::VisionLink {
+                previous: current,
+                goal,
+            };
+            let result = api::send_json::<_, serde_json::Value>(
+                "PATCH",
+                &format!("/api/vision-board/{id}"),
+                &body,
+            )
+            .await;
+            busy.set(false);
+            match result {
+                Ok(_) => set_cards.update(|items| {
+                    if let Some(card) = items.iter_mut().find(|c| c.id == id) {
+                        card.goal_id = goal
+                    }
+                }),
+                Err(e) => auth.show_toast(e),
+            }
+        })
+    };
+    view! {
+    {move ||goals.get().into_iter().find(|g|Some(g.id)==current).map(|g|{
+    let count=g.milestones.iter().filter(|m|m.completed).count();
+    view!{<p><a href=format!("/Goals/{}",g.id)>{g.title}</a>{format!(" · {}% recorded · {count}/{} milestones",g.progress,g.milestones.len())}</p>}
+    })}
+    <details><summary>"Connect a goal"</summary>
+    <label>"Linked goal"<select class="yc-select" disabled=busy on:change=move |ev|choice.set(event_target_value(&ev).parse().ok())>
+    <option value="">"No linked goal"</option>
+    {move ||goals.get().into_iter().map(|g|view!{<option value=g.id.to_string() selected=Some(g.id)==current>{g.title}</option>}).collect_view()}
+    </select></label>
+    <button class="yc-btn" disabled=move ||busy.get()||choice.get()==current on:click=save>"Save goal link"</button></details>
     }
 }

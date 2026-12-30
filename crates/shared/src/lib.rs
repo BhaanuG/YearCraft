@@ -535,6 +535,8 @@ pub struct MealItem {
 /// Goal and milestone items.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GoalMilestone {
+    #[serde(default)]
+    pub completed_at: Option<DateTime<Utc>>,
     pub id: Uuid,
     pub goal_id: Uuid,
     pub title: String,
@@ -726,6 +728,12 @@ pub struct VisionBoardItem {
     pub pos_y: Decimal,
     pub width: i32,
     pub height: i32,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct VisionLink {
+    pub previous: Option<Uuid>,
+    pub goal: Option<Uuid>,
 }
 
 /// Guided monthly reflection.

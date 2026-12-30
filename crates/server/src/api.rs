@@ -3277,3 +3277,26 @@ pub async fn journal_history(
  Err(_)=>json_error(StatusCode::SERVICE_UNAVAILABLE,"Could not load earlier versions.")
  }
 }
+
+pub async fn link_vision(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(card): Path<Uuid>,
+    Json(link): Json<yearcraft_shared::VisionLink>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match sqlx::query("UPDATE vision_board_items SET goal_id=$3 WHERE user_id=$1 AND id=$2 AND goal_id IS NOT DISTINCT FROM $4::uuid
+ AND ($3::uuid IS NULL OR EXISTS(SELECT FROM goals WHERE user_id=$1 AND id=$3))")
+ .bind(id).bind(card).bind(link.goal).bind(link.previous).execute(pool).await{
+ Ok(r) if r.rows_affected()==1=>Json(json!({"ok":true})).into_response(),
+ Ok(_)=>json_error(StatusCode::CONFLICT,"The card or goal is unavailable or changed. Reload to check."),
+ Err(_)=>json_error(StatusCode::SERVICE_UNAVAILABLE,"Could not save goal link.")
+ }
+}
