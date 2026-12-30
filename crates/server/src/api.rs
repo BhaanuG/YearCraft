@@ -1927,6 +1927,7 @@ pub async fn export_account_data(State(state): State<AppState>, headers: HeaderM
         'study',(SELECT jsonb_agg(jsonb_build_object('task',id,'stage',study_stage,'until',study_until,'closed',study_closed,'previous',follows_task,'recall',recall)) FROM tasks WHERE user_id=$1 AND study_stage IS NOT NULL),
         'habit_history',(SELECT jsonb_agg(l) FROM habit_logs l WHERE user_id=$1),
         'task_templates',(SELECT jsonb_agg(t) FROM task_templates t WHERE user_id=$1),
+        'hidden_home',(SELECT hidden_home FROM user_preferences WHERE user_id=$1),
         'planning_preferences',(SELECT to_jsonb(a) FROM planning_preferences a WHERE user_id=$1),
         'notifications',(SELECT jsonb_agg(n) FROM planning_notices n WHERE user_id=$1),
         'accounts',(SELECT jsonb_agg(a) FROM cash_accounts a WHERE user_id=$1),
@@ -3512,4 +3513,32 @@ pub async fn save_note(
             "Could not confirm save. Check the saved version before retrying.",
         ),
     }
+}
+
+pub async fn configure_home(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(mut hidden): Json<Vec<String>>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, owner) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let names = yearcraft_shared::HOME_SECTIONS;
+    if hidden.len() > names.len() || hidden.iter().any(|s| !names.contains(&s.as_str())) {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "Choose only available Home sections.",
+        );
+    }
+    hidden.sort();
+    hidden.dedup();
+    match sqlx::query("UPDATE user_preferences SET hidden_home=$2,onboarding_completed=true,updated_at=now() WHERE user_id=$1 RETURNING user_id").bind(owner).bind(hidden).fetch_one(pool).await{
+ Ok(_)=>Json(json!({"ok":true})).into_response(),
+ Err(_)=>json_error(StatusCode::SERVICE_UNAVAILABLE,"Home settings could not be saved.")
+ }
 }

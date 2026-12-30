@@ -370,7 +370,10 @@ async fn main() {
             get(api::list_focus_sessions).post(api::create_focus_session),
         )
         .route("/api/focus-sessions/:id", delete(api::delete_focus_session))
-        .route("/api/dashboard", get(api::dashboard))
+        .route(
+            "/api/dashboard",
+            get(api::dashboard).put(api::configure_home),
+        )
         .route("/api/account/export", get(api::export_account_data))
         .route("/api/account", delete(api::delete_account))
         .route("/api/cash", get(api::cash_book).put(api::change_cash))

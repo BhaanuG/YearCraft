@@ -2048,7 +2048,17 @@ pub async fn get_dashboard_snapshot(
     user_id: Uuid,
     today: NaiveDate,
 ) -> Result<yearcraft_shared::DashboardSnapshot, sqlx::Error> {
-    let (tasks, habits, events, goals, txs, health, journal, locale_prefs) = tokio::try_join!(
+    let (
+        tasks,
+        habits,
+        events,
+        goals,
+        txs,
+        health,
+        journal,
+        locale_prefs,
+        (hidden_home, onboarding_completed),
+    ) = tokio::try_join!(
         list_tasks(pool, user_id, None),
         list_habits(pool, user_id, today),
         list_calendar_events(pool, user_id),
@@ -2057,6 +2067,11 @@ pub async fn get_dashboard_snapshot(
         get_health_log(pool, user_id, today),
         get_journal_by_date(pool, user_id, today),
         get_user_locale_prefs(pool, user_id),
+        sqlx::query_as::<_, (Vec<String>, bool)>(
+            "SELECT hidden_home,onboarding_completed FROM user_preferences WHERE user_id=$1"
+        )
+        .bind(user_id)
+        .fetch_one(pool),
     )?;
 
     let open_tasks = tasks.iter().filter(|t| !t.completed).count() as i64;
@@ -2111,7 +2126,10 @@ pub async fn get_dashboard_snapshot(
         water_today,
         steps_today,
         sleep_hours_today,
-        latest_journal_excerpt,
+        latest_journal_excerpt: latest_journal_excerpt
+            .filter(|_| !hidden_home.iter().any(|name| name == "Journal")),
+        hidden_home,
+        onboarding_completed,
         currency,
         planning_year,
     })

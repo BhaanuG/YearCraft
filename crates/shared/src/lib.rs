@@ -698,6 +698,8 @@ pub struct MonthlySummary {
 /// Real authenticated dashboard overview powering `/Home`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DashboardSnapshot {
+    pub hidden_home: Vec<String>,
+    pub onboarding_completed: bool,
     pub open_tasks: i64,
     pub completed_tasks_today: i64,
     pub active_habits: i64,
@@ -850,6 +852,9 @@ pub struct ImportRequest {
     pub approved: Option<Vec<LedgerRow>>,
 }
 
+pub const HOME_SECTIONS: [&str; 8] = [
+    "Tasks", "Habits", "Finances", "Goals", "Calendar", "Wellness", "Journal", "Insights",
+];
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Notebook {
     pub owner: uuid::Uuid,
