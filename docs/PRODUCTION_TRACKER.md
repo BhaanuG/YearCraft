@@ -135,7 +135,7 @@ Goals supports course, exam, certification, internship and job timelines. Migrat
 
 
 ### Measured routines
-Migration 31 adds optional daily whole-number targets and units. Existing habits keep checkbox completion until configured. Today records the daily total by replacement. A partial total does not count as a completed day. Each measurement stores its original target and unit. Changes affect future entries, preserving past results. Existing weekly goals, weekday selection, ordered groups and skips still apply. Per-habit calendar conflict handling remains open.
+Migration 31 adds optional daily whole-number targets and units. Existing habits keep checkbox completion until configured. Today records the daily total by replacement. A partial total does not count as a completed day. Each measurement stores its original target and unit. Changes affect future entries, preserving past results. Existing weekly goals, weekday selection, ordered groups and skips still apply. The optional daily brief shows progress and the next same-day working-hours gap from the scheduling engine only when scheduling analysis is also enabled. A gap is not a reservation or a guarantee of fit. Per-habit timed alerts remain open.
 
 
 ### Private notes
@@ -149,3 +149,9 @@ Open notes while signed in and online. Save places one AES-GCM encrypted recover
 
 ### Optional setup and Home visibility
 Migration 33 stores hidden overview sections on the owner's preferences. The optional setup guide links existing goal, working-hours, currency, timezone and consent workflows. Saving choices completes setup without changing consent or adding records. Hiding Journal suppresses the dashboard excerpt. This is a display preference, not an authorization boundary. Shared navigation and companion interfaces are unchanged. Global module hiding remains separate. Browser coverage checks keyboard selection, reload, invalid names and continued explicit private search.
+
+
+### P3 integration checks
+- [Encrypted recovery CI](https://github.com/BhaanuG/YearCraft/actions/runs/52856925421) and [CodeQL](https://github.com/BhaanuG/YearCraft/actions/runs/52856925438) passed. The browser test interrupts a response after commit, reloads the same tab, retries and rejects a stale edit.
+- [Optional setup CI](https://github.com/BhaanuG/YearCraft/actions/runs/52858335206) and [CodeQL](https://github.com/BhaanuG/YearCraft/actions/runs/52858335202) passed. The browser uses keyboard input under reduced motion and verifies Home choices after reload.
+- The account export now includes health and mood logs, target settings and wellness reminders, and fails on read errors instead of substituting empty lists. The export is not an atomic snapshot across concurrent changes. Browser regression checks cover exported notes, milestones in learning records, measured habits, movements and denial of access after deletion. The disposable database test uses equal record IDs across two accounts and checks note, learning record and step counts before and after deleting each test account. Manual assistive technology and device checks remain open.

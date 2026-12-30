@@ -572,12 +572,39 @@ async fn queue_recovery() {
         .await
         .unwrap()
         .is_empty());
+    let shared = Uuid::new_v4();
+    for owner in &ids {
+        sqlx::query("INSERT INTO private_notes(user_id,id,title,body,collection,pinned,favorite,archived) VALUES($1,$2,'Sample','Body','Test',false,false,false)").bind(owner).bind(shared).execute(&pool).await.unwrap();
+        crate::study::change(
+            &pool,
+            *owner,
+            yearcraft_shared::study::StudyChange::Log(yearcraft_shared::study::Entry {
+                id: shared,
+                title: "Sample".into(),
+                kind: "Exam".into(),
+                revision: 0,
+                stage: "Exam".into(),
+                note: String::new(),
+                goal_id: None,
+                project_id: None,
+                due: Some(chrono::Utc::now().date_naive()),
+                time: Some(chrono::NaiveTime::MIN),
+            }),
+        )
+        .await
+        .unwrap();
+    }
+    let remaining = |owner| {
+        sqlx::query_scalar::<_,i64>("SELECT (SELECT count(*) FROM private_notes WHERE user_id=$1 AND id=$2)+(SELECT count(*) FROM learning_records WHERE user_id=$1 AND id=$2)+(SELECT count(*) FROM learning_steps WHERE user_id=$1 AND record_id=$2)").bind(owner).bind(shared).fetch_one(&pool)
+    };
     for owner in ids {
+        assert_eq!(remaining(owner).await.unwrap(), 3);
         sqlx::query("DELETE FROM users WHERE id=$1")
             .bind(owner)
             .execute(&pool)
             .await
             .unwrap();
+        assert_eq!(remaining(owner).await.unwrap(), 0);
         assert!(!refresh(&pool, Some(owner)).await.unwrap());
     }
 }

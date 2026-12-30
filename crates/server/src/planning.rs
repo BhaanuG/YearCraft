@@ -120,6 +120,7 @@ pub async fn day(pool: &PgPool, id: Uuid) -> Result<DayPlan, Error> {
     if !prefs.enabled {
         return Ok(d);
     }
+    let mut opening = None;
     if prefs.scheduling_enabled {
         let tasks=sqlx::query_scalar::<_,String>("SELECT title||coalesce(' · due '||due_date,'') FROM tasks WHERE user_id=$1 AND NOT completed ORDER BY due_date<=$2 DESC NULLS LAST,priority DESC,due_date LIMIT 2").bind(id).bind(today).fetch_all(pool).await?;
         let event=sqlx::query_scalar::<_,String>("SELECT title||coalesce(' · '||to_char(start_time,'HH24:MI'),' · all day') FROM calendar_events WHERE user_id=$1 AND event_date=$2 AND (all_day OR end_time IS NULL OR end_time>=(now() AT TIME ZONE $3)::time OR end_time<=start_time) ORDER BY start_time NULLS FIRST LIMIT 1").bind(id).bind(today).bind(&zone).fetch_optional(pool).await?;
@@ -128,9 +129,10 @@ pub async fn day(pool: &PgPool, id: Uuid) -> Result<DayPlan, Error> {
         }
         d.brief
             .extend(tasks.into_iter().map(|t| format!("Priority · {t}")));
-        if let Some((a, b)) = crate::schedule::room(pool, id, today).await? {
-            d.today_free = Some(a);
-            d.week_free = Some(b);
+        if let Some(room) = crate::schedule::room(pool, id, today).await? {
+            d.today_free = Some(room.today);
+            d.week_free = Some(room.week);
+            opening = room.opening;
         }
         let effort=sqlx::query_as::<_,(Option<String>,Option<String>,Option<i64>)>("SELECT coalesce(p.name,g.project),g.title,CASE WHEN coalesce(t.estimate_minutes,h.duration)>coalesce(f.mins,0) THEN coalesce(t.estimate_minutes,h.duration)-coalesce(f.mins,0) END
  FROM tasks t LEFT JOIN comparable_minutes($1) h ON h.label=lower(trim(t.title)) LEFT JOIN projects p ON p.user_id=$1 AND p.id=t.project_id LEFT JOIN goals g ON g.user_id=$1 AND g.id=t.goal_id AND $2
@@ -224,7 +226,33 @@ pub async fn day(pool: &PgPool, id: Uuid) -> Result<DayPlan, Error> {
             .into_iter()
             .find(|h| h.active && h.needs_checkin())
         {
-            d.brief.push(format!("Optional habit · {}", h.name))
+            let mut prompt = format!("Optional habit · {}", h.name);
+            if let Some(target) = h.recorded_target.or(h.quantity_target) {
+                let unit = h
+                    .recorded_unit
+                    .as_ref()
+                    .or(h.unit.as_ref())
+                    .map(String::as_str)
+                    .unwrap_or_default();
+                prompt.push_str(&format!(
+                    " · {} of {target} {unit}",
+                    h.quantity.unwrap_or(0)
+                ));
+            }
+            if let Some((start, end)) = opening {
+                let until = if end.date() == today {
+                    end.format("%H:%M").to_string()
+                } else {
+                    "midnight".to_string()
+                };
+                prompt.push_str(&format!(
+                    " · Next calendar gap {}–{until} within working hours",
+                    start.format("%H:%M")
+                ));
+            } else if d.today_free == Some(0) {
+                prompt.push_str(" · No gap left in working hours. Another day is fine.")
+            }
+            d.brief.push(prompt)
         }
     }
     d.notices=sqlx::query_scalar::<_,sqlx::types::Json<Notice>>("SELECT jsonb_build_object('id',n.id,'title',coalesce(i.payload->>'title',replace(n.topic,':',' · ')),'date',(n.created_at AT TIME ZONE $2)::date,'read',read_at IS NOT NULL,'waiting',remind_at>now(),'active',n.insight_id IS NULL OR (i.current_version AND i.valid_until>now() AND (i.status IN ('new','active','viewed') OR i.snooze_until<=now()) IS TRUE)) FROM planning_notices n LEFT JOIN insights i ON i.user_id=$1 AND i.id=n.insight_id WHERE n.user_id=$1 ORDER BY n.created_at DESC LIMIT 100").bind(id).bind(zone).fetch_all(pool).await?.into_iter().map(|v|v.0).collect();

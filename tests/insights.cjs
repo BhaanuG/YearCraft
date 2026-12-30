@@ -686,8 +686,22 @@ const assert = require('node:assert/strict');
       const replay=await page.request.post('/api/focus-sessions',{headers,data:receipt.request().postDataJSON()});
       assert.equal((await replay.json()).id,logged.id);
       assert.equal((await get('/api/focus-sessions')).length,1);
+      const download=await page.request.get('/api/account/export');
+      assert(download.ok());
+      assert.match(download.headers()['cache-control'],/no-store/);
+      const personal=(await download.json()).intelligence;
+      assert.equal(personal.private_notes[0].body,'newer server edit');
+      assert.equal(personal.learning_records[0].title,'Orchard Labs');
+      assert.equal(personal.learning_steps.length,2);
+      assert(personal.habit_history.some(row=>row.habit_id===walk.id&&row.quantity===20&&row.quantity_target===20));
+      assert(personal.daily_moods.some(row=>row.note==='quiet afternoon'));
+      assert.deepEqual(personal.hidden_home,['Journal']);
+      assert.equal(personal.movements.length,2);
       const removed=await page.request.delete('/api/account',{headers:{Origin:origin}});
       assert.equal(removed.status(),200);
+      for(const endpoint of ['/api/notes','/api/study','/api/account/export','/api/dashboard']){
+        assert.equal((await page.request.get(endpoint)).status(),401);
+      }
       assert.equal((await page.request.get('/api/intelligence/history')).status(),401);
     } catch (error) {
       console.error((await page.locator('body').innerText()).slice(-1400));

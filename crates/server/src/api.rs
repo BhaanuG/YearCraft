@@ -1879,40 +1879,51 @@ pub async fn export_account_data(State(state): State<AppState>, headers: HeaderM
         Ok(u) => u,
         Err(r) => return r,
     };
-    let prefs = yearcraft_db::get_preferences(pool, user_id)
-        .await
-        .ok()
-        .flatten();
-    let tasks = yearcraft_db::list_tasks(pool, user_id, None)
-        .await
-        .unwrap_or_default();
-    let habits = yearcraft_db::list_habits(pool, user_id, Utc::now().date_naive())
-        .await
-        .unwrap_or_default();
-    let goals = yearcraft_db::list_goals(pool, user_id)
-        .await
-        .unwrap_or_default();
-    let events = yearcraft_db::list_calendar_events(pool, user_id)
-        .await
-        .unwrap_or_default();
-    let transactions = yearcraft_db::list_transactions(pool, user_id)
-        .await
-        .unwrap_or_default();
-    let workouts = yearcraft_db::list_workouts(pool, user_id)
-        .await
-        .unwrap_or_default();
-    let meals = yearcraft_db::list_meals(pool, user_id)
-        .await
-        .unwrap_or_default();
-    let content = yearcraft_db::list_content_items(pool, user_id)
-        .await
-        .unwrap_or_default();
-    let vision = yearcraft_db::list_vision_items(pool, user_id)
-        .await
-        .unwrap_or_default();
-    let resets = yearcraft_db::list_monthly_resets(pool, user_id)
-        .await
-        .unwrap_or_default();
+    let Ok((
+        prefs,
+        tasks,
+        habits,
+        goals,
+        events,
+        transactions,
+        workouts,
+        meals,
+        content,
+        vision,
+        resets,
+    )) = (async {
+        let prefs = yearcraft_db::get_preferences(pool, user_id).await?;
+        let tasks = yearcraft_db::list_tasks(pool, user_id, None).await?;
+        let habits = yearcraft_db::list_habits(pool, user_id, Utc::now().date_naive()).await?;
+        let goals = yearcraft_db::list_goals(pool, user_id).await?;
+        let events = yearcraft_db::list_calendar_events(pool, user_id).await?;
+        let transactions = yearcraft_db::list_transactions(pool, user_id).await?;
+        let workouts = yearcraft_db::list_workouts(pool, user_id).await?;
+        let meals = yearcraft_db::list_meals(pool, user_id).await?;
+        let content = yearcraft_db::list_content_items(pool, user_id).await?;
+        let vision = yearcraft_db::list_vision_items(pool, user_id).await?;
+        let resets = yearcraft_db::list_monthly_resets(pool, user_id).await?;
+        Ok::<_, sqlx::Error>((
+            prefs,
+            tasks,
+            habits,
+            goals,
+            events,
+            transactions,
+            workouts,
+            meals,
+            content,
+            vision,
+            resets,
+        ))
+    })
+    .await
+    else {
+        return json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Could not read the full account. Retry export later.",
+        );
+    };
 
     let intelligence = match sqlx::query_scalar::<_, serde_json::Value>(
         "SELECT jsonb_build_object(
@@ -1920,6 +1931,12 @@ pub async fn export_account_data(State(state): State<AppState>, headers: HeaderM
         'balance',(SELECT jsonb_agg(b) FROM balance_weeks b WHERE user_id=$1),
         'appearance',(SELECT to_jsonb(p) FROM user_environment_prefs p WHERE user_id=$1),
         'private_notes',(SELECT jsonb_agg(n) FROM private_notes n WHERE user_id=$1),
+        'health_logs',(SELECT jsonb_agg(h) FROM health_logs h WHERE user_id=$1),
+        'daily_moods',(SELECT jsonb_agg(m) FROM daily_moods m WHERE user_id=$1),
+        'personal_targets',(SELECT to_jsonb(t) FROM user_personal_targets t WHERE user_id=$1),
+        'custom_targets',(SELECT to_jsonb(t) FROM user_custom_targets t WHERE user_id=$1),
+        'wellness_preferences',(SELECT to_jsonb(w) FROM wellness_prefs w WHERE user_id=$1),
+        'wellness_reminders',(SELECT jsonb_agg(w) FROM wellness_reminder_events w WHERE user_id=$1),
         'journal_entries',(SELECT jsonb_agg(j) FROM journal_entries j WHERE user_id=$1),
         'journal_versions',(SELECT jsonb_agg(j) FROM journal_versions j WHERE user_id=$1),
         'learning_records',(SELECT jsonb_agg(r) FROM learning_records r WHERE user_id=$1),
@@ -1976,12 +1993,13 @@ pub async fn export_account_data(State(state): State<AppState>, headers: HeaderM
         StatusCode::OK,
         [
             (header::CONTENT_TYPE, "application/json; charset=utf-8"),
+            (header::CACHE_CONTROL, "private, no-store"),
             (
                 header::CONTENT_DISPOSITION,
                 "attachment; filename=\"yearcraft-export.json\"",
             ),
         ],
-        serde_json::to_string_pretty(&payload).unwrap_or_default(),
+        payload.to_string(),
     )
         .into_response()
 }

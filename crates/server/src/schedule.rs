@@ -97,7 +97,18 @@ async fn availability(
     }))
 }
 
-pub async fn room(pool: &PgPool, id: Uuid, today: NaiveDate) -> Result<Option<(i64, i64)>, Error> {
+pub struct Room {
+    pub today: i64,
+    pub week: i64,
+    pub opening: Option<Span>,
+}
+fn opening(free: &[Span], today: NaiveDate) -> Option<Span> {
+    let midnight = today.succ_opt()?.and_time(chrono::NaiveTime::MIN);
+    free.iter()
+        .map(|&(a, b)| (a, b.min(midnight)))
+        .find(|(a, b)| a.date() == today && (*b - *a).num_minutes() > 0)
+}
+pub async fn room(pool: &PgPool, id: Uuid, today: NaiveDate) -> Result<Option<Room>, Error> {
     Ok(availability(pool, id, today, 7).await?.map(|w| {
         let minutes = |days| {
             capacity(
@@ -106,7 +117,11 @@ pub async fn room(pool: &PgPool, id: Uuid, today: NaiveDate) -> Result<Option<(i
                 w.pause.into(),
             )
         };
-        (minutes(1), minutes(7))
+        Room {
+            today: minutes(1),
+            week: minutes(7),
+            opening: opening(&w.free, today),
+        }
     }))
 }
 
@@ -558,6 +573,9 @@ fn conflicts_and_overnight() {
     );
     assert!(conflict);
     assert_eq!(capacity(&free, t(240), 10), 130);
+    assert_eq!(opening(&free, a.date()), Some((a, t(30))));
+    assert_eq!(opening(&free[1..], a.date()), None);
+    assert_eq!(opening(&[(a, t(240))], a.date()), Some((a, t(120))));
     assert_eq!(slots(&free, 60, t(240)), ["2027-01-02T00:10"]);
     assert!(slots(&free, 60, t(120)).is_empty());
 }
