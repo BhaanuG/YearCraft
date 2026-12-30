@@ -2658,3 +2658,26 @@ label:has(> input[type="checkbox"]) {
   gap: 7px;
   cursor: pointer;
 }
+
+/* Keep desktop sidebar pinned full-height along the left edge (never cut off mid-scroll) */
+@media (min-width: 801px) {
+  .yc-sidebar {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    align-self: flex-start;
+    overflow-y: auto;
+  }
+}
+
+/* Keep Finances / form field labels neatly aligned with clean spacing */
+.yc-card .yc-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.yc-card .yc-field > label {
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--yc-ink-secondary);
+}
