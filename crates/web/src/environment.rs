@@ -387,6 +387,7 @@ pub fn apply_environment_to_dom(env: &EnvironmentState, prefs: &EnvironmentPrefe
     let Some(root) = doc.document_element() else {
         return;
     };
+    let _ = root.set_attribute("data-palette", &prefs.palette);
     let _ = root.set_attribute("data-env-phase", env.phase.as_str());
     let _ = root.set_attribute(
         "data-weather",

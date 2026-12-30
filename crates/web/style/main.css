@@ -2624,3 +2624,9 @@ body::-webkit-scrollbar,
 .yc-companion a.yc-btn {
   text-decoration: none;
 }
+
+/* Remove underline from link-styled primary button inside wellness companion */
+.yc-companion .yc-btn,
+.yc-companion a.yc-btn {
+  text-decoration: none;
+}

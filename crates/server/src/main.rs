@@ -363,6 +363,8 @@ async fn main() {
         .route("/api/cash", get(api::cash_book).put(api::change_cash))
         .route("/api/goal-links", get(api::goal_links).put(api::save_links))
         .route("/api/projects", get(api::projects).put(api::save_project))
+        .route("/api/books", get(api::books).put(api::save_book))
+        .route("/api/balance", get(api::balance).put(api::save_balance))
         .route(
             "/api/day-plan",
             get(api::day_plan).put(api::change_day_plan),

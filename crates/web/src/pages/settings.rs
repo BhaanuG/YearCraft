@@ -65,16 +65,17 @@ pub fn SettingsPage() -> impl IntoView {
         }
     };
 
+    let appearance_error = RwSignal::new(false);
     let persist_env = move |next: yearcraft_shared::environment::EnvironmentPreferences| {
         env_ctx.apply_preferences(next.clone());
         if auth.user_id.get_untracked().is_some() {
             api::spawn(async move {
-                let _ = api::send_json::<_, yearcraft_shared::environment::EnvironmentPreferences>(
-                    "PUT",
-                    "/api/preferences/environment",
-                    &next,
-                )
+                let result = api::send_json::<
+                    _,
+                    yearcraft_shared::environment::EnvironmentPreferences,
+                >("PUT", "/api/preferences/environment", &next)
                 .await;
+                appearance_error.set(result.is_err());
             });
         }
     };
@@ -480,6 +481,11 @@ pub fn SettingsPage() -> impl IntoView {
                 <Card>
                     <div id="appearance" class="yc-settings-section">
                         <h2>"Appearance & Living Environment"</h2>
+                            <p role="alert">{move ||appearance_error.get().then_some("Appearance preview only. Could not save. Please try again.")}</p>
+                            <fieldset class="yc-palettes"><legend>"Palette · follows the lighting mode below"</legend>
+                            {[("natural","Mountain","#ddd3ad","#374344"),("grove","Fern","#cddfc2","#23392f"),("glacier","Alpine","#c7dfeb","#203347"),("clay","Terracotta","#efcdb8","#442d29")].into_iter().map(|(key,name,a,b)|view!{
+                            <button type="button" aria-pressed=move ||(env_ctx.prefs.get().palette==key).to_string() on:click=move |_|{let mut p=env_ctx.prefs.get_untracked();p.palette=key.into();persist_env(p);}><span style=format!("background:linear-gradient(110deg,{a} 50%,{b} 50%)")></span>{name}</button>
+                            }).collect_view()}</fieldset>
                         <p class="yc-subtle yc-mt-1">"Time determines the primary lighting across YearCraft. Weather gently refines the atmosphere."</p>
                         <div class="yc-row yc-mt-2">
                             <div class="yc-seg yc-seg-wrap">

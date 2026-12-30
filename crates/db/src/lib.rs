@@ -2073,7 +2073,7 @@ pub async fn get_environment_prefs(
     let row = sqlx::query(
         r#"
         SELECT mode, fixed_scene, location_mode, city_label, approx_lat, approx_lon,
-               timezone, backdrop_opacity_pct, weather_effects, reduced_motion
+               timezone, backdrop_opacity_pct, weather_effects, reduced_motion, palette
         FROM user_environment_prefs
         WHERE user_id = $1
         "#,
@@ -2091,6 +2091,7 @@ pub async fn get_environment_prefs(
             approx_lat: r.get("approx_lat"),
             approx_lon: r.get("approx_lon"),
             timezone: r.get("timezone"),
+            palette: r.get("palette"),
             backdrop_opacity_pct: r.get("backdrop_opacity_pct"),
             weather_effects: r.get("weather_effects"),
             reduced_motion: r.get("reduced_motion"),
@@ -2118,11 +2119,11 @@ pub async fn upsert_environment_prefs(
         INSERT INTO user_environment_prefs (
             user_id, mode, fixed_scene, location_mode, city_label,
             approx_lat, approx_lon, timezone, backdrop_opacity_pct,
-            weather_effects, reduced_motion, updated_at
+            weather_effects, reduced_motion, palette, updated_at
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW())
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NOW())
         ON CONFLICT (user_id)
-        DO UPDATE SET mode = EXCLUDED.mode,
+        DO UPDATE SET palette=EXCLUDED.palette,mode = EXCLUDED.mode,
                       fixed_scene = EXCLUDED.fixed_scene,
                       location_mode = EXCLUDED.location_mode,
                       city_label = EXCLUDED.city_label,
@@ -2134,7 +2135,7 @@ pub async fn upsert_environment_prefs(
                       reduced_motion = EXCLUDED.reduced_motion,
                       updated_at = NOW()
         RETURNING mode, fixed_scene, location_mode, city_label, approx_lat, approx_lon,
-                  timezone, backdrop_opacity_pct, weather_effects, reduced_motion
+                  timezone, backdrop_opacity_pct, weather_effects, reduced_motion, palette
         "#,
     )
     .bind(user_id)
@@ -2148,6 +2149,7 @@ pub async fn upsert_environment_prefs(
     .bind(opacity)
     .bind(prefs.weather_effects)
     .bind(prefs.reduced_motion)
+    .bind(&prefs.palette)
     .fetch_one(pool)
     .await?;
 
@@ -2159,6 +2161,7 @@ pub async fn upsert_environment_prefs(
         approx_lat: r.get("approx_lat"),
         approx_lon: r.get("approx_lon"),
         timezone: r.get("timezone"),
+        palette: r.get("palette"),
         backdrop_opacity_pct: r.get("backdrop_opacity_pct"),
         weather_effects: r.get("weather_effects"),
         reduced_motion: r.get("reduced_motion"),

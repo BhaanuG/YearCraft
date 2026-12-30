@@ -709,6 +709,27 @@ pub struct SessionInfo {
     pub is_current: bool,
 }
 
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Book {
+    pub id: uuid::Uuid,
+    pub title: String,
+    pub author: String,
+    pub pages: i32,
+    pub page: i32,
+    pub revision: i64,
+}
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct BalanceWeek {
+    pub week: chrono::NaiveDate,
+    pub ratings: [i32; 8],
+    pub intention: String,
+    pub revision: i64,
+}
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct BalanceLog {
+    pub monday: chrono::NaiveDate,
+    pub weeks: Vec<BalanceWeek>,
+}
 #[cfg(test)]
 mod tests {
     use super::*;

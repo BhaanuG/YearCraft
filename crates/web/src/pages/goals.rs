@@ -79,7 +79,7 @@ pub fn GoalsPage() -> impl IntoView {
                 <h1>"Goals & Milestones"</h1>
             </div>
             <span class="yc-badge yc-badge-accent yc-num">{move || format!("{}% overall", overall.get())}</span>
-        </header><Projects refresh/>
+        </header><super::library::BalanceWheel/><Projects refresh/>
 
         <Card>
             <MountainJourney progress=overall/>

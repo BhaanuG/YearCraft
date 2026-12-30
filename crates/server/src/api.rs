@@ -1845,6 +1845,9 @@ pub async fn export_account_data(State(state): State<AppState>, headers: HeaderM
 
     let intelligence = match sqlx::query_scalar::<_, serde_json::Value>(
         "SELECT jsonb_build_object(
+        'books',(SELECT jsonb_agg(b) FROM reading_books b WHERE user_id=$1),
+        'balance',(SELECT jsonb_agg(b) FROM balance_weeks b WHERE user_id=$1),
+        'appearance',(SELECT to_jsonb(p) FROM user_environment_prefs p WHERE user_id=$1),
         'planning_preferences',(SELECT to_jsonb(a) FROM planning_preferences a WHERE user_id=$1),
         'notifications',(SELECT jsonb_agg(n) FROM planning_notices n WHERE user_id=$1),
         'accounts',(SELECT jsonb_agg(a) FROM cash_accounts a WHERE user_id=$1),
@@ -1960,6 +1963,12 @@ pub async fn update_environment_prefs(
         Ok(u) => u,
         Err(r) => return r,
     };
+    if !matches!(
+        req.palette.as_str(),
+        "natural" | "grove" | "glacier" | "clay"
+    ) {
+        return json_error(StatusCode::BAD_REQUEST, "Unknown palette.");
+    }
     match yearcraft_db::upsert_environment_prefs(pool, user_id, &req).await {
         Ok(prefs) => (StatusCode::OK, Json(prefs)).into_response(),
         Err(_) => json_error(
@@ -2907,4 +2916,107 @@ pub async fn save_project(
         }
         Err(_) => json_error(StatusCode::SERVICE_UNAVAILABLE, "Cannot save this project."),
     }
+}
+
+pub async fn books(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match sqlx::query_scalar::<_, sqlx::types::Json<yearcraft_shared::Book>>(
+        "SELECT to_jsonb(b) FROM reading_books b WHERE user_id=$1 ORDER BY updated_at DESC",
+    )
+    .bind(id)
+    .fetch_all(pool)
+    .await
+    {
+        Ok(rows) => Json(rows).into_response(),
+        Err(_) => json_error(StatusCode::SERVICE_UNAVAILABLE, "Cannot load library."),
+    }
+}
+pub async fn save_book(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(mut b): Json<yearcraft_shared::Book>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    b.title = b.title.trim().into();
+    b.author = b.author.trim().into();
+    if b.title.is_empty()
+        || b.title.chars().count() > 180
+        || b.author.chars().count() > 120
+        || !(1..=100000).contains(&b.pages)
+        || !(0..=b.pages).contains(&b.page)
+        || b.revision < 0
+    {
+        return json_error(StatusCode::BAD_REQUEST, "Check title and page numbers.");
+    }
+    match sqlx::query_scalar::<_,sqlx::types::Json<yearcraft_shared::Book>>("INSERT INTO reading_books AS b(user_id,id,title,author,pages,page)
+SELECT $1,$2,$3,$4,$5,$6 WHERE $7::bigint=0 OR EXISTS(SELECT FROM reading_books WHERE user_id=$1 AND id=$2 AND revision=$7)
+ON CONFLICT(user_id,id) DO UPDATE SET title=$3,author=$4,pages=$5,page=$6,revision=b.revision+1,updated_at=now() WHERE b.revision=$7 RETURNING to_jsonb(b)").bind(id).bind(b.id).bind(b.title).bind(b.author).bind(b.pages).bind(b.page).bind(b.revision).fetch_optional(pool).await{Ok(Some(row))=>Json(row).into_response(),Ok(None)=>json_error(StatusCode::CONFLICT,"This entry changed. Reload before saving."),Err(_)=>json_error(StatusCode::SERVICE_UNAVAILABLE,"Save failed. Please retry.")}
+}
+pub async fn balance(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let Ok(monday)=sqlx::query_scalar::<_,chrono::NaiveDate>("SELECT date_trunc('week',now() AT TIME ZONE coalesce(e.timezone,p.timezone))::date FROM user_preferences p LEFT JOIN user_environment_prefs e USING(user_id) WHERE p.user_id=$1").bind(id).fetch_one(pool).await else{return json_error(StatusCode::SERVICE_UNAVAILABLE,"Check your time zone.")};
+    match sqlx::query_scalar::<_, sqlx::types::Json<yearcraft_shared::BalanceWeek>>(
+        "SELECT to_jsonb(b) FROM balance_weeks b WHERE user_id=$1 ORDER BY week DESC LIMIT 53",
+    )
+    .bind(id)
+    .fetch_all(pool)
+    .await
+    {
+        Ok(rows) => Json(yearcraft_shared::BalanceLog {
+            monday,
+            weeks: rows.into_iter().map(|v| v.0).collect(),
+        })
+        .into_response(),
+        Err(_) => json_error(StatusCode::SERVICE_UNAVAILABLE, "Cannot load balance."),
+    }
+}
+pub async fn save_balance(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(mut b): Json<yearcraft_shared::BalanceWeek>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let Ok(monday)=sqlx::query_scalar::<_,chrono::NaiveDate>("SELECT date_trunc('week',now() AT TIME ZONE coalesce(e.timezone,p.timezone))::date FROM user_preferences p LEFT JOIN user_environment_prefs e USING(user_id) WHERE p.user_id=$1").bind(id).fetch_one(pool).await else{return json_error(StatusCode::SERVICE_UNAVAILABLE,"Check your time zone.")};
+    b.intention = b.intention.trim().into();
+    if b.week != monday
+        || b.intention.chars().count() > 400
+        || b.ratings.iter().any(|v| !(0..=10).contains(v))
+        || b.revision < 0
+    {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "Check ratings and reload if the week changed.",
+        );
+    }
+    match sqlx::query_scalar::<_,sqlx::types::Json<yearcraft_shared::BalanceWeek>>("INSERT INTO balance_weeks AS b(user_id,week,ratings,intention)
+SELECT $1,$2,$3,$4 WHERE $5::bigint=0 OR EXISTS(SELECT FROM balance_weeks WHERE user_id=$1 AND week=$2 AND revision=$5)
+ON CONFLICT(user_id,week) DO UPDATE SET ratings=$3,intention=$4,revision=b.revision+1 WHERE b.revision=$5 RETURNING to_jsonb(b)").bind(id).bind(monday).bind(b.ratings.as_slice()).bind(b.intention).bind(b.revision).fetch_optional(pool).await{Ok(Some(row))=>Json(row).into_response(),Ok(None)=>json_error(StatusCode::CONFLICT,"This entry changed. Reload before saving."),Err(_)=>json_error(StatusCode::SERVICE_UNAVAILABLE,"Save failed. Please retry.")}
 }

@@ -313,6 +313,7 @@ pub fn App() -> impl IntoView {
                             <Route path=StaticSegment("Goals.rs") view=move || if auth.user_id.get().is_some() { view! { <GoalsPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
                             <Route path=(StaticSegment("Goals"), ParamSegment("id")) view=move || if auth.user_id.get().is_some() { view! { <GoalDetailPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
                             <Route path=StaticSegment("Finances.rs") view=move || if auth.user_id.get().is_some() { view! { <FinancesPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=StaticSegment("Library.rs") view=move || if auth.user_id.get().is_some() { view! { <pages::library::LibraryPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
                             <Route path=StaticSegment("Content.rs") view=move || if auth.user_id.get().is_some() { view! { <ContentPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
                             <Route path=StaticSegment("Vision-Board.rs") view=move || if auth.user_id.get().is_some() { view! { <VisionBoardPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
                             <Route path=StaticSegment("Year-In-Dots.rs") view=move || if auth.user_id.get().is_some() { view! { <YearInDotsPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
@@ -329,6 +330,7 @@ pub fn App() -> impl IntoView {
                             <Route path=(StaticSegment("Health"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=move || if auth.user_id.get().is_some() { view! { <HealthPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
                             <Route path=(StaticSegment("Goals"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=move || if auth.user_id.get().is_some() { view! { <GoalsPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
                             <Route path=(StaticSegment("Finances"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=move || if auth.user_id.get().is_some() { view! { <FinancesPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=(StaticSegment("Library"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=move || if auth.user_id.get().is_some() { view! { <pages::library::LibraryPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
                             <Route path=(StaticSegment("Content"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=move || if auth.user_id.get().is_some() { view! { <ContentPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
                             <Route path=(StaticSegment("Vision-Board"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=move || if auth.user_id.get().is_some() { view! { <VisionBoardPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
                             <Route path=(StaticSegment("Year-In-Dots"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=move || if auth.user_id.get().is_some() { view! { <YearInDotsPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
@@ -377,6 +379,7 @@ fn PageTitle() -> impl IntoView {
                 _ => "Goals",
             },
             "finances" => "Finances",
+            "library" => "Library",
             "content" => "Content",
             "vision-board" => "Vision Board",
             "year-in-dots" => "Year in Dots",

@@ -158,6 +158,31 @@ pub async fn day(pool: &PgPool, id: Uuid) -> Result<DayPlan, Error> {
         d.targets = groups.into_iter().map(|(s, (a, b))| (s, a, b)).collect();
         d.reviews=sqlx::query_scalar::<_,sqlx::types::Json<Review>>("SELECT to_jsonb(r)||jsonb_build_object('details',coalesce((SELECT jsonb_object_agg(key,value) FROM jsonb_each_text(r.details)),'{}'::jsonb)) FROM period_reviews r WHERE user_id=$1 ORDER BY ends_before DESC,period LIMIT 100").bind(id).fetch_all(pool).await?.into_iter().map(|v|v.0).collect();
     }
+    if prefs.wellness_enabled {
+        let dates: Vec<_> = d
+            .reviews
+            .iter()
+            .filter(|r| r.period == "week")
+            .map(|r| r.starts_on)
+            .collect();
+        let summaries = sqlx::query_as::<_, (chrono::NaiveDate, i64, String)>(
+            "SELECT monday,count(m.mood),string_agg(coalesce(m.mood,'—'),' · ' ORDER BY n)
+             FROM unnest($2::date[]) AS weeks(monday) CROSS JOIN generate_series(0,6) AS days(n)
+             LEFT JOIN daily_moods m ON m.user_id=$1 AND m.logged_on=monday+n GROUP BY monday",
+        )
+        .bind(id)
+        .bind(dates)
+        .fetch_all(pool)
+        .await?;
+        for r in d.reviews.iter_mut().filter(|r| r.period == "week") {
+            if let Some((_, count, line)) = summaries.iter().find(|s| s.0 == r.starts_on) {
+                r.details.insert(
+                    format!("Mood · {count}/7 days (Mon–Sun, — unlogged)"),
+                    line.clone(),
+                );
+            }
+        }
+    }
     for index in 0..d.reviews.len() {
         let (earlier, rest) = d.reviews.split_at_mut(index + 1);
         let current = &mut earlier[index];

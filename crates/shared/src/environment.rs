@@ -565,6 +565,8 @@ pub fn round_approx_coord(deg: f64) -> f64 {
 /// User-level adaptive environment preferences persisted in PostgreSQL & localStorage.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EnvironmentPreferences {
+    #[serde(default = "natural_palette")]
+    pub palette: String,
     pub mode: String,
     pub fixed_scene: String,
     pub location_mode: String,
@@ -577,6 +579,9 @@ pub struct EnvironmentPreferences {
     pub reduced_motion: bool,
 }
 
+fn natural_palette() -> String {
+    "natural".into()
+}
 impl Default for EnvironmentPreferences {
     fn default() -> Self {
         Self {
@@ -587,6 +592,7 @@ impl Default for EnvironmentPreferences {
             approx_lat: None,
             approx_lon: None,
             timezone: "UTC".to_string(),
+            palette: natural_palette(),
             backdrop_opacity_pct: 8.5,
             weather_effects: true,
             reduced_motion: false,
