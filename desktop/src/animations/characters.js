@@ -44,6 +44,7 @@ window.YearCraftCharacters = (function () {
   }
 
   function render(svgEl, name) {
+    svgEl.setAttribute("data-char", name || "sprout");
     if (name === "rabbit") {
       svgEl.innerHTML = `${SHARED_BASE}
         <g class="ear-l"><ellipse cx="29" cy="18" rx="6" ry="15" transform="rotate(-10 29 18)" fill="#f3eee6" stroke="#c9bfb0" stroke-width="1.2" /><ellipse cx="29" cy="19" rx="3" ry="10" transform="rotate(-10 29 19)" fill="#e7b6ae" /></g>
