@@ -355,8 +355,94 @@ pub fn HealthPage() -> impl IntoView {
                     }
                 >"Pause"</button>
             </div>
+            <div class="yc-row yc-mt-2" style="gap:8px;flex-wrap:wrap">
+                <button
+                    type="button"
+                    class="yc-btn yc-btn-sm yc-btn-primary"
+                    on:click=move |_| {
+                        if auth.user_id.get().is_none() {
+                            auth.auth_modal_open.set(true);
+                            return;
+                        }
+                        #[cfg(feature = "hydrate")]
+                        {
+                            let script = r#"(async () => {
+                                if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+                                    return 'unsupported';
+                                }
+                                const perm = await Notification.requestPermission();
+                                if (perm !== 'granted') return 'denied';
+                                const r = await fetch('/api/push/vapid-public-key', { credentials: 'include' });
+                                if (!r.ok) return 'unconfigured';
+                                const { public_key } = await r.json();
+                                const pad = '='.repeat((4 - public_key.length % 4) % 4);
+                                const b64 = (public_key + pad).replace(/-/g, '+').replace(/_/g, '/');
+                                const raw = atob(b64);
+                                const key = new Uint8Array([...raw].map(c => c.charCodeAt(0)));
+                                const reg = await navigator.serviceWorker.ready;
+                                const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+                                const json = sub.toJSON();
+                                const save = await fetch('/api/push/subscribe', {
+                                    method: 'POST',
+                                    credentials: 'include',
+                                    headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify({ endpoint: json.endpoint, p256dh: json.keys.p256dh, auth: json.keys.auth })
+                                });
+                                return save.ok ? 'subscribed' : 'error';
+                            })()"#;
+                            api::spawn(async move {
+                                match js_sys::eval(script) {
+                                    Ok(val) => {
+                                        let promise = js_sys::Promise::from(val);
+                                        match wasm_bindgen_futures::JsFuture::from(promise).await {
+                                            Ok(res) => {
+                                                let s = res.as_string().unwrap_or_default();
+                                                let msg = match s.as_str() {
+                                                    "subscribed" => "Background push notifications enabled!",
+                                                    "denied" => "Notification permission was denied in your browser.",
+                                                    "unsupported" => "This browser does not support Web Push.",
+                                                    "unconfigured" => "Server VAPID keys are not configured yet.",
+                                                    _ => "Could not save push subscription.",
+                                                };
+                                                auth.show_toast(msg);
+                                            }
+                                            Err(_) => auth.show_toast("Could not enable notifications."),
+                                        }
+                                    }
+                                    Err(_) => auth.show_toast("Browser notification setup failed."),
+                                }
+                            });
+                        }
+                    }
+                >"Enable background push"</button>
+                <button
+                    type="button"
+                    class="yc-btn yc-btn-sm"
+                    on:click=move |_| {
+                        if auth.user_id.get().is_none() {
+                            auth.auth_modal_open.set(true);
+                            return;
+                        }
+                        api::spawn(async move {
+                            match api::send_json::<_, serde_json::Value>(
+                                "POST",
+                                "/api/push/test",
+                                &serde_json::json!({}),
+                            )
+                            .await
+                            {
+                                Ok(v) => {
+                                    let sent = v.get("sent").and_then(|x| x.as_u64()).unwrap_or(0);
+                                    auth.show_toast(format!("Test push sent to {sent} browser(s)."));
+                                }
+                                Err(e) => auth.show_toast(e),
+                            }
+                        });
+                    }
+                >"Send test notification"</button>
+            </div>
             <p class="yc-subtle yc-mt-2">
-                "Note: Web browsers cannot draw floating animations over other native apps when closed. For overlays on top of any app, a future Tauri desktop or Android companion app is required."
+                "Background push delivers native OS notifications even after closing the Year Craft tab (zero installation). For floating animations above other native desktop apps, use the optional Tauri companion in desktop/."
             </p>
         </Card>
     }

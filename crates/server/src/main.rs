@@ -335,6 +335,7 @@ async fn main() {
             post(api::subscribe_push).delete(api::unsubscribe_push),
         )
         .route("/api/push/vapid-public-key", get(api::vapid_public_key))
+        .route("/api/push/test", post(api::send_test_push))
         .route("/api/environment/weather", get(api::get_weather))
         .route("/api/environment/geocode", get(api::geocode_city))
         .route("/api/intelligence/history", get(api::get_history))

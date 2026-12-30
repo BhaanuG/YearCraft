@@ -2451,6 +2451,68 @@ pub async fn vapid_public_key() -> Response {
             .into_response(),
     }
 }
+
+/// Send an immediate encrypted test Web Push notification to all subscriptions owned by the caller.
+pub async fn send_test_push(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    use sqlx::Row;
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let subs = match sqlx::query(
+        "SELECT endpoint, p256dh, auth_secret FROM push_subscriptions WHERE user_id = $1",
+    )
+    .bind(user_id)
+    .fetch_all(pool)
+    .await
+    {
+        Ok(rows) => rows,
+        Err(_) => {
+            return json_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Failed to load push subscriptions.",
+            )
+        }
+    };
+    if subs.is_empty() {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "No browser push subscriptions registered yet. Enable notifications first.",
+        );
+    }
+    let payload = json!({
+        "title": "Year Craft · Test Notification",
+        "body": "Sprout says hello! Background Web Push is working.",
+        "url": "/Health"
+    })
+    .to_string();
+
+    let mut sent = 0usize;
+    let mut expired = 0usize;
+    let mut failed = 0usize;
+    for row in subs {
+        let ep: String = row.get("endpoint");
+        let p256dh: String = row.get("p256dh");
+        let auth: String = row.get("auth_secret");
+        match crate::push::send_encrypted_push(&ep, &p256dh, &auth, &payload).await {
+            Ok(true) => sent += 1,
+            Ok(false) => {
+                expired += 1;
+                let _ = yearcraft_db::delete_push_subscription(pool, user_id, &ep).await;
+            }
+            Err(_) => failed += 1,
+        }
+    }
+    (
+        StatusCode::OK,
+        Json(json!({ "sent": sent, "expired_removed": expired, "failed": failed })),
+    )
+        .into_response()
+}
 pub async fn get_history(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let pool = match require_pool(&state) {
         Ok(p) => p,

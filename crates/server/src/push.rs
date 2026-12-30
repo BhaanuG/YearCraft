@@ -32,11 +32,15 @@ fn vapid_subject() -> String {
         .unwrap_or_else(|| "mailto:admin@yearcraft.local".to_string())
 }
 
-/// Validate a push endpoint URL against SSRF, plaintext HTTP, loopback, private & metadata ranges.
+/// Validate a push endpoint URL against SSRF, plaintext HTTP, custom ports,
+/// IPv4-mapped IPv6, loopback/private/metadata IPs, and unknown hosts.
 pub fn validate_push_endpoint(raw: &str) -> Result<(), &'static str> {
     let parsed = url::Url::parse(raw.trim()).map_err(|_| "Invalid push endpoint URL.")?;
     if parsed.scheme() != "https" {
         return Err("Push endpoint must use HTTPS.");
+    }
+    if parsed.port().is_some_and(|p| p != 443) {
+        return Err("Push endpoint must use standard HTTPS port 443.");
     }
     if !parsed.username().is_empty() || parsed.password().is_some() {
         return Err("Push endpoint must not include credentials.");
@@ -46,21 +50,26 @@ pub fn validate_push_endpoint(raw: &str) -> Result<(), &'static str> {
         .ok_or("Push endpoint must include a host.")?
         .to_ascii_lowercase();
 
-    // Block localhost and internal domains.
-    if host == "localhost"
-        || host.ends_with(".localhost")
-        || host.ends_with(".local")
-        || host.ends_with(".internal")
-    {
-        return Err("Local or internal push endpoints are not allowed.");
-    }
-
-    // Block literal private, loopback, link-local, unspecified, or cloud-metadata IP addresses.
+    // Reject literal IP addresses outright (including IPv4-mapped IPv6).
     let stripped = host.trim_start_matches('[').trim_end_matches(']');
     if let Ok(ip) = stripped.parse::<IpAddr>() {
         if is_disallowed_ip(ip) {
             return Err("Private or loopback IP push endpoints are not allowed.");
         }
+        return Err("Raw IP push endpoints are not allowed.");
+    }
+
+    // Strict allowlist of standard Web Push service domains (eliminates DNS-rebinding SSRF).
+    let allowed = host == "fcm.googleapis.com"
+        || host == "android.googleapis.com"
+        || host == "updates.push.services.mozilla.com"
+        || host == "push.services.mozilla.com"
+        || host.ends_with(".push.services.mozilla.com")
+        || host.ends_with(".notify.windows.com")
+        || host == "web.push.apple.com"
+        || host.ends_with(".push.apple.com");
+    if !allowed {
+        return Err("Push endpoint host is not a recognized Web Push provider.");
     }
     Ok(())
 }
@@ -68,14 +77,20 @@ pub fn validate_push_endpoint(raw: &str) -> Result<(), &'static str> {
 fn is_disallowed_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => {
+            let oct = v4.octets();
+            let is_cgnat = oct[0] == 100 && (64..=127).contains(&oct[1]);
             v4.is_loopback()
                 || v4.is_private()
                 || v4.is_link_local()
                 || v4.is_unspecified()
                 || v4.is_broadcast()
                 || v4.is_multicast()
+                || is_cgnat
         }
         IpAddr::V6(v6) => {
+            if let Some(mapped) = v6.to_ipv4_mapped() {
+                return is_disallowed_ip(IpAddr::V4(mapped));
+            }
             v6.is_loopback()
                 || v6.is_unspecified()
                 || v6.is_multicast()
@@ -265,14 +280,20 @@ mod tests {
     #[test]
     fn ssrf_guard_blocks_unsafe_push_endpoints() {
         assert!(validate_push_endpoint("http://fcm.googleapis.com/fcm/send/abc").is_err());
+        assert!(validate_push_endpoint("https://fcm.googleapis.com:8443/fcm/send/abc").is_err());
         assert!(validate_push_endpoint("https://localhost/push").is_err());
         assert!(validate_push_endpoint("https://127.0.0.1/push").is_err());
         assert!(validate_push_endpoint("https://10.0.0.5/push").is_err());
         assert!(validate_push_endpoint("https://192.168.1.10/push").is_err());
         assert!(validate_push_endpoint("https://169.254.169.254/latest/meta-data").is_err());
         assert!(validate_push_endpoint("https://[::1]/push").is_err());
+        assert!(validate_push_endpoint("https://[::ffff:127.0.0.1]/push").is_err());
+        assert!(validate_push_endpoint("https://[::ffff:169.254.169.254]/push").is_err());
+        assert!(validate_push_endpoint("https://evil.example.com/push").is_err());
         assert!(validate_push_endpoint("https://user:pass@fcm.googleapis.com/send").is_err());
         assert!(validate_push_endpoint("https://fcm.googleapis.com/fcm/send/test-id").is_ok());
+        assert!(validate_push_endpoint("https://wns2-bl2p.notify.windows.com/w/?token=x").is_ok());
+        assert!(validate_push_endpoint("https://web.push.apple.com/token").is_ok());
         assert!(
             validate_push_endpoint("https://updates.push.services.mozilla.com/wpush/v2/abc").is_ok()
         );
