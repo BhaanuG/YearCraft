@@ -27,3 +27,5 @@ rand.workspace = true
 sha2.workspace = true
 hex.workspace = true
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+sad-web-push = "0.12"
+url = "2.5"

@@ -133,6 +133,21 @@ self.addEventListener("fetch", (event) => {
   }
 });
 
+self.addEventListener("push", (event) => {
+  let data = { title: "Year Craft · Wellness", body: "Time for a gentle check-in.", url: "/Health" };
+  try {
+    if (event.data) data = Object.assign(data, event.data.json());
+  } catch (_) {}
+  event.waitUntil(
+    self.registration.showNotification(data.title, {
+      body: data.body,
+      icon: "/favicon.svg",
+      badge: "/favicon.svg",
+      data: { url: data.url || "/Health" }
+    })
+  );
+});
+
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const target = (event.notification.data && event.notification.data.url) || "/Health";

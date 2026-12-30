@@ -2390,8 +2390,8 @@ pub async fn subscribe_push(
         Ok(u) => u,
         Err(r) => return r,
     };
-    if !body.endpoint.starts_with("https://") {
-        return json_error(StatusCode::BAD_REQUEST, "Invalid push endpoint URL.");
+    if let Err(msg) = crate::push::validate_push_endpoint(&body.endpoint) {
+        return json_error(StatusCode::BAD_REQUEST, msg);
     }
     let ua = headers
         .get(header::USER_AGENT)
