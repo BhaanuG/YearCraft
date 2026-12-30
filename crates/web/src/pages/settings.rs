@@ -137,7 +137,27 @@ pub fn SettingsPage() -> impl IntoView {
             <button
                 type="button"
                 class=move || if active_section.get() == id { "active" } else { "" }
-                on:click=move |_| active_section.set(id)
+                on:click=move |_| {
+                    active_section.set(id);
+                    edit_mode.set(false);
+                    #[cfg(feature = "hydrate")]
+                    {
+                        if let Some(win) = web_sys::window() {
+                            if let Ok(hist) = win.history() {
+                                let slug = label.replace(' ', "-").replace('&', "And");
+                                let user = auth.username_slug();
+                                let now = chrono::Local::now();
+                                let url = format!(
+                                    "/Settings/{slug}/{user}/{}/{}/{}",
+                                    now.format("%Y"),
+                                    now.format("%B"),
+                                    now.format("%d")
+                                );
+                                let _ = hist.replace_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(&url));
+                            }
+                        }
+                    }
+                }
             >{label}</button>
         }
     };
@@ -148,19 +168,8 @@ pub fn SettingsPage() -> impl IntoView {
                 <div class="yc-eyebrow">"Workspace"</div>
                 <h1>"Settings"</h1>
                 <p class="yc-subtle yc-mt-1">
-                    {move || if edit_mode.get() { "Editing enabled — save when ready." } else { "Read-only view. Click Edit to make changes." }}
+                    {move || if edit_mode.get() { "Editing enabled — click Save when ready." } else { "View-only mode. Click Edit on any section to make changes." }}
                 </p>
-            </div>
-            <div class="yc-row">
-                <Show
-                    when=move || edit_mode.get()
-                    fallback=move || view! {
-                        <button type="button" class="yc-btn yc-btn-primary" on:click=move |_| edit_mode.set(true)>"Edit settings"</button>
-                    }
-                >
-                    <button type="button" class="yc-btn yc-btn-ghost" on:click=move |_| edit_mode.set(false)>"Cancel"</button>
-                    <button type="button" class="yc-btn yc-btn-primary" on:click=save_all>"Save changes"</button>
-                </Show>
             </div>
         </header>
 
@@ -176,7 +185,19 @@ pub fn SettingsPage() -> impl IntoView {
                 {section_btn("account", "Data & Account")}
             </nav>
 
-            <fieldset class="yc-settings-content yc-settings-fieldset" disabled=move || !edit_mode.get()>
+            <div class="yc-settings-content">
+                <div class="yc-row" style="justify-content:flex-end;margin-bottom:4px">
+                    <Show
+                        when=move || edit_mode.get()
+                        fallback=move || view! {
+                            <button type="button" class="yc-btn yc-btn-sm" on:click=move |_| edit_mode.set(true)>"Edit"</button>
+                        }
+                    >
+                        <button type="button" class="yc-btn yc-btn-sm yc-btn-ghost" on:click=move |_| edit_mode.set(false)>"Cancel"</button>
+                        <button type="button" class="yc-btn yc-btn-sm yc-btn-primary" on:click=save_all>"Save"</button>
+                    </Show>
+                </div>
+                <fieldset class="yc-settings-fieldset" disabled=move || !edit_mode.get()>
                 <div style:display=move || if active_section.get() == "profile" { "block" } else { "none" }>
                 <Card>
                     <div id="profile" class="yc-settings-section">
@@ -847,7 +868,8 @@ pub fn SettingsPage() -> impl IntoView {
                     </div>
                 </Card>
                 </div>
-            </fieldset>
+                </fieldset>
+            </div>
         </div>
     }
 }

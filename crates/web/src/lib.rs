@@ -230,12 +230,17 @@ pub fn App() -> impl IntoView {
                     auth.apply_prefs(me.preferences);
                     // Load environment & personal targets in parallel (zero extra waterfall latency).
                     api::spawn(async move {
-                        if let Ok(env_prefs) =
+                        if let Ok(mut env_prefs) =
                             api::get_json::<yearcraft_shared::environment::EnvironmentPreferences>(
                                 "/api/preferences/environment",
                             )
                             .await
                         {
+                            // Preserve higher local artwork visibility if the running server still clamps to 20%
+                            let local_pct = env_ctx.prefs.get_untracked().backdrop_opacity_pct;
+                            if local_pct > env_prefs.backdrop_opacity_pct && env_prefs.backdrop_opacity_pct <= 20.0 {
+                                env_prefs.backdrop_opacity_pct = local_pct;
+                            }
                             env_ctx.apply_preferences(env_prefs);
                             environment::fetch_weather_if_needed(env_ctx, false);
                         }
