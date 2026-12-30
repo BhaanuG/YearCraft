@@ -55,7 +55,7 @@ pub fn SignUpPage() -> impl IntoView {
             <Card>
                 <div class="yc-eyebrow">"Start your 2027"</div>
                 <h1 class="yc-mt-1">"Create your account"</h1>
-                <p class="yc-muted yc-mt-1">"Sign up with Gmail, GitHub, Apple, or any email address."</p>
+                <p class="yc-muted yc-mt-1">"Sign up with Gmail, GitHub, or any email address."</p>
                 <div class="yc-mt-3">
                     {oauth_buttons(set_error_msg, "Sign up")}
                 </div>
