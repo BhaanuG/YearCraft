@@ -1935,14 +1935,25 @@ pub async fn update_user_locale_prefs(
     currency: &str,
     planning_year: i16,
 ) -> Result<(), sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SELECT currency FROM user_preferences WHERE user_id=$1 FOR UPDATE")
+        .bind(user_id)
+        .fetch_one(&mut *tx)
+        .await?;
     sqlx::query(
-        "UPDATE user_preferences SET currency = $2, planning_year = $3, updated_at = NOW() WHERE user_id = $1",
+        "UPDATE user_preferences SET currency = $2, planning_year = $3, updated_at = NOW() WHERE user_id = $1
+         AND (currency=$2 OR NOT EXISTS (
+            SELECT FROM transactions WHERE user_id=$1 UNION ALL SELECT FROM budgets WHERE user_id=$1
+            UNION ALL SELECT FROM savings_goals WHERE user_id=$1 UNION ALL SELECT FROM cash_accounts WHERE user_id=$1
+            UNION ALL SELECT FROM cash_rules WHERE user_id=$1 UNION ALL SELECT FROM savings_entries WHERE user_id=$1
+         )) RETURNING user_id",
     )
     .bind(user_id)
     .bind(currency)
     .bind(planning_year.clamp(2024, 2035))
-    .execute(pool)
+    .fetch_one(&mut *tx)
     .await?;
+    tx.commit().await?;
     Ok(())
 }
 

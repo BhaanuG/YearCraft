@@ -1764,6 +1764,7 @@ pub async fn update_locale_prefs(
             Json(json!({ "currency": code, "planning_year": req.planning_year.clamp(2024, 2035) })),
         )
             .into_response(),
+        Err(sqlx::Error::RowNotFound)=>json_error(StatusCode::CONFLICT,"Currency cannot change while financial records exist. YearCraft does not convert balances."),
         Err(_) => json_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "Failed to save locale preferences.",
@@ -1781,9 +1782,12 @@ pub async fn export_finances_csv(State(state): State<AppState>, headers: HeaderM
         Ok(u) => u,
         Err(r) => return r,
     };
-    let (currency, _) = yearcraft_db::get_user_locale_prefs(pool, user_id)
-        .await
-        .unwrap_or_else(|_| ("INR".to_string(), 2027));
+    let Ok((currency, _)) = yearcraft_db::get_user_locale_prefs(pool, user_id).await else {
+        return json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Currency unavailable. Retry export later.",
+        );
+    };
     match yearcraft_db::list_transactions(pool, user_id).await {
         Ok(txs) => {
             let mut csv = String::from("date,type,category,amount,currency,description\n");
@@ -3149,5 +3153,24 @@ pub async fn calendar_file(State(state): State<AppState>, headers: HeaderMap) ->
         )
             .into_response(),
         Err(_) => json_error(StatusCode::SERVICE_UNAVAILABLE, "Could not export events."),
+    }
+}
+
+pub async fn import_ledger(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<yearcraft_shared::ImportRequest>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, owner) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match crate::ledger::process(pool, owner, req).await {
+        Ok(rows) => ([("Cache-Control", "private, no-store")], Json(rows)).into_response(),
+        Err(e) => json_error(StatusCode::BAD_REQUEST, &e),
     }
 }

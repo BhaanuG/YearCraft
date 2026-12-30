@@ -769,6 +769,21 @@ pub struct SearchResult {
     pub link: String,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LedgerRow {
+    pub date: NaiveDate,
+    pub category: String,
+    pub amount: Decimal,
+    pub income: bool,
+    pub description: String,
+    pub duplicate: bool,
+}
+#[derive(Serialize, Deserialize)]
+pub struct ImportRequest {
+    pub csv: String,
+    pub approved: Option<Vec<LedgerRow>>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -434,6 +434,7 @@ async fn main() {
             patch(api::toggle_milestone).delete(api::delete_milestone),
         )
         .route("/api/finances/summary", get(api::finance_summary))
+        .route("/api/finances/import", post(api::import_ledger))
         .route("/api/finances/export.csv", get(api::export_finances_csv))
         .route(
             "/api/finances/transactions",
@@ -542,5 +543,6 @@ async fn main() {
 mod cash;
 mod decision;
 mod ical;
+mod ledger;
 mod planning;
 mod schedule;

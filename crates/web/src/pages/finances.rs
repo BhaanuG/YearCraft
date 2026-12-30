@@ -85,17 +85,53 @@ pub fn FinancesPage() -> impl IntoView {
     let (target_str, set_target_str) = signal("50000.00".to_string());
     let (sim_monthly, set_sim_monthly) = signal("10000".to_string());
     let (sim_months, set_sim_months) = signal("4".to_string());
-    let (currency, set_currency) = signal("INR".to_string());
+    let (currency, set_currency) = signal(String::new());
+    let plan_year = RwSignal::new(None::<i16>);
+    let saving_locale = RwSignal::new(false);
+    let term = RwSignal::new(String::new());
+    let month = RwSignal::new(String::new());
+    let direction = RwSignal::new("All".to_string());
+    let filtered = move || {
+        let q = term.get().to_lowercase();
+        let m = month.get();
+        let kind = direction.get();
+        txs.get()
+            .into_iter()
+            .filter(|t| {
+                (m.is_empty() || t.occurred_on.to_string().starts_with(&m))
+                    && (kind == "All" || t.is_income == (kind == "Income"))
+                    && (q.is_empty()
+                        || t.category.to_lowercase().contains(&q)
+                        || t.description
+                            .as_ref()
+                            .is_some_and(|s| s.to_lowercase().contains(&q)))
+            })
+            .collect::<Vec<_>>()
+    };
 
     let reload = RwSignal::new(0u32);
     Effect::new(move |_| {
         reload.track();
         if auth.user_id.get().is_some() {
             api::spawn(async move {
+                #[derive(serde::Deserialize)]
+                struct Locale {
+                    currency: String,
+                    planning_year: i16,
+                }
+                let Ok(loc) = api::get_json::<Locale>("/api/preferences/locale").await else {
+                    auth.show_toast("Currency unavailable. Reload before recording money.");
+                    return;
+                };
+                set_currency.set(loc.currency);
+                plan_year.set(Some(loc.planning_year));
                 if let Ok(list) =
                     api::get_json::<Vec<FinancialTransaction>>("/api/finances/transactions").await
                 {
                     set_txs.set(list);
+                } else {
+                    auth.show_toast("Ledger unavailable. Reload before relying on totals.");
+                    return;
                 }
                 if let Ok(sgs) =
                     api::get_json::<Vec<SavingsGoal>>("/api/finances/savings-goals").await
@@ -108,12 +144,6 @@ pub fn FinancesPage() -> impl IntoView {
                         set_target_str.set(first.target_amount.round_dp(2).to_string());
                     }
                 }
-                if let Ok(loc) = api::get_json::<serde_json::Value>("/api/preferences/locale").await
-                {
-                    if let Some(code) = loc.get("currency").and_then(|v| v.as_str()) {
-                        set_currency.set(code.to_string());
-                    }
-                }
             });
         }
     });
@@ -121,7 +151,7 @@ pub fn FinancesPage() -> impl IntoView {
     let totals = move || {
         let mut inc = Decimal::ZERO;
         let mut exp = Decimal::ZERO;
-        for tx in txs.get() {
+        for tx in filtered() {
             if tx.is_income {
                 inc += tx.amount;
             } else {
@@ -143,6 +173,10 @@ pub fn FinancesPage() -> impl IntoView {
         ev.prevent_default();
         if auth.user_id.get().is_none() {
             auth.auth_modal_open.set(true);
+            return;
+        }
+        if plan_year.get().is_none() || saving_locale.get() {
+            auth.show_toast("Wait for currency settings.");
             return;
         }
         let Ok(amt) = Decimal::from_str_exact(amount_str.get().trim()) else {
@@ -194,11 +228,13 @@ pub fn FinancesPage() -> impl IntoView {
             <a href="/api/finances/export.csv" class="yc-btn yc-btn-sm" download="yearcraft-finances.csv">"Export CSV"</a>
             <select
                 class="yc-select"
-                aria-label="Display currency"
+                aria-label="Display currency" disabled=move ||plan_year.get().is_none()||saving_locale.get()
                 prop:value=currency
                 on:change=move |ev| {
                     let code = event_target_value(&ev);
-                    set_currency.set(code.clone());
+                    let Some(planning_year)=plan_year.get_untracked() else{return};
+                    set_currency.set(currency.get_untracked());
+                    saving_locale.set(true);
                     if auth.user_id.get().is_some() {
                         api::spawn(async move {
                             #[derive(serde::Serialize)]
@@ -206,12 +242,14 @@ pub fn FinancesPage() -> impl IntoView {
                                 currency: String,
                                 planning_year: i16,
                             }
-                            let _ = api::send_json::<_, serde_json::Value>(
+                            let result = api::send_json::<_, serde_json::Value>(
                                 "PUT",
                                 "/api/preferences/locale",
-                                &LocaleBody { currency: code, planning_year: 2027 },
+                                &LocaleBody { currency: code.clone(), planning_year },
                             )
                             .await;
+                            match result{Ok(_)=>set_currency.set(code),Err(e)=>auth.show_toast(e)}
+                            saving_locale.set(false);
                         });
                     }
                 }
@@ -221,6 +259,21 @@ pub fn FinancesPage() -> impl IntoView {
         </div>
     </header>
 
+    <p class="yc-subtle">"One ledger currency. Set it before adding financial records. No exchange-rate conversion."</p>
+    <super::ledger::LedgerImport reload/>
+    <details><summary>"Filter ledger and totals"</summary>
+    <div class="yc-inline-form">
+    <input class="yc-input" type="search" aria-label="Find transactions" placeholder="Category or description" bind:value=term/>
+    <input class="yc-input" type="month" aria-label="Transaction month" bind:value=month/>
+    <select class="yc-select" aria-label="Transaction type" prop:value=direction on:change=move |ev|direction.set(event_target_value(&ev))><option>"All"</option><option>"Income"</option><option>"Expense"</option></select>
+    <button class="yc-btn" on:click=move |_|{term.set(String::new());month.set(String::new());direction.set("All".into())}>"Reset filters"</button>
+    </div></details>
+    <p role="status">{move ||format!("Totals for {} of {} transactions",filtered().len(),txs.with(Vec::len))}</p>
+    <details><summary>"Expenses by category"</summary>{move ||{
+      let mut groups=std::collections::BTreeMap::new();
+      for t in filtered().into_iter().filter(|t|!t.is_income){*groups.entry(t.category).or_insert(Decimal::ZERO)+=t.amount;}
+      groups.into_iter().map(|(name,n)|view!{<p>{name}" · "{format_money(n,&currency.get())}</p>}).collect_view()
+    }}</details>
     <div class="yc-kpi-grid">
         <Card class="yc-card-tight">
             <div class="yc-eyebrow">"Income"</div>
@@ -254,10 +307,10 @@ pub fn FinancesPage() -> impl IntoView {
                     fallback=|| view! { <div class="yc-empty">"No transactions recorded yet."</div> }
                 >
                     <ul class="yc-list">
-                        <For each=move || txs.get() key=|tx| tx.id let:tx>
+                        <For each=filtered key=|tx| tx.id let:tx>
                             <li class="yc-task-row">
                                 <div>
-                                    <div style="font-weight:500">{tx.category.clone()}</div>
+                                    <div style="font-weight:500">{tx.category.clone()}</div><small>{tx.description.clone()}</small>
                                     <div class="yc-subtle yc-num">{tx.occurred_on.format("%d %b %Y").to_string()}</div>
                                 </div>
                                 <div class="yc-row">
