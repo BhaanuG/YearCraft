@@ -76,35 +76,139 @@ pub fn LibraryPage() -> impl IntoView {
         })
     };
     view! {
-    <h1>"Library"</h1>
-    <Card>
-    <form class="yc-binding" on:submit=save>
-    <fieldset disabled=busy>
-    <legend>{move ||if editing.get().is_some(){"Update your bookmark"}else{"Add a book"}}</legend>
-    <label>"Book title"<input class="yc-input" required maxlength="180" bind:value=title/></label>
-    <label>"Author"<input class="yc-input" maxlength="120" bind:value=author/></label>
-    <label>"Total pages"<input class="yc-input" type="number" min="1" max="100000" required bind:value=pages/></label>
-    <label>"Pages read"<input class="yc-input" type="number" min="0" max=pages required bind:value=page/></label>
-    <button class="yc-btn yc-btn-primary" type="submit">{move ||if editing.get().is_some(){"Save progress"}else{"Add to shelf"}}</button>
-    {move ||editing.get().map(|_|view!{<button class="yc-btn" type="button" on:click=move |_|edit(None)>"Cancel"</button>})}
-    </fieldset></form>
-    <p role="status">{message}</p>
-    <div class="yc-palettes">{["All","To read","Reading","Finished"].into_iter().map(|name|view!{
-    <button aria-pressed=move ||(filter.get()==name).to_string() on:click=move |_|filter.set(name)>{name}</button>}).collect_view()}</div>
-    <p>"Select a book to update your place."</p>
-    <div class="yc-shelf">{move ||{
-    let selected=filter.get();
-    let list=books.get().into_iter().filter(|b|selected=="All"||selected==shelf(b)).collect::<Vec<_>>();
-    if list.is_empty(){return view!{<p>"No books on this shelf yet."</p>}.into_any()}
-    list.into_iter().map(|b|{
-    let label=format!("{} · {} / {} · {}%",shelf(&b),b.page,b.pages,b.page*100/b.pages);
-    let cover=b.title.clone();let by=b.author.clone();let total=b.pages;let read=b.page;
-    view!{<button disabled=busy on:click=move |_|edit(Some(b.clone()))>
-    <span class="yc-cover"><strong>{cover}</strong><small>{by}</small><svg viewBox="0 0 120 42" aria-hidden="true"><path fill="none" stroke="currentColor" d="M0 40L32 9L63 40M40 30L70 2L110 40M65 29L85 12L120 40M0 40H120"/></svg></span>
-    <progress aria-label="Reading progress" max=total value=read></progress>{label}</button>}
-    }).collect_view().into_any()
-    }}</div>
-    </Card>
+        <header class="yc-page-head">
+            <div>
+                <div class="yc-eyebrow">"Life & Studio"</div>
+                <h1>"Library"</h1>
+                <p class="yc-muted yc-mt-1">"Keep track of what you want to read, what is open, and what you have finished."</p>
+            </div>
+        </header>
+
+        <div class="yc-kpi-grid">
+            <div class="yc-card yc-card-tight">
+                <div class="yc-eyebrow">"On shelf"</div>
+                <div class="yc-kpi-value">{move || books.get().len()}</div>
+                <div class="yc-subtle yc-num">{move || {
+                    let count = books.get().into_iter().filter(|b| shelf(b) == "To read").count();
+                    format!("{count} to read")
+                }}</div>
+            </div>
+            <div class="yc-card yc-card-tight">
+                <div class="yc-eyebrow">"Reading"</div>
+                <div class="yc-kpi-value">{move || books.get().into_iter().filter(|b| shelf(b) == "Reading").count()}</div>
+                <div class="yc-subtle">"in progress"</div>
+            </div>
+            <div class="yc-card yc-card-tight">
+                <div class="yc-eyebrow">"Finished"</div>
+                <div class="yc-kpi-value">{move || books.get().into_iter().filter(|b| shelf(b) == "Finished").count()}</div>
+                <div class="yc-subtle yc-num">{move || {
+                    let total_pages: i32 = books.get().into_iter().map(|b| b.page).sum();
+                    format!("{total_pages} pages read")
+                }}</div>
+            </div>
+        </div>
+
+        <div class="yc-stack" style="gap:18px;margin-top:18px">
+            <Card>
+                <div class="yc-card-head">
+                    <h2>{move || if editing.get().is_some() { "Update your bookmark" } else { "Add a book" }}</h2>
+                    <Show when=move || !message.get().is_empty()>
+                        <span class="yc-subtle" role="status">{message}</span>
+                    </Show>
+                </div>
+                <form class="yc-binding" on:submit=save>
+                    <fieldset disabled=busy>
+                        <label>
+                            <span>"Book title"</span>
+                            <input class="yc-input" placeholder="e.g. Deep Work" required maxlength="180" bind:value=title/>
+                        </label>
+                        <label>
+                            <span>"Author"</span>
+                            <input class="yc-input" placeholder="e.g. Cal Newport" maxlength="120" bind:value=author/>
+                        </label>
+                        <label>
+                            <span>"Total pages"</span>
+                            <input class="yc-input" type="number" min="1" max="100000" placeholder="300" required bind:value=pages/>
+                        </label>
+                        <label>
+                            <span>"Pages read"</span>
+                            <input class="yc-input" type="number" min="0" max=pages required bind:value=page/>
+                        </label>
+                        <div class="yc-binding-actions">
+                            <button class="yc-btn yc-btn-primary" type="submit">
+                                {move || if editing.get().is_some() { "Save progress" } else { "Add to shelf" }}
+                            </button>
+                            {move || editing.get().map(|_| view! {
+                                <button class="yc-btn yc-btn-ghost" type="button" on:click=move |_| edit(None)>"Cancel"</button>
+                            })}
+                        </div>
+                    </fieldset>
+                </form>
+            </Card>
+
+            <Card>
+                <div class="yc-library-shelf-head">
+                    <div>
+                        <h2>"Your shelf"</h2>
+                        <p class="yc-subtle yc-mt-1">"Select any book below to update your reading progress."</p>
+                    </div>
+                    <div class="yc-palettes yc-library-filters" role="tablist" aria-label="Filter books by shelf">
+                        {["All", "To read", "Reading", "Finished"].into_iter().map(|name| view! {
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-pressed=move || (filter.get() == name).to_string()
+                                on:click=move |_| filter.set(name)
+                            >{name}</button>
+                        }).collect_view()}
+                    </div>
+                </div>
+
+                <div class="yc-shelf">
+                    {move || {
+                        let selected = filter.get();
+                        let list = books
+                            .get()
+                            .into_iter()
+                            .filter(|b| selected == "All" || selected == shelf(b))
+                            .collect::<Vec<_>>();
+                        if list.is_empty() {
+                            return view! {
+                                <div class="yc-library-empty">
+                                    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+                                        <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+                                    </svg>
+                                    <div class="yc-library-empty-title">"No books on this shelf yet."</div>
+                                    <div class="yc-subtle">"Add your first book above to start tracking your reading progress."</div>
+                                </div>
+                            }.into_any();
+                        }
+                        list.into_iter().map(|b| {
+                            let pct = if b.pages > 0 { b.page * 100 / b.pages } else { 0 };
+                            let label = format!("{} · {} / {} · {}%", shelf(&b), b.page, b.pages, pct);
+                            let cover = b.title.clone();
+                            let by = b.author.clone();
+                            let total = b.pages;
+                            let read = b.page;
+                            view! {
+                                <button type="button" class="yc-book-card" disabled=busy on:click=move |_| edit(Some(b.clone()))>
+                                    <span class="yc-cover">
+                                        <strong>{cover}</strong>
+                                        <small>{by}</small>
+                                        <svg viewBox="0 0 120 42" aria-hidden="true">
+                                            <path fill="none" stroke="currentColor" d="M0 40L32 9L63 40M40 30L70 2L110 40M65 29L85 12L120 40M0 40H120"/>
+                                        </svg>
+                                    </span>
+                                    <progress aria-label="Reading progress" max=total value=read></progress>
+                                    <span class="yc-book-meta">{label}</span>
+                                </button>
+                            }
+                        }).collect_view().into_any()
+                    }}
+                </div>
+            </Card>
+        </div>
     }
 }
 
