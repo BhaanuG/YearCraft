@@ -305,6 +305,12 @@ struct Review {
 }
 #[derive(Clone, serde::Deserialize)]
 struct PastInsight {
+    id: String,
+    operation: Option<String>,
+    previous_value: Option<String>,
+    result_name: Option<String>,
+    undone: bool,
+    reversible: bool,
     status: String,
     generated_at: chrono::DateTime<chrono::Utc>,
     payload: Recommendation,
@@ -386,15 +392,29 @@ pub fn Insights(full: bool) -> impl IntoView {
                 return;
             }
             if result.is_ok() {
+                if status == "viewed" {
+                    return;
+                }
                 set_recommendations.update(|l| l.retain(|r| r.key != key));
                 if full {
                     reload.update(|n| *n += 1)
                 }
-                if status == "accepted" {
-                    auth.show_toast("Task added to Today.")
-                }
+                auth.show_toast(match status {
+                    "undo" => "Change undone.",
+                    "accepted" => "Task added to Today.",
+                    "milestone" => "Milestone added.",
+                    "event" => "Reminder added to Calendar.",
+                    "routine" => "Weekly target updated.",
+                    "deadline" => "Savings deadline updated.",
+                    "snoozed" => "Snoozed for 24 hours.",
+                    _ => "Suggestion dismissed.",
+                })
             } else {
-                auth.show_toast("Could not save this action. Refresh and try again.")
+                auth.show_toast(if status == "undo" {
+                    "Could not undo. The record may have changed or be in use."
+                } else {
+                    "Check the input and refresh before trying again."
+                })
             }
         });
     };
@@ -446,16 +466,20 @@ pub fn Insights(full: bool) -> impl IntoView {
             </div>
             <h3 class="yc-mt-1"><a href=rec.module_href.clone()>{rec.title.clone()}</a></h3>
             <p class="yc-muted yc-mt-1">{rec.observation.clone()}</p>
-            <p>{rec.reason.clone()}</p><p class="yc-subtle yc-mt-1">{format!("{} · {}", rec.supporting_data, rec.assumptions)}</p>
+            <details>
+                <summary on:click={let key=rec.key.clone();move |_|send_rec_feedback(key.clone(),"viewed",None)}>"Why this suggestion?"</summary>
+                <p>{rec.reason.clone()}</p><p>{rec.supporting_data.clone()}</p><p>{rec.assumptions.clone()}</p>
+                <p class="yc-subtle">{rec.as_of.map(|d|format!("As of {d}"))}</p>
+            </details>
             <div class="yc-row yc-mt-2">
                 {match rec.action.clone() {
                     RecommendationAction::CreateTask { title, due_date } => {
-                        let key = rec.key.clone();
+                        let key = rec.key.clone();let milestone_key=key.clone();
                         let (draft,set_draft)=signal(title);
                         view! {
                             <details>
                                 <summary>{rec.suggested_action_label.clone()}</summary>
-                                <label>"Task title"
+                                <label>"Next step"
                                     <input maxlength="280" prop:value=move ||draft.get() on:input=move |ev|set_draft.set(event_target_value(&ev))/>
                                 </label>
                                 <p>{due_date.map(|d|format!("Due {d}"))}</p>
@@ -464,12 +488,42 @@ pub fn Insights(full: bool) -> impl IntoView {
                                     on:click=move |_|send_rec_feedback(key.clone(),"accepted",Some(draft.get_untracked()))>
                                     "Confirm task"
                                 </button>
+                                <button type="button" class="yc-btn yc-btn-sm"
+                                    disabled=move ||{draft.get().trim().is_empty()||draft.get().chars().count()>200}
+                                    on:click=move |_|send_rec_feedback(milestone_key.clone(),"milestone",Some(draft.get_untracked()))>
+                                    "Add as goal milestone instead"
+                                </button>
                             </details>
                         }.into_any()
                     }
-                    RecommendationAction::OpenModule { href, label } => view! {
-                        <a href=href class="yc-btn yc-btn-sm">{label}</a>
-                    }.into_any(),
+                    RecommendationAction::OpenModule { href, label } => {
+                        use yearcraft_shared::intelligence::InsightCategory;
+                        let option=match rec.category{
+                            InsightCategory::Scheduling=>Some(("event","Add an all-day reminder called “Review overdue tasks” within one year","date","Confirm reminder")),
+                            InsightCategory::Finance=>Some(("deadline","Choose a later savings deadline. No money will move.","date","Confirm new deadline")),
+                            InsightCategory::Habit if rec.routine_limit.unwrap_or(0)>1=>Some(("routine","Reduce the weekly target shown in the explanation","number","Confirm weekly target")),
+                            _=>None
+                        };
+                        let key=rec.key.clone();
+                        view! {
+                            <a href=href class="yc-btn yc-btn-sm">{label}</a>
+                            {option.map(|(kind,prompt,field,confirm)|{
+                                let input=RwSignal::new(String::new());
+                                view!{
+                                    <details>
+                                        <summary>{prompt}</summary>
+                                        <p>{rec.supporting_data.clone()}</p>
+                                        <form on:submit=move |ev:leptos::ev::SubmitEvent|{ev.prevent_default();send_rec_feedback(key.clone(),kind,Some(input.get_untracked()))}>
+                                            <label>{if kind=="routine"{"Days per week"}else{"Date"}}
+                                                <input class="yc-input" required type=field min=if kind=="routine"{"1".to_owned()}else{rec.as_of.map(|d|d.to_string()).unwrap_or_default()} max=rec.routine_limit.map(|n|(n-1).to_string()) on:input=move |ev|input.set(event_target_value(&ev))/>
+                                            </label>
+                                            <button type="submit" class="yc-btn yc-btn-sm">{confirm}</button>
+                                        </form>
+                                    </details>
+                                }
+                            })}
+                        }.into_any()
+                    },
                 }}
             </div>
         </div>
@@ -486,8 +540,21 @@ pub fn Insights(full: bool) -> impl IntoView {
                 <h3 class="yc-mt-2">"Recent history"</h3>
                 {move ||history.get().history.into_iter().filter(|h|matches(&h.payload)).map(|h|view!{
                     <details class="yc-mt-1">
-                        <summary>{format!("{} · {} · {}",h.generated_at.date_naive(),h.status,h.payload.title)}</summary>
+                        <summary>{format!("{} · {} · {}",h.generated_at.date_naive(),if h.undone{"undone"}else{&h.status},h.payload.title)}</summary>
                         <p>{h.payload.observation}</p><p>{h.payload.supporting_data}</p><p>{h.payload.assumptions}</p>
+                        {h.reversible.then(||{
+                            let change=match h.operation.as_deref(){
+                                Some("deadline"|"routine")=>format!("Restore {} to {}",h.result_name.unwrap_or_default(),h.previous_value.unwrap_or_default()),
+                                _=>format!("Remove {} “{}”",h.operation.unwrap_or_default(),h.result_name.unwrap_or_default())
+                            };
+                            view!{
+                                <details><summary>"Undo change"</summary>
+                                    <p>{change}</p>
+                                    <p>"Available for seven days if the record is unchanged and unused."</p>
+                                    <button class="yc-btn yc-btn-sm" on:click=move |_|send_rec_feedback(h.id.clone(),"undo",None)>"Confirm undo"</button>
+                                </details>
+                            }
+                        })}
                     </details>
                 }).collect_view()}
             </Show>

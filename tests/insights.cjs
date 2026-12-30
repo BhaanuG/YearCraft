@@ -1,0 +1,49 @@
+// Run only against the disposable CI server. No application logic lives here.
+const { chromium } = require('playwright-core');
+const assert = require('node:assert/strict');
+
+(async () => {
+  const origin = 'http://127.0.0.1:3000';
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const page = await browser.newPage({ baseURL: origin, viewport: {width:390,height:844} });
+    page.setDefaultTimeout(20000);
+    page.on('pageerror', e => console.error(e.message));
+    page.on('response', r => { if (r.status() >= 400) console.error(r.status(), new URL(r.url()).pathname); });
+    const post = async (path,data) => {
+      const response = await page.request.post(path,{data,headers:{Origin:origin}});
+      assert(response.ok(),path+' returned '+response.status());
+    };
+    await post('/api/auth/register',{email:'insights-'+Date.now()+'@example.com',password:'Yearcraft-test-82!',display_name:'Reviewer'});
+    await post('/api/goals',{title:'Study',target_date:new Date(Date.now()+4*86400000).toISOString().slice(0,10)});
+    await page.goto('/Insights',{waitUntil:'domcontentloaded'});
+    try {
+      await page.getByText('Why this suggestion?',{exact:true}).click();
+      await page.getByText('Create next-step task',{exact:true}).click();
+      await page.getByLabel('Next step',{exact:true}).fill('Read chapter one');
+      const decide = async label => {
+        const result = page.waitForResponse(r => r.url().endsWith('/api/intelligence/feedback') && r.request().method()==='PUT');
+        await page.getByRole('button',{name:label,exact:true}).click();
+        assert.equal((await result).status(),200);
+      };
+      await decide('Confirm task');
+      await page.getByText(/modified.*Study/).click();
+      await page.getByText('Undo change',{exact:true}).click();
+      await decide('Confirm undo');
+      await page.getByText(/undone.*Study/).waitFor();
+      await page.reload({waitUntil:'domcontentloaded'});
+      await page.getByText('Create next-step task',{exact:true}).waitFor();
+      await page.setViewportSize({width:1280,height:800});
+      await page.getByLabel('Area',{exact:true}).selectOption({label:'Habits'});
+      await page.getByText('No current suggestions match this view.').waitFor();
+      await page.getByLabel('Area',{exact:true}).selectOption({label:'Goals'});
+      await decide('Dismiss');
+      await page.getByText(/dismissed.*Study/).waitFor();
+    } catch (error) {
+      console.error((await page.locator('body').innerText()).slice(-1400));
+      throw error;
+    }
+  } finally {
+    await browser.close();
+  }
+})().catch(e => {console.error(e);process.exitCode=1;});

@@ -13,6 +13,7 @@ pub fn SettingsPage() -> impl IntoView {
     let auth = expect_context::<AuthState>();
     let env_ctx = expect_context::<environment::EnvironmentContext>();
     let (sessions, set_sessions) = signal(Vec::<SessionInfo>::new());
+    let prefs_ready = RwSignal::new(false);
     let (intel_prefs, set_intel_prefs) =
         signal(yearcraft_shared::intelligence::IntelligencePreferences::default());
     let (city_query, set_city_query) = signal(String::new());
@@ -31,12 +32,18 @@ pub fn SettingsPage() -> impl IntoView {
                 .await
                 {
                     set_intel_prefs.set(ip);
+                    prefs_ready.set(true);
                 }
             });
         }
     });
 
     let save_intel_prefs = move |next: yearcraft_shared::intelligence::IntelligencePreferences| {
+        if !prefs_ready.get_untracked() {
+            return;
+        }
+        let previous = intel_prefs.get_untracked();
+        prefs_ready.set(false);
         set_intel_prefs.set(next.clone());
         if auth.user_id.get_untracked().is_some() {
             api::spawn(async move {
@@ -48,8 +55,12 @@ pub fn SettingsPage() -> impl IntoView {
                 .await
                 {
                     Ok(saved) => set_intel_prefs.set(saved),
-                    Err(e) => auth.show_toast(e),
+                    Err(e) => {
+                        set_intel_prefs.set(previous);
+                        auth.show_toast(e)
+                    }
                 }
+                prefs_ready.set(true);
             });
         }
     };
@@ -514,37 +525,37 @@ pub fn SettingsPage() -> impl IntoView {
                         </p>
                         <div class="yc-stack yc-mt-2">
                             <label class="yc-check-label">
-                                <input type="checkbox" class="yc-checkbox" prop:checked=move || intel_prefs.get().enabled on:change=move |_| {
+                                <input type="checkbox" class="yc-checkbox" disabled=move || !prefs_ready.get() prop:checked=move || intel_prefs.get().enabled on:change=move |_| {
                                     let mut p = intel_prefs.get_untracked(); p.enabled = !p.enabled; save_intel_prefs(p);
                                 }/>
                                 <span>"Enable Insights & Next Steps"</span>
                             </label>
                             <label class="yc-check-label">
-                                <input type="checkbox" class="yc-checkbox" prop:checked=move || intel_prefs.get().finance_enabled on:change=move |_| {
+                                <input type="checkbox" class="yc-checkbox" disabled=move || !prefs_ready.get() prop:checked=move || intel_prefs.get().finance_enabled on:change=move |_| {
                                     let mut p = intel_prefs.get_untracked(); p.finance_enabled = !p.finance_enabled; save_intel_prefs(p);
                                 }/>
                                 <span>"Finances & savings feasibility"</span>
                             </label>
                             <label class="yc-check-label">
-                                <input type="checkbox" class="yc-checkbox" prop:checked=move || intel_prefs.get().goals_enabled on:change=move |_| {
+                                <input type="checkbox" class="yc-checkbox" disabled=move || !prefs_ready.get() prop:checked=move || intel_prefs.get().goals_enabled on:change=move |_| {
                                     let mut p = intel_prefs.get_untracked(); p.goals_enabled = !p.goals_enabled; save_intel_prefs(p);
                                 }/>
                                 <span>"Goals & approaching deadlines"</span>
                             </label>
                             <label class="yc-check-label">
-                                <input type="checkbox" class="yc-checkbox" prop:checked=move || intel_prefs.get().scheduling_enabled on:change=move |_| {
+                                <input type="checkbox" class="yc-checkbox" disabled=move || !prefs_ready.get() prop:checked=move || intel_prefs.get().scheduling_enabled on:change=move |_| {
                                     let mut p = intel_prefs.get_untracked(); p.scheduling_enabled = !p.scheduling_enabled; save_intel_prefs(p);
                                 }/>
                                 <span>"Schedule workload & overdue tasks"</span>
                             </label>
                             <label class="yc-check-label">
-                                <input type="checkbox" class="yc-checkbox" prop:checked=move || intel_prefs.get().habits_enabled on:change=move |_| {
+                                <input type="checkbox" class="yc-checkbox" disabled=move || !prefs_ready.get() prop:checked=move || intel_prefs.get().habits_enabled on:change=move |_| {
                                     let mut p = intel_prefs.get_untracked(); p.habits_enabled = !p.habits_enabled; save_intel_prefs(p);
                                 }/>
                                 <span>"Habits & gentle momentum"</span>
                             </label>
                             <label class="yc-check-label">
-                                <input type="checkbox" class="yc-checkbox" prop:checked=move || intel_prefs.get().wellness_enabled on:change=move |_| {
+                                <input type="checkbox" class="yc-checkbox" disabled=move || !prefs_ready.get() prop:checked=move || intel_prefs.get().wellness_enabled on:change=move |_| {
                                     let mut p = intel_prefs.get_untracked(); p.wellness_enabled = !p.wellness_enabled; save_intel_prefs(p);
                                 }/>
                                 <span>"Wellness & sleep observations (requires 5+ logs; never medical advice)"</span>

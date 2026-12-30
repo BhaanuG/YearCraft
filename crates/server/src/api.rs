@@ -2200,8 +2200,8 @@ pub async fn get_history(State(state): State<AppState>, headers: HeaderMap) -> R
         Ok(u) => u,
         Err(r) => return r,
     };
-    match sqlx::query_scalar::<_,serde_json::Value>("SELECT jsonb_build_object('reviews',coalesce((SELECT jsonb_agg(r ORDER BY ends_before DESC) FROM (SELECT DISTINCT ON(period) period,starts_on,ends_before,completed_tasks,focus_minutes FROM period_reviews WHERE user_id=$1 ORDER BY period,starts_on DESC) r),'[]'), 'history',coalesce((SELECT jsonb_agg(h) FROM (SELECT generated_at,status,payload
-        FROM insights WHERE user_id=$1 AND (NOT current_version OR status NOT IN ('new','active','viewed'))
+    match sqlx::query_scalar::<_,serde_json::Value>("SELECT jsonb_build_object('reviews',coalesce((SELECT jsonb_agg(r ORDER BY ends_before DESC) FROM (SELECT DISTINCT ON(period) period,starts_on,ends_before,completed_tasks,focus_minutes FROM period_reviews WHERE user_id=$1 ORDER BY period,starts_on DESC) r),'[]'), 'history',coalesce((SELECT jsonb_agg(h) FROM (SELECT id,version,valid_until,generated_at,status,payload,operation,undone_at IS NOT NULL AS undone,coalesce(undone_at IS NULL AND executed_at>now()-interval '7 days' AND operation IS NOT NULL,false) AS reversible,previous_value,coalesce(result_snapshot->>'title',result_snapshot->>'name') AS result_name
+        FROM insights WHERE user_id=$1 AND (NOT current_version OR status NOT IN ('new','active','viewed') OR executed_at IS NOT NULL)
         ORDER BY generated_at DESC,version DESC LIMIT 100) h),'[]'))").bind(id).fetch_one(pool).await{
         Ok(rows)=>Json(rows).into_response(),
         Err(_)=>json_error(StatusCode::SERVICE_UNAVAILABLE,"History unavailable.")

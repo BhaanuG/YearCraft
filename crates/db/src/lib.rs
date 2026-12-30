@@ -2239,7 +2239,7 @@ pub async fn clear_recommendation_feedback(
     user_id: Uuid,
 ) -> Result<u64, sqlx::Error> {
     let res = sqlx::query("WITH cleared AS (DELETE FROM recommendation_feedback WHERE user_id=$1)
-        UPDATE insights SET status='active',snooze_until=NULL WHERE user_id=$1 AND current_version AND status IN ('dismissed','snoozed')")
+        UPDATE insights SET status=CASE WHEN current_version THEN 'active' ELSE 'superseded' END,decided_at=NULL,snooze_until=NULL WHERE user_id=$1 AND status IN ('dismissed','snoozed')")
         .bind(user_id)
         .execute(pool)
         .await?;
@@ -2251,10 +2251,10 @@ pub async fn get_recent_sleep_stats(
     pool: &PgPool,
     user_id: Uuid,
     since_date: NaiveDate,
-) -> Result<(usize, Option<Decimal>), sqlx::Error> {
+) -> Result<(Vec<Uuid>, Option<Decimal>), sqlx::Error> {
     let rows = sqlx::query(
         r#"
-        SELECT sleep_hours FROM health_logs
+        SELECT id,sleep_hours FROM health_logs
         WHERE user_id = $1 AND logged_on BETWEEN $2 AND $2::date + 13 AND sleep_hours IS NOT NULL
         "#,
     )
@@ -2264,19 +2264,13 @@ pub async fn get_recent_sleep_stats(
     .await?;
 
     let mut total = Decimal::ZERO;
-    let mut count: usize = 0;
+    let mut ids = Vec::new();
     for r in rows {
-        if let Ok(Some(h)) = r.try_get::<Option<Decimal>, _>("sleep_hours") {
-            total += h;
-            count += 1;
-        }
+        total += r.try_get::<Decimal, _>("sleep_hours")?;
+        ids.push(r.try_get("id")?);
     }
-    let avg = if count > 0 {
-        Some((total / Decimal::from(count as u64)).round_dp(2))
-    } else {
-        None
-    };
-    Ok((count, avg))
+    let avg = (!ids.is_empty()).then(|| total / Decimal::from(ids.len() as u64));
+    Ok((ids, avg))
 }
 
 /// List recent Focus Studio sessions strictly scoped by `user_id`.

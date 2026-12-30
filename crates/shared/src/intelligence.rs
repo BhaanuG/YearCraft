@@ -67,6 +67,12 @@ pub enum RecommendationAction {
 pub struct Recommendation {
     /// Deterministic deduplication key (persisted in `recommendation_feedback`).
     pub key: String,
+    #[serde(default)]
+    pub sources: Vec<uuid::Uuid>,
+    #[serde(default)]
+    pub as_of: Option<NaiveDate>,
+    #[serde(default)]
+    pub routine_limit: Option<i16>,
     pub category: InsightCategory,
     pub urgency: InsightUrgency,
     pub title: String,
@@ -204,6 +210,9 @@ pub fn generate_recommendations(input: &IntelligenceInput<'_>) -> Vec<Recommenda
             let count = overdue.len();
             let first_title = overdue[0].title.clone();
             recs.push(Recommendation {
+                sources: overdue.iter().map(|t| t.id).collect(),
+                as_of: Some(input.today),
+                routine_limit: None,
                 key: format!("sched:overdue:{count}:{}", overdue[0].id),
                 category: InsightCategory::Scheduling,
                 urgency: InsightUrgency::ActionNeeded,
@@ -237,6 +246,7 @@ pub fn generate_recommendations(input: &IntelligenceInput<'_>) -> Vec<Recommenda
                 let days_left = (target_date - input.today).num_days();
                 if (0..=14).contains(&days_left) && goal.progress < 65 {
                     recs.push(Recommendation {
+                        sources:vec![goal.id],as_of:Some(input.today),routine_limit:None,
                         key: format!("goal:at_risk:{}", goal.id),
                         category: InsightCategory::Goal,
                         urgency: InsightUrgency::ActionNeeded,
@@ -302,6 +312,7 @@ pub fn generate_recommendations(input: &IntelligenceInput<'_>) -> Vec<Recommenda
                 ),
             };
             recs.push(Recommendation{
+                sources:vec![goal.id],as_of:Some(input.today),routine_limit:None,
                 key:format!("fin:deadline:{}:{date}:{}",goal.id,goal.target_amount),
                 category:InsightCategory::Finance,
                 urgency:if months==0||input.previous_surplus.is_some_and(|net|total>net){InsightUrgency::Attention}else{InsightUrgency::Info},
@@ -324,12 +335,21 @@ pub fn generate_recommendations(input: &IntelligenceInput<'_>) -> Vec<Recommenda
         let total = input.habits.len();
         if open_count == total && total >= 3 {
             recs.push(Recommendation {
-                key: format!("habit:gentle_start:{}", input.today),
+                sources: input.habits.iter().map(|h| h.id).collect(),
+                as_of: Some(input.today),
+                routine_limit: Some(input.habits[0].target_per_week),
+                key: format!(
+                    "habit:gentle_start:{}:{}",
+                    input.habits[0].id, input.habits[0].target_per_week
+                ),
                 category: InsightCategory::Habit,
                 urgency: InsightUrgency::Info,
                 title: "Start with one small habit today".into(),
                 observation: format!("All {total} habits are still open for today."),
-                supporting_data: format!("{total} active habits configured."),
+                supporting_data: format!(
+                    "{total} active habits. {} has a target of {} days per week.",
+                    input.habits[0].name, input.habits[0].target_per_week
+                ),
                 reason: "Small momentum matters more than perfection — pick the easiest one first."
                     .into(),
                 suggested_action_label: "View habits".into(),
@@ -350,6 +370,9 @@ pub fn generate_recommendations(input: &IntelligenceInput<'_>) -> Vec<Recommenda
             let threshold = Decimal::from(65) / Decimal::from(10); // 6.5 hours
             if avg_sleep < threshold {
                 recs.push(Recommendation {
+                    sources: vec![],
+                    as_of: Some(input.today),
+                    routine_limit: None,
                     key: "wellness:sleep_consistency".into(),
                     category: InsightCategory::Wellness,
                     urgency: InsightUrgency::Info,
@@ -359,7 +382,7 @@ pub fn generate_recommendations(input: &IntelligenceInput<'_>) -> Vec<Recommenda
                         input.sleep_sample_count, avg_sleep
                     ),
                     supporting_data: format!(
-                        "Sample size: {} nights (minimum 5 required).",
+                        "{} logged nights in the last 14 days (minimum 5 required).",
                         input.sleep_sample_count
                     ),
                     reason:

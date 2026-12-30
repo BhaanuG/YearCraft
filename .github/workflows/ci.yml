@@ -36,9 +36,27 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Tests
         env:
+          YEARCRAFT_DISPOSABLE_DB: "1"
           DATABASE_URL: postgres://postgres:local_ci@localhost/postgres
         run: |
           cargo test -p yearcraft-server queue_recovery -- --ignored
           cargo test --workspace
       - name: Diff whitespace check
         run: git diff --check
+      - name: Install matching WASM bindings
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen-cli@0.2.131
+      - name: Insights browser journey
+        env:
+          DATABASE_URL: postgres://postgres:local_ci@localhost/postgres
+        run: |
+          cargo build --locked -p yearcraft-web --target wasm32-unknown-unknown --no-default-features --features hydrate
+          wasm-bindgen target/wasm32-unknown-unknown/debug/yearcraft_web.wasm --target web --out-name yearcraft-web --out-dir target/site/pkg
+          cargo build --locked -p yearcraft-server
+          npm install --prefix "$RUNNER_TEMP/browser" --no-audit --no-fund --ignore-scripts playwright-core@1.52.0
+          target/debug/yearcraft-server &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          curl --retry 12 --retry-connrefused --retry-delay 1 --fail http://127.0.0.1:3000/healthz
+          NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tests/insights.cjs

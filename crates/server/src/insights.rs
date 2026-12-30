@@ -34,14 +34,32 @@ async fn refresh(pool: &PgPool, owner: Option<Uuid>) -> Result<bool, Error> {
     let Some((id, lease, areas)) = job else {
         return Ok(false);
     };
+    run_leased(
+        pool,
+        id,
+        lease,
+        process(pool, id, lease, &areas),
+        std::time::Duration::from_secs(15),
+        std::time::Duration::from_secs(120),
+    )
+    .await
+}
+
+async fn run_leased(
+    pool: &PgPool,
+    id: Uuid,
+    lease: Uuid,
+    work: impl std::future::Future<Output = Result<bool, Error>>,
+    heartbeat: std::time::Duration,
+    limit: std::time::Duration,
+) -> Result<bool, Error> {
     let started = std::time::Instant::now();
-    let result=tokio::time::timeout(std::time::Duration::from_secs(120), async {
-        let work=process(pool,id,lease,&areas);
+    let result=tokio::time::timeout(limit, async {
         tokio::pin!(work);
         loop {
             tokio::select! {
                 result=&mut work => return result,
-                _=tokio::time::sleep(std::time::Duration::from_secs(15))=>{
+                _=tokio::time::sleep(heartbeat)=>{
                     let renewed=sqlx::query("UPDATE intelligence_jobs SET retry_at=now()+interval '45 seconds'
                         WHERE user_id=$1 AND lease=$2 AND retry_at>clock_timestamp()")
                         .bind(id).bind(lease).execute(pool).await?;
@@ -122,10 +140,10 @@ async fn analyse(
     } else {
         vec![]
     };
-    let (sleep_sample_count, avg_sleep_hours) = if prefs.wellness_enabled {
+    let (sleep_ids, avg_sleep_hours) = if prefs.wellness_enabled {
         db::get_recent_sleep_stats(pool, user_id, today - Duration::days(13)).await?
     } else {
-        (0, None)
+        (vec![], None)
     };
     let mut currency = String::new();
     let mut savings = vec![];
@@ -143,7 +161,7 @@ async fn analyse(
                 .bind(user_id).bind(today).fetch_optional(pool).await?;
         }
     }
-    Ok(generate_recommendations(&IntelligenceInput {
+    let mut rows = generate_recommendations(&IntelligenceInput {
         today,
         currency: &currency,
         prefs: &prefs,
@@ -152,9 +170,16 @@ async fn analyse(
         goals: &goals,
         savings: &savings,
         previous_surplus,
-        sleep_sample_count,
+        sleep_sample_count: sleep_ids.len(),
         avg_sleep_hours,
-    }))
+    });
+    if let Some(sleep) = rows
+        .iter_mut()
+        .find(|r| r.category == yearcraft_shared::intelligence::InsightCategory::Wellness)
+    {
+        sleep.sources = sleep_ids;
+    }
+    Ok(rows)
 }
 
 pub async fn visible(pool: &PgPool, id: Uuid) -> Result<Vec<Recommendation>, Error> {
@@ -167,12 +192,14 @@ pub async fn visible(pool: &PgPool, id: Uuid) -> Result<Vec<Recommendation>, Err
             AND NOT ('all'=ANY(j.dirty) OR category=ANY(j.dirty)))
         ORDER BY CASE payload->>'urgency' WHEN 'action_needed' THEN 1 WHEN 'attention' THEN 2 ELSE 3 END,version DESC")
         .bind(id).fetch_all(pool).await?;
+    if rows.is_empty() && sqlx::query_scalar::<_,bool>("SELECT daily_at<=now() OR cardinality(dirty)>0 FROM intelligence_jobs WHERE user_id=$1").bind(id).fetch_one(pool).await? {return Err(Error::PoolTimedOut)}
     Ok(rows.into_iter().map(|r| r.0).collect())
 }
 
 #[tokio::test]
 #[ignore = "requires disposable PostgreSQL DATABASE_URL"]
 async fn queue_recovery() {
+    assert_eq!(std::env::var("YEARCRAFT_DISPOSABLE_DB").as_deref(), Ok("1"));
     let pool = PgPool::connect(&std::env::var("DATABASE_URL").unwrap())
         .await
         .unwrap();
@@ -188,6 +215,39 @@ async fn queue_recovery() {
         );
     }
     let id = ids[0];
+    let ms = std::time::Duration::from_millis;
+    let claim="UPDATE intelligence_jobs SET lease=gen_random_uuid(),retry_at=now()+interval '5 seconds' WHERE user_id=$1 RETURNING lease";
+    let lease = sqlx::query_scalar::<_, Uuid>(claim)
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let check = async {
+        tokio::time::sleep(ms(150)).await;
+        sqlx::query_scalar::<_, bool>(
+            "SELECT retry_at>now()+interval '20 seconds' FROM intelligence_jobs WHERE user_id=$1",
+        )
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+    };
+    assert!(run_leased(&pool, id, lease, check, ms(15), ms(3000))
+        .await
+        .unwrap());
+    for seconds in [15, 30] {
+        let lease = sqlx::query_scalar::<_, Uuid>(claim)
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert!(matches!(
+            run_leased(&pool, id, lease, std::future::pending(), ms(50), ms(10)).await,
+            Err(Error::PoolTimedOut)
+        ));
+        let delay=sqlx::query_scalar::<_,i32>("SELECT ceil(extract(epoch FROM retry_at-now()))::int FROM intelligence_jobs WHERE user_id=$1 AND lease IS NULL").bind(id).fetch_one(&pool).await.unwrap();
+        assert!((seconds - 2..=seconds).contains(&delay));
+        assert!(!process(&pool, id, lease, &["all".into()]).await.unwrap());
+    }
     sqlx::query("INSERT INTO tasks(user_id,title,due_date) VALUES($1,'Review',current_date-3)")
         .bind(id)
         .execute(&pool)
@@ -224,6 +284,32 @@ async fn queue_recovery() {
     assert!(apply(&pool, ids[1], overdue, "dismissed", None)
         .await
         .is_err());
+    apply(&pool, id, overdue, "viewed", None).await.unwrap();
+    apply(&pool, id, overdue, "snoozed", None).await.unwrap();
+    assert!(visible(&pool, id).await.unwrap().is_empty());
+    sqlx::query(
+        "UPDATE insights SET snooze_until=now()-interval '1 minute' WHERE user_id=$1 AND id=$2",
+    )
+    .bind(id)
+    .bind(overdue)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let day = visible(&pool, id).await.unwrap()[0]
+        .as_of
+        .unwrap()
+        .to_string();
+    apply(&pool, id, overdue, "event", Some(&day))
+        .await
+        .unwrap();
+    assert!(apply(&pool, ids[1], overdue, "undo", None).await.is_err());
+    apply(&pool, id, overdue, "undo", None).await.unwrap();
+    apply(&pool, id, overdue, "undo", None).await.unwrap();
+    assert!(db::list_calendar_events(&pool, id)
+        .await
+        .unwrap()
+        .is_empty());
+    let overdue = Uuid::parse_str(&visible(&pool, id).await.unwrap()[0].key).unwrap();
     apply(&pool, id, overdue, "dismissed", None).await.unwrap();
     sqlx::query("INSERT INTO goals(user_id,title,target_date) VALUES($1,'Study',current_date+4)")
         .bind(id)
@@ -234,6 +320,26 @@ async fn queue_recovery() {
     assert_eq!(current.len(), 1);
     let goal = Uuid::parse_str(&current[0].key).unwrap();
     assert!(apply(&pool, id, goal, "accepted", Some(" ")).await.is_err());
+    apply(&pool, id, goal, "milestone", Some("Read chapter one"))
+        .await
+        .unwrap();
+    assert_eq!(
+        db::list_goals(&pool, id).await.unwrap()[0].milestones.len(),
+        1
+    );
+    apply(&pool, id, goal, "undo", None).await.unwrap();
+    assert!(db::list_goals(&pool, id).await.unwrap()[0]
+        .milestones
+        .is_empty());
+    let goal = Uuid::parse_str(&visible(&pool, id).await.unwrap()[0].key).unwrap();
+    // Force failure after the task insert and verify transaction rollback.
+    sqlx::query("ALTER TABLE insights ADD CONSTRAINT reject_test_action CHECK (operation IS DISTINCT FROM 'task') NOT VALID").execute(&pool).await.unwrap();
+    assert!(apply(&pool, id, goal, "accepted", None).await.is_err());
+    sqlx::query("ALTER TABLE insights DROP CONSTRAINT reject_test_action")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(db::list_tasks(&pool, id, None).await.unwrap().len(), 1);
     let (a, b) = tokio::join!(
         apply(&pool, id, goal, "accepted", None),
         apply(&pool, id, goal, "accepted", None)
@@ -248,12 +354,43 @@ async fn queue_recovery() {
             .unwrap(),
         2
     );
+    sqlx::query("UPDATE tasks SET title='Revised' WHERE user_id=$1 AND id=(SELECT result_id FROM insights WHERE user_id=$1 AND id=$2)").bind(id).bind(goal).execute(&pool).await.unwrap();
+    assert!(apply(&pool, id, goal, "undo", None).await.is_err());
     sqlx::query("UPDATE goals SET progress=100 WHERE user_id=$1")
         .bind(id)
         .execute(&pool)
         .await
         .unwrap();
     assert!(apply(&pool, id, goal, "accepted", None).await.is_err());
+    sqlx::query(
+        "INSERT INTO habits(user_id,name) SELECT $1,'Habit '||n FROM generate_series(1,3) n",
+    )
+    .bind(id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let habit = Uuid::parse_str(&visible(&pool, id).await.unwrap()[0].key).unwrap();
+    assert!(apply(&pool, id, habit, "routine", Some("0")).await.is_err());
+    apply(&pool, id, habit, "routine", Some("3")).await.unwrap();
+    apply(&pool, id, habit, "undo", None).await.unwrap();
+    sqlx::query("INSERT INTO savings_goals(user_id,title,target_amount,target_date) VALUES($1,'Book',100,current_date+3)").bind(id).execute(&pool).await.unwrap();
+    let finance = visible(&pool, id)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|r| r.category == yearcraft_shared::intelligence::InsightCategory::Finance)
+        .unwrap();
+    let later = (finance.as_of.unwrap() + Duration::days(35)).to_string();
+    let financial_id = Uuid::parse_str(&finance.key).unwrap();
+    apply(&pool, id, financial_id, "deadline", Some(&later))
+        .await
+        .unwrap();
+    apply(&pool, id, financial_id, "undo", None).await.unwrap();
+    sqlx::query("DELETE FROM savings_goals WHERE user_id=$1")
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
     sqlx::query("INSERT INTO intelligence_prefs(user_id,enabled) VALUES($1,false) ON CONFLICT(user_id) DO UPDATE SET enabled=false").bind(id).execute(&pool).await.unwrap();
     assert!(visible(&pool, id).await.unwrap().is_empty());
     assert_eq!(
