@@ -2530,3 +2530,49 @@ h3 {
 .yc-settings-fieldset:disabled button {
   cursor: default;
 }
+
+/* Automatically brighten & harmonize any chosen accent color at night */
+[data-theme="dark"] body,
+[data-env-phase="night"] body {
+  --yc-accent-day: var(--yc-accent);
+}
+[data-theme="dark"] .yc-shell,
+[data-env-phase="night"] .yc-shell,
+[data-theme="dark"] .yc-modal,
+[data-env-phase="night"] .yc-modal {
+  --yc-accent: color-mix(in srgb, var(--yc-accent-day, #6da588) 58%, #f3efe6);
+  --yc-accent-hover: color-mix(in srgb, var(--yc-accent-day, #6da588) 46%, #f8f6f0);
+  --yc-accent-soft: color-mix(in srgb, var(--yc-accent-day, #6da588) 24%, transparent);
+  --yc-accent-text: #111613;
+}
+
+/* Clean reset for Google-style view-only Settings fieldset */
+.yc-settings-fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.yc-settings-fieldset:disabled {
+  opacity: 0.92;
+}
+.yc-settings-fieldset:disabled input,
+.yc-settings-fieldset:disabled select,
+.yc-settings-fieldset:disabled button {
+  cursor: default;
+}
+
+/* Hide visible scrollbars globally while preserving smooth scrolling */
+html,
+body,
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+*::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
