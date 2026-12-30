@@ -2,6 +2,7 @@
 
 pub mod calc;
 pub mod cash;
+pub mod planning;
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Project {
     pub id: uuid::Uuid,

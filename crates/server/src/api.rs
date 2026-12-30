@@ -1845,6 +1845,8 @@ pub async fn export_account_data(State(state): State<AppState>, headers: HeaderM
 
     let intelligence = match sqlx::query_scalar::<_, serde_json::Value>(
         "SELECT jsonb_build_object(
+        'planning_preferences',(SELECT to_jsonb(a) FROM planning_preferences a WHERE user_id=$1),
+        'notifications',(SELECT jsonb_agg(n) FROM planning_notices n WHERE user_id=$1),
         'accounts',(SELECT jsonb_agg(a) FROM cash_accounts a WHERE user_id=$1),
         'cash_rules',(SELECT jsonb_agg(r) FROM cash_rules r WHERE user_id=$1),
         'budgets',(SELECT jsonb_agg(b) FROM budgets b WHERE user_id=$1),
@@ -2707,6 +2709,44 @@ pub async fn change_cash(
         Err(_) => json_error(
             StatusCode::SERVICE_UNAVAILABLE,
             "Unable to confirm this entry. Refresh to check the saved record.",
+        ),
+    }
+}
+pub async fn day_plan(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match crate::planning::day(pool, id).await {
+        Ok(data) => Json(data).into_response(),
+        Err(_) => json_error(StatusCode::SERVICE_UNAVAILABLE, "Could not load your day."),
+    }
+}
+pub async fn change_day_plan(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(action): Json<yearcraft_shared::planning::PlanChange>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match crate::planning::change(pool, id, action).await {
+        Ok(()) => Json(json!({"ok":true})).into_response(),
+        Err(sqlx::Error::RowNotFound) => {
+            json_error(StatusCode::BAD_REQUEST, "Check the item and values.")
+        }
+        Err(_) => json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Could not save your change.",
         ),
     }
 }

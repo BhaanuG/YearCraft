@@ -363,6 +363,10 @@ async fn main() {
         .route("/api/cash", get(api::cash_book).put(api::change_cash))
         .route("/api/goal-links", get(api::goal_links).put(api::save_links))
         .route("/api/projects", get(api::projects).put(api::save_project))
+        .route(
+            "/api/day-plan",
+            get(api::day_plan).put(api::change_day_plan),
+        )
         .route("/api/planning", get(api::planning).put(api::change_plan))
         .route("/api/tasks", get(api::list_tasks).post(api::create_task))
         .route(
@@ -516,4 +520,5 @@ async fn main() {
 }
 mod cash;
 mod decision;
+mod planning;
 mod schedule;

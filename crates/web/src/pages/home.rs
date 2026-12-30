@@ -332,6 +332,7 @@ pub fn Insights(full: bool) -> impl IntoView {
     let (recommendations, set_recommendations) = signal(Vec::<Recommendation>::new());
     let history = RwSignal::new(History::default());
     let reload = RwSignal::new(0u64);
+    let essential = RwSignal::new(false);
     let state = RwSignal::new("Loading insights…");
     let category = RwSignal::new(String::new());
     let priority = RwSignal::new(String::new());
@@ -344,7 +345,13 @@ pub fn Insights(full: bool) -> impl IntoView {
             .get()
             .into_iter()
             .filter(matches)
-            .take(if full { usize::MAX } else { 3 })
+            .take(if essential.get() {
+                1
+            } else if full {
+                usize::MAX
+            } else {
+                3
+            })
             .collect::<Vec<_>>()
     };
     Effect::new(move |_| {
@@ -435,7 +442,8 @@ pub fn Insights(full: bool) -> impl IntoView {
                 <h2><a href="/Insights">"Insights & next steps"</a></h2>
                 <button class="yc-btn yc-btn-sm" on:click=move |_|reload.update(|n|*n+=1)>"Refresh"</button>
             </div>
-            <Show when=move ||full>
+            <super::planning::Planner full reload essential/>
+            <Show when=move ||full&&!essential.get()>
                 <div class="yc-row" style="flex-wrap:wrap">
                     <label>"Area "
                         <select on:change=move |ev|category.set(event_target_value(&ev))>
@@ -556,7 +564,7 @@ pub fn Insights(full: bool) -> impl IntoView {
         </div>
     </For>
             </div>
-            <Show when=move ||full>
+            <Show when=move ||full&&!essential.get()>
                 <details class="yc-mt-2">
                     <summary>"Completed periods"</summary>
                     <p class="yc-muted">"Snapshots use task completion dates and focus start dates in your saved timezone. Breaks and later edits are excluded. Zero means no qualifying records at review time."</p>

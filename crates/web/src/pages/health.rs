@@ -399,7 +399,7 @@ pub fn HealthPage() -> impl IntoView {
                                             Ok(res) => {
                                                 let s = res.as_string().unwrap_or_default();
                                                 let msg = match s.as_str() {
-                                                    "subscribed" => "Background push notifications enabled!",
+                                                    "subscribed" => "Browser subscription registered.",
                                                     "denied" => "Notification permission was denied in your browser.",
                                                     "unsupported" => "This browser does not support Web Push.",
                                                     "unconfigured" => "Server VAPID keys are not configured yet.",
@@ -443,7 +443,7 @@ pub fn HealthPage() -> impl IntoView {
                 >"Send test notification"</button>
             </div>
             <p class="yc-subtle yc-mt-2">
-                "Background push delivers native OS notifications even after closing the Year Craft tab (zero installation). For floating animations above other native desktop apps, use the optional Tauri companion in desktop/."
+                "Push delivery depends on browser permissions, device settings and server availability. Closing the app or server suspension may delay or prevent delivery."
             </p>
         </Card>
     }

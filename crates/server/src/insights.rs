@@ -189,6 +189,7 @@ async fn analyse(
     }
     if prefs.scheduling_enabled {
         rows.extend(crate::schedule::suggestions(pool, user_id, today).await?);
+        rows.extend(crate::planning::patterns(pool, user_id, today).await?);
     }
     if prefs.goals_enabled {
         let linked = crate::schedule::linked(pool, user_id, today, &goals, &consent).await?;
@@ -214,7 +215,7 @@ pub async fn visible(pool: &PgPool, id: Uuid) -> Result<Vec<Recommendation>, Err
         ORDER BY CASE payload->>'urgency' WHEN 'action_needed' THEN 1 WHEN 'attention' THEN 2 ELSE 3 END,version DESC")
         .bind(id).fetch_all(pool).await?;
     if rows.is_empty() && sqlx::query_scalar::<_,bool>("SELECT daily_at<=now() OR cardinality(dirty)>0 FROM intelligence_jobs WHERE user_id=$1").bind(id).fetch_one(pool).await? {return Err(Error::PoolTimedOut)}
-    Ok(rows.into_iter().map(|r| r.0).collect())
+    crate::planning::rank(pool, id, rows.into_iter().map(|r| r.0).collect()).await
 }
 
 #[tokio::test]
@@ -298,6 +299,57 @@ async fn queue_recovery() {
     );
     let hours=sqlx::query_scalar::<_,i32>("SELECT extract(epoch FROM (((d+1)::timestamp AT TIME ZONE 'America/New_York')-(d::timestamp AT TIME ZONE 'America/New_York')))::int/3600 FROM unnest(ARRAY[date '2026-03-08',date '2026-11-01']) d ORDER BY d").fetch_all(&pool).await.unwrap();
     assert_eq!(hours, [23, 25]);
+    let quiet = sqlx::query_scalar::<_, bool>(
+        "SELECT planning_quiet(h,22,7) FROM unnest(ARRAY[0,6,7,21,22,23]) h ORDER BY h",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(quiet, [true, true, false, false, true, true]);
+    let plan = crate::planning::day(&pool, id).await.unwrap();
+    assert_eq!(plan.reviews.len(), 4);
+    assert_eq!(
+        plan.reviews
+            .iter()
+            .find(|r| r.period == "week")
+            .unwrap()
+            .focus_minutes,
+        25
+    );
+    assert!(plan.brief.iter().any(|s| s.contains("Review")));
+    let notice = plan.notices[0].id;
+    use yearcraft_shared::planning::PlanChange;
+    assert!(
+        crate::planning::change(&pool, ids[1], PlanChange::Read(notice))
+            .await
+            .is_err()
+    );
+    crate::planning::change(&pool, id, PlanChange::Later(notice))
+        .await
+        .unwrap();
+    assert!(crate::planning::day(&pool, id)
+        .await
+        .unwrap()
+        .notices
+        .iter()
+        .any(|n| n.id == notice && n.waiting));
+    let other = ids[1];
+    for minutes in [15, 90, 35] {
+        sqlx::query("WITH task AS (INSERT INTO tasks(user_id,title,completed,completed_at) VALUES($1,'Study',true,now()) RETURNING id)
+        INSERT INTO focus_sessions(user_id,task_id,actual_minutes,started_at,ended_at) SELECT $1,id,$2,now()-interval '2 hours',now() FROM task")
+        .bind(other).bind(minutes).execute(&pool).await.unwrap();
+    }
+    let median = |owner| {
+        sqlx::query_scalar::<_, i64>("SELECT duration FROM comparable_minutes($1)")
+            .bind(owner)
+            .fetch_optional(&pool)
+    };
+    assert_eq!(median(other).await.unwrap(), Some(35));
+    assert_eq!(median(id).await.unwrap(), None);
+    crate::planning::change(&pool, other, PlanChange::Reset)
+        .await
+        .unwrap();
+    assert_eq!(median(other).await.unwrap(), None);
     assert_eq!(visible(&pool, id).await.unwrap().len(), 1);
     assert!(visible(&pool, ids[1]).await.unwrap().is_empty());
     let overdue = Uuid::parse_str(&visible(&pool, id).await.unwrap()[0].key).unwrap();
@@ -423,6 +475,14 @@ async fn queue_recovery() {
     assert!(visible(&pool, id).await.unwrap().is_empty());
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM insights WHERE user_id=$1")
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM planning_notices WHERE user_id=$1")
             .bind(id)
             .fetch_one(&pool)
             .await

@@ -97,6 +97,19 @@ async fn availability(
     }))
 }
 
+pub async fn room(pool: &PgPool, id: Uuid, today: NaiveDate) -> Result<Option<(i64, i64)>, Error> {
+    Ok(availability(pool, id, today, 7).await?.map(|w| {
+        let minutes = |days| {
+            capacity(
+                &w.free,
+                (today + Duration::days(days)).and_time(chrono::NaiveTime::MIN),
+                w.pause.into(),
+            )
+        };
+        (minutes(1), minutes(7))
+    }))
+}
+
 pub async fn suggestions(
     pool: &PgPool,
     id: Uuid,
@@ -115,8 +128,7 @@ pub async fn suggestions(
     };
     let work=sqlx::query_as::<_,(Uuid,String,Option<NaiveDate>,Option<i32>,Option<i64>,i64,bool)>("WITH focus AS (
         SELECT task_id,sum(actual_minutes) mins FROM focus_sessions WHERE user_id=$1 AND task_id IS NOT NULL AND mode<>'break' AND actual_minutes>0 AND ended_at BETWEEN started_at AND now() GROUP BY task_id),
-        typical AS (SELECT lower(trim(title)) label,percentile_disc(0.5) WITHIN GROUP(ORDER BY mins) duration FROM tasks JOIN focus ON task_id=id
-        WHERE user_id=$1 AND completed AND completed_at>=now()-interval '180 days' GROUP BY 1 HAVING count(*)>=3)
+        typical AS (SELECT * FROM comparable_minutes($1))
         SELECT t.id,t.title,t.due_date,t.estimate_minutes,typical.duration,coalesce(f.mins,0),coalesce(NOT d.completed,false)
         FROM tasks t LEFT JOIN focus f ON t.id=f.task_id LEFT JOIN typical ON lower(trim(t.title))=typical.label
         LEFT JOIN tasks d ON d.id=t.prerequisite AND d.user_id=$1
@@ -347,9 +359,9 @@ pub async fn linked(
     .await?;
     let mut windows = None;
     let tasks = if prefs.scheduling_enabled {
-        sqlx::query_as::<_,Effort>("SELECT t.goal_id,t.id,least(t.due_date,g.target_date),t.completed,t.estimate_minutes,coalesce(sum(f.actual_minutes),0),t.prerequisite
- FROM tasks t LEFT JOIN goals g ON g.id=t.goal_id AND g.user_id=$1 LEFT JOIN focus_sessions f ON f.user_id=$1 AND f.task_id=t.id AND f.mode<>'break' AND f.actual_minutes>0 AND f.ended_at BETWEEN f.started_at AND now()
- WHERE t.user_id=$1 GROUP BY t.id,g.target_date ORDER BY t.priority DESC,t.id").bind(id).fetch_all(pool).await?
+        sqlx::query_as::<_,Effort>("SELECT t.goal_id,t.id,least(t.due_date,g.target_date),t.completed,coalesce(t.estimate_minutes,CASE WHEN typical.duration BETWEEN 1 AND 1440 THEN typical.duration::int END),coalesce(sum(f.actual_minutes),0),t.prerequisite
+ FROM tasks t LEFT JOIN comparable_minutes($1) typical ON lower(trim(t.title))=typical.label LEFT JOIN goals g ON g.id=t.goal_id AND g.user_id=$1 LEFT JOIN focus_sessions f ON f.user_id=$1 AND f.task_id=t.id AND f.mode<>'break' AND f.actual_minutes>0 AND f.ended_at BETWEEN f.started_at AND now()
+ WHERE t.user_id=$1 GROUP BY t.id,g.target_date,typical.duration ORDER BY t.priority DESC,t.id").bind(id).fetch_all(pool).await?
     } else {
         vec![]
     };
@@ -513,7 +525,7 @@ pub async fn linked(
  urgency:if risk{InsightUrgency::Attention}else{InsightUrgency::Info},title:format!("Plan for {}",g.title),
  observation:if risk{"Review the deadline or available resources before adding more work.".into()}else{"Check the linked work before choosing a next step.".into()},
  supporting_data:evidence.join(". "),reason:format!("{next}. A smaller checkpoint can make the remaining work easier to track."),
- assumptions:"Capacity excludes bookings and breaks. Linked bookings count toward estimates. This estimate assumes flexible tasks with dated work through the target or next 365 days counted first. Prerequisites run first. Only bookings after their completion count. Independent undated work is excluded. This is one possible order. Missing estimates prevent a date projection.".into(),
+ assumptions:"Capacity excludes bookings and breaks. Linked bookings count toward estimates. This estimate assumes flexible tasks with dated work through the target or next 365 days counted first. Prerequisites run first. Only bookings after their completion count. Independent undated work is excluded. This is one possible order. Missing estimates use the median of at least three same-title completions over 180 days when personalization allows. Otherwise no date is projected.".into(),
  suggested_action_label:"Create next-step task".into(),action:RecommendationAction::CreateTask{title:next,due_date:Some(today)},module_href:format!("/Goals/{}",g.id)});
     }
     Ok(out)

@@ -9,6 +9,7 @@ pub mod goals;
 pub mod health;
 pub mod home;
 pub mod monthly_reset;
+pub mod planning;
 pub mod settings;
 pub mod signin;
 pub mod signup;

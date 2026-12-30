@@ -154,6 +154,9 @@ pub fn spawn_wellness_scheduler(pool: sqlx::PgPool) {
             if vapid_private_key().is_none() || vapid_public_key().is_none() {
                 continue;
             }
+            if dispatch_planning(&pool).await.is_err() {
+                tracing::warn!("Planning push queue unavailable")
+            }
             let _ = process_due_reminders(&pool).await;
         }
     });
@@ -273,6 +276,43 @@ async fn process_due_reminders(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
     Ok(())
 }
 
+async fn dispatch_planning(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
+    // Reserve one item per tick. An interrupted attempt becomes eligible after ten minutes.
+    let claim=sqlx::query_as::<_,(uuid::Uuid,uuid::Uuid)>("UPDATE planning_notices SET remind_at=now()+interval '10 minutes' WHERE id=(
+ SELECT n.id FROM planning_notices n JOIN planning_preferences a USING(user_id)
+ JOIN user_preferences p USING(user_id) LEFT JOIN user_environment_prefs e USING(user_id)
+ LEFT JOIN insights i ON i.user_id=n.user_id AND i.id=n.insight_id
+ WHERE a.alerts AND a.push AND n.read_at IS NULL AND n.pushed_at IS NULL AND n.remind_at<=now()
+ AND n.created_at>now()-interval '3 days'
+ AND NOT planning_quiet(extract(hour FROM now() AT TIME ZONE coalesce(e.timezone,p.timezone))::int,a.quiet_start,a.quiet_end)
+ AND (n.insight_id IS NULL OR (i.current_version AND i.valid_until>now() AND i.status IN ('active','new','viewed')))
+ AND NOT EXISTS(SELECT FROM planning_notices recent WHERE recent.user_id=n.user_id AND recent.pushed_at>now()-interval '4 hours')
+ AND EXISTS(SELECT FROM push_subscriptions s WHERE s.user_id=n.user_id)
+ ORDER BY n.remind_at LIMIT 1 FOR UPDATE OF n SKIP LOCKED) RETURNING user_id,id").fetch_optional(pool).await?;
+    if let Some((user, id)) = claim {
+        let targets = sqlx::query_as::<_, (String, String, String)>(
+            "SELECT endpoint,p256dh,auth_secret FROM push_subscriptions WHERE user_id=$1 LIMIT 8",
+        )
+        .bind(user)
+        .fetch_all(pool)
+        .await?;
+        let payload = r#"{"title":"YearCraft","body":"A planning update is ready to review.","url":"/Insights"}"#;
+        let mut delivered = false;
+        for (endpoint, key, auth) in targets {
+            match send_encrypted_push(&endpoint, &key, &auth, payload).await {
+                Ok(true) => delivered = true,
+                Ok(false) => {
+                    yearcraft_db::delete_push_subscription(pool, user, &endpoint).await?;
+                }
+                Err(_) => tracing::warn!("Planning notification delivery failed"),
+            }
+        }
+        if delivered {
+            sqlx::query("UPDATE planning_notices SET pushed_at=now(),remind_at=now() WHERE user_id=$1 AND id=$2 AND remind_at<=now()+interval '10 minutes'").bind(user).bind(id).execute(pool).await?;
+        }
+    }
+    Ok(())
+}
 #[cfg(test)]
 mod tests {
     use super::*;
