@@ -257,6 +257,7 @@ struct AuthOk {
 #[component]
 pub fn AuthModal() -> impl IntoView {
     let auth = expect_context::<AuthState>();
+    let navigate = StoredValue::new_local(leptos_router::hooks::use_navigate());
     let (is_register, set_is_register) = signal(false);
     let (email, set_email) = signal(String::new());
     let (password, set_password) = signal(String::new());
@@ -303,6 +304,7 @@ pub fn AuthModal() -> impl IntoView {
                     }
                     set_password.set(String::new());
                     auth.auth_modal_open.set(false);
+                    navigate.with_value(|nav| nav("/Home", Default::default()));
                     auth.show_toast(if reg {
                         "Welcome to YearCraft. Your workspace is ready."
                     } else {
