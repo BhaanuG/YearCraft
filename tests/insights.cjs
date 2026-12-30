@@ -412,6 +412,20 @@ const assert = require('node:assert/strict');
       assert(!(await get('/api/day-plan')).brief.some(s=>s.includes('Optional habit · Walk')));
       await habitRow.getByRole('button',{name:'Undo skip'}).click();
       await habitRow.getByText(/Morning · 1 · Open/).waitFor();
+      await habitRow.locator('summary').click();
+      await habitRow.getByLabel('Daily quantity (optional)').fill('20');
+      await habitRow.getByLabel('Unit (such as pages)').fill('minutes');
+      await habitRow.getByText('Save routine',{exact:true}).click();
+      for(const [prior,total] of [[0,12],[12,20]]){
+        await habitRow.getByText(prior+' / 20 minutes',{exact:true}).click();
+        await habitRow.getByLabel("Today's total").fill(String(total));
+        await habitRow.getByText('Save total',{exact:true}).click();
+        await habitRow.getByText(total+' / 20 minutes',{exact:true}).waitFor();
+        const logged=(await get('/api/habits')).find(h=>h.id===walk.id);
+        assert.equal(logged.completed_today,total===20);
+        assert.equal(logged.quantity,total);
+        assert.equal(logged.recent_done,total===20?1:0);
+      }
       const input=page.getByLabel('New task',{exact:true});
       await input.fill('Review garden every Monday');
       await input.press('Enter');

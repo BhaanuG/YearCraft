@@ -685,33 +685,12 @@ pub async fn toggle_habit_log(
     completed: bool,
     skipped: bool,
 ) -> Result<bool, sqlx::Error> {
-    // Enforce ownership on the parent habit before inserting/updating the log.
-    let owns = sqlx::query("SELECT 1 FROM habits WHERE id = $1 AND user_id = $2")
-        .bind(habit_id)
-        .bind(user_id)
-        .fetch_optional(pool)
-        .await?
-        .is_some();
-    if !owns {
-        return Ok(false);
-    }
-
-    sqlx::query(
-        r#"
-        INSERT INTO habit_logs (user_id, habit_id, logged_on, completed, skipped)
-        VALUES ($1, $2, $3, $4, $5)
-        ON CONFLICT (habit_id, logged_on)
-        DO UPDATE SET completed = EXCLUDED.completed, skipped=EXCLUDED.skipped
-        "#,
-    )
-    .bind(user_id)
-    .bind(habit_id)
-    .bind(logged_on)
-    .bind(completed)
-    .bind(skipped)
-    .execute(pool)
-    .await?;
-    Ok(true)
+    let row=sqlx::query("INSERT INTO habit_logs (user_id,habit_id,logged_on,completed,skipped)
+ SELECT $1,$2,$3,$4,$5 FROM habits WHERE user_id=$1 AND id=$2 AND active AND (quantity_target IS NULL OR NOT $4) FOR SHARE
+ ON CONFLICT(habit_id,logged_on) DO UPDATE SET completed=EXCLUDED.completed,skipped=EXCLUDED.skipped
+ WHERE habit_logs.user_id=$1 AND (habit_logs.quantity IS NULL OR habit_logs.quantity<habit_logs.quantity_target AND NOT $4)")
+ .bind(user_id).bind(habit_id).bind(logged_on).bind(completed).bind(skipped).execute(pool).await?;
+    Ok(row.rows_affected() == 1)
 }
 
 /// List mood logs for a calendar year (powers "Year in Dots").
@@ -1110,11 +1089,11 @@ pub async fn list_habits(
 ) -> Result<Vec<yearcraft_shared::HabitItem>, sqlx::Error> {
     let rows = sqlx::query(
         r#"
-        SELECT id, user_id, name, icon, color, target_per_week, active, sort_order,routine,weekdays,
+        SELECT id, user_id, name, icon, color, target_per_week, active, sort_order,routine,weekdays,quantity_target,unit,stats.quantity,stats.recorded_target,stats.recorded_unit,
                strpos(weekdays,extract(isodow FROM $2::date)::int::text)>0 AS scheduled,
                coalesce(stats.rest,false) AS rest,stats.skips,stats.done
         FROM habits LEFT JOIN LATERAL (
-          SELECT bool_or(skipped AND logged_on=$2) rest,count(*) FILTER(WHERE skipped) skips,
+          SELECT max(quantity) FILTER(WHERE logged_on=$2) quantity,max(l.quantity_target) FILTER(WHERE logged_on=$2) recorded_target,max(l.unit) FILTER(WHERE logged_on=$2) recorded_unit,bool_or(skipped AND logged_on=$2) rest,count(*) FILTER(WHERE skipped) skips,
                  count(*) FILTER(WHERE completed) done FROM habit_logs l
           WHERE l.user_id=$1 AND l.habit_id=habits.id AND logged_on BETWEEN $2::date-27 AND $2
         ) stats ON TRUE
@@ -1175,6 +1154,11 @@ pub async fn list_habits(
                 .collect();
 
             yearcraft_shared::HabitItem {
+                quantity: r.get("quantity"),
+                quantity_target: r.get("quantity_target"),
+                unit: r.get("unit"),
+                recorded_target: r.get("recorded_target"),
+                recorded_unit: r.get("recorded_unit"),
                 routine: r.get("routine"),
                 weekdays: r.get("weekdays"),
                 scheduled_today: r.get("scheduled"),

@@ -562,6 +562,24 @@ pub async fn toggle_habit(
     if req.skipped && req.completed {
         return json_error(StatusCode::BAD_REQUEST, "Choose completed or skipped.");
     }
+    if let Some(value) = req.quantity {
+        if req.skipped || req.completed || !(0..=1_000_000).contains(&value) {
+            return json_error(
+                StatusCode::BAD_REQUEST,
+                "Enter a daily total from 0 to 1000000.",
+            );
+        }
+        return match sqlx::query("INSERT INTO habit_logs(user_id,habit_id,logged_on,completed,skipped,quantity,quantity_target,unit)
+ SELECT $1,$2,$3,$4>=h.quantity_target,false,$4,h.quantity_target,h.unit FROM habits h
+ WHERE h.user_id=$1 AND h.id=$2 AND h.active AND h.quantity_target=$5 AND h.unit=$6 FOR SHARE
+ ON CONFLICT(habit_id,logged_on) DO UPDATE SET quantity=EXCLUDED.quantity,quantity_target=EXCLUDED.quantity_target,unit=EXCLUDED.unit,completed=EXCLUDED.completed,skipped=false
+ WHERE habit_logs.user_id=$1 AND (habit_logs.quantity IS NULL OR habit_logs.unit=EXCLUDED.unit AND habit_logs.quantity_target=EXCLUDED.quantity_target)")
+ .bind(user_id).bind(habit_id).bind(req.logged_on).bind(value).bind(req.expected_target).bind(req.expected_unit).execute(pool).await{
+ Ok(r) if r.rows_affected()==1=>Json(json!({"ok":true})).into_response(),
+ Ok(_)=>json_error(StatusCode::CONFLICT,"Quantity target changed or unavailable. Reload before logging."),
+ Err(_)=>json_error(StatusCode::SERVICE_UNAVAILABLE,"Could not record this total.")
+ };
+    }
     match yearcraft_db::toggle_habit_log(
         pool,
         user_id,
@@ -3242,6 +3260,20 @@ pub async fn plan_habit(
     let mut days = plan.weekdays.chars().collect::<Vec<_>>();
     days.sort_unstable();
     days.dedup();
+    if plan.quantity_target.is_some() != plan.unit.is_some()
+        || plan
+            .quantity_target
+            .is_some_and(|v| !(1..=1_000_000).contains(&v))
+        || plan
+            .unit
+            .as_ref()
+            .is_some_and(|u| u.trim().is_empty() || u.chars().count() > 24)
+    {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "Provide a unit and a positive whole-number target up to 1000000, or clear both.",
+        );
+    }
     if days.len() != plan.weekdays.len()
         || !days.iter().all(|c| matches!(c, '1'..='7'))
         || !(1..=days.len() as i16).contains(&plan.target)
@@ -3253,8 +3285,8 @@ pub async fn plan_habit(
             "Use distinct weekdays from 1 to 7 and a target within the selected days.",
         );
     }
-    match sqlx::query("UPDATE habits SET weekdays=$3,routine=$4,sort_order=$5,target_per_week=$6 WHERE user_id=$1 AND id=$2 AND active")
- .bind(id).bind(habit).bind(days.into_iter().collect::<String>()).bind(plan.routine.trim()).bind(plan.position).bind(plan.target).execute(pool).await{
+    match sqlx::query("UPDATE habits SET weekdays=$3,routine=$4,sort_order=$5,target_per_week=$6,quantity_target=$7,unit=$8 WHERE user_id=$1 AND id=$2 AND active")
+ .bind(id).bind(habit).bind(days.into_iter().collect::<String>()).bind(plan.routine.trim()).bind(plan.position).bind(plan.target).bind(plan.quantity_target).bind(plan.unit.as_deref().map(str::trim)).execute(pool).await{
  Ok(res) if res.rows_affected()==1=>Json(json!({"ok":true})).into_response(),
  Ok(_)=>json_error(StatusCode::NOT_FOUND,"Habit unavailable."),
  Err(_)=>json_error(StatusCode::SERVICE_UNAVAILABLE,"Could not save routine.")

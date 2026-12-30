@@ -132,3 +132,7 @@ Authenticated tests in tests/insights.cjs cover account isolation, rejected over
 
 ### Learning and career records
 Goals supports course, exam, certification, internship and job timelines. Migration 30 stores dated status entries with optional notes and owned goal and project links. A task date creates a linked responsibility, and a time adds a separate local calendar reminder. Focus totals come from completed non-break sessions. Status changes append history and never close earlier tasks or move reminders. Task and reminder dates remain independently editable in their source modules. Course records and the existing spaced review queue can share a goal, but topics are not yet directly attached to a course. No background delivery guarantee. Browser coverage exercises application, interview, task, reminder, stale write and foreign goal rejection.
+
+
+### Measured routines
+Migration 31 adds optional daily whole-number targets and units. Existing habits keep checkbox completion until configured. Today records the daily total by replacement. A partial total does not count as a completed day. Each measurement stores its original target and unit. Changes affect future entries, preserving past results. Existing weekly goals, weekday selection, ordered groups and skips still apply. Per-habit calendar conflict handling remains open.

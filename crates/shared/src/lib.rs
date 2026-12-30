@@ -360,6 +360,11 @@ pub struct UpdateTaskRequest {
 /// A trackable daily habit.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HabitItem {
+    pub quantity_target: Option<i32>,
+    pub unit: Option<String>,
+    pub quantity: Option<i32>,
+    pub recorded_target: Option<i32>,
+    pub recorded_unit: Option<String>,
     pub routine: String,
     pub weekdays: String,
     pub scheduled_today: bool,
@@ -389,6 +394,9 @@ pub struct CreateHabitRequest {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToggleHabitRequest {
+    pub quantity: Option<i32>,
+    pub expected_target: Option<i32>,
+    pub expected_unit: Option<String>,
     #[serde(default)]
     pub skipped: bool,
     pub logged_on: NaiveDate,
@@ -397,6 +405,8 @@ pub struct ToggleHabitRequest {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RoutinePlan {
+    pub quantity_target: Option<i32>,
+    pub unit: Option<String>,
     pub routine: String,
     pub weekdays: String,
     pub position: i32,
