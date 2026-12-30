@@ -79,7 +79,56 @@ pub fn SettingsPage() -> impl IntoView {
         }
     };
 
-    let edit_mode = RwSignal::new(false);
+    let profile_editing = RwSignal::new(false);
+    let custom_goal_name = RwSignal::new(String::new());
+    let custom_goal_amount = RwSignal::new("1".to_string());
+    let custom_goal_unit = RwSignal::new("times".to_string());
+    let custom_goals: RwSignal<Vec<(String, String, String)>> = RwSignal::new({
+        #[cfg(feature = "hydrate")]
+        {
+            web_sys::window()
+                .and_then(|w| w.local_storage().ok().flatten())
+                .and_then(|s| s.get_item("yc_custom_targets_v1").ok().flatten())
+                .and_then(|raw| serde_json::from_str(&raw).ok())
+                .unwrap_or_default()
+        }
+        #[cfg(not(feature = "hydrate"))]
+        {
+            Vec::new()
+        }
+    });
+    let persist_custom_goals = move |items: &Vec<(String, String, String)>| {
+        #[cfg(feature = "hydrate")]
+        if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+            if let Ok(raw) = serde_json::to_string(items) {
+                let _ = s.set_item("yc_custom_targets_v1", &raw);
+            }
+        }
+    };
+    let add_custom_goal = move |name: String, amount: String, unit: String| {
+        let name = name.trim().to_string();
+        if name.is_empty() {
+            return;
+        }
+        let amount = if amount.trim().is_empty() { "1".to_string() } else { amount.trim().to_string() };
+        let unit = if unit.trim().is_empty() { "times".to_string() } else { unit.trim().to_string() };
+        custom_goals.update(|list| {
+            list.push((name, amount, unit));
+            persist_custom_goals(list);
+        });
+    };
+    let suggestions: [(&'static str, &'static str, &'static str); 9] = [
+        ("Steps", "10000", "steps"),
+        ("Water", "8", "glasses"),
+        ("Sleep", "8", "hours"),
+        ("Focus", "90", "minutes"),
+        ("Reading", "20", "pages"),
+        ("Meditation", "10", "minutes"),
+        ("Walking", "30", "minutes"),
+        ("Stretching", "10", "minutes"),
+        ("Screen-free", "60", "minutes"),
+    ];
+    let _ = save_all;
     let save_all = move |_| {
         if auth.user_id.get().is_none() {
             auth.auth_modal_open.set(true);
@@ -111,7 +160,6 @@ pub fn SettingsPage() -> impl IntoView {
             {
                 Ok(prefs) => {
                     auth.apply_prefs(prefs);
-                    edit_mode.set(false);
                     if env_saved.is_ok() {
                         auth.show_toast("Preferences & environment saved.");
                     } else {
@@ -139,7 +187,7 @@ pub fn SettingsPage() -> impl IntoView {
                 class=move || if active_section.get() == id { "active" } else { "" }
                 on:click=move |_| {
                     active_section.set(id);
-                    edit_mode.set(false);
+                    profile_editing.set(false);
                     #[cfg(feature = "hydrate")]
                     {
                         if let Some(win) = web_sys::window() {
@@ -167,9 +215,7 @@ pub fn SettingsPage() -> impl IntoView {
             <div>
                 <div class="yc-eyebrow">"Workspace"</div>
                 <h1>"Settings"</h1>
-                <p class="yc-subtle yc-mt-1">
-                    {move || if edit_mode.get() { "Editing enabled — click Save when ready." } else { "View-only mode. Click Edit on any section to make changes." }}
-                </p>
+                <p class="yc-subtle yc-mt-1">"Manage each section independently."</p>
             </div>
         </header>
 
@@ -186,18 +232,6 @@ pub fn SettingsPage() -> impl IntoView {
             </nav>
 
             <div class="yc-settings-content">
-                <div class="yc-row" style="justify-content:flex-end;margin-bottom:4px">
-                    <Show
-                        when=move || edit_mode.get()
-                        fallback=move || view! {
-                            <button type="button" class="yc-btn yc-btn-sm" on:click=move |_| edit_mode.set(true)>"Edit"</button>
-                        }
-                    >
-                        <button type="button" class="yc-btn yc-btn-sm yc-btn-ghost" on:click=move |_| edit_mode.set(false)>"Cancel"</button>
-                        <button type="button" class="yc-btn yc-btn-sm yc-btn-primary" on:click=save_all>"Save"</button>
-                    </Show>
-                </div>
-                <fieldset class="yc-settings-fieldset" disabled=move || !edit_mode.get()>
                 <div style:display=move || if active_section.get() == "profile" { "block" } else { "none" }>
                 <Card>
                     <div id="profile" class="yc-settings-section">
@@ -207,6 +241,10 @@ pub fn SettingsPage() -> impl IntoView {
                             class="yc-stack yc-mt-2"
                             on:submit=move |ev: leptos::ev::SubmitEvent| {
                                 ev.prevent_default();
+                                if !profile_editing.get_untracked() {
+                                    profile_editing.set(true);
+                                    return;
+                                }
                                 if auth.user_id.get().is_none() {
                                     auth.auth_modal_open.set(true);
                                     return;
@@ -231,6 +269,7 @@ pub fn SettingsPage() -> impl IntoView {
                                     {
                                         Ok(prefs) => {
                                             auth.apply_prefs(prefs);
+                                            profile_editing.set(false);
                                             auth.show_toast("Profile saved.");
                                         }
                                         Err(e) => auth.show_toast(e),
@@ -241,15 +280,17 @@ pub fn SettingsPage() -> impl IntoView {
                             <div class="yc-form-grid-2">
                                 <div class="yc-field">
                                     <label class="yc-eyebrow">"Display name"</label>
-                                    <input type="text" class="yc-input" placeholder="Your name" prop:value=move || auth.display_name.get() on:input=move |ev| auth.display_name.set(event_target_value(&ev))/>
+                                    <input type="text" class="yc-input" placeholder="Your name" disabled=move || !profile_editing.get() prop:value=move || auth.display_name.get() on:input=move |ev| auth.display_name.set(event_target_value(&ev))/>
                                 </div>
                                 <div class="yc-field">
                                     <label class="yc-eyebrow">"Personal word for 2027"</label>
-                                    <input type="text" class="yc-input" placeholder="e.g. Steady, Curious, Build" prop:value=move || auth.year_word.get() on:input=move |ev| auth.year_word.set(event_target_value(&ev))/>
+                                    <input type="text" class="yc-input" placeholder="e.g. Steady, Curious, Build" disabled=move || !profile_editing.get() prop:value=move || auth.year_word.get() on:input=move |ev| auth.year_word.set(event_target_value(&ev))/>
                                 </div>
                             </div>
                             <div class="yc-row yc-mt-1">
-                                <button type="submit" class="yc-btn yc-btn-sm yc-btn-primary">"Save profile"</button>
+                                <button type="submit" class="yc-btn yc-btn-sm yc-btn-primary">
+                                    {move || if profile_editing.get() { "Save" } else { "Edit" }}
+                                </button>
                             </div>
                         </form>
                     </div>
@@ -261,10 +302,52 @@ pub fn SettingsPage() -> impl IntoView {
                     <div id="targets" class="yc-settings-section">
                         <h2>"Personal Targets & Schedule"</h2>
                         <p class="yc-subtle yc-mt-1">
-                            "Customize your daily water, steps, sleep, focus minutes, and day-phase hours across YearCraft."
+                            "Customize what you want to track each day — pick a suggestion or type your own goal, amount, and unit."
                         </p>
+                        <div class="yc-eyebrow yc-mt-2">"Quick suggestions"</div>
+                        <div class="yc-row yc-mt-1" style="flex-wrap:wrap;gap:6px">
+                            {suggestions.into_iter().map(|(label, amount, unit)| {
+                                view! {
+                                    <button
+                                        type="button"
+                                        class="yc-btn yc-btn-sm"
+                                        on:click=move |_| add_custom_goal(label.to_string(), amount.to_string(), unit.to_string())
+                                    >{format!("+ {label} ({amount} {unit})")}</button>
+                                }
+                            }).collect_view()}
+                        </div>
+                        <div class="yc-row yc-mt-2" style="gap:8px;flex-wrap:wrap">
+                            <input type="text" class="yc-input" style="flex:2;min-width:140px" placeholder="Type any goal or question (e.g. Read every night)" prop:value=move || custom_goal_name.get() on:input=move |ev| custom_goal_name.set(event_target_value(&ev))/>
+                            <input type="number" min="1" class="yc-input yc-num" style="width:90px" placeholder="Amount" prop:value=move || custom_goal_amount.get() on:input=move |ev| custom_goal_amount.set(event_target_value(&ev))/>
+                            <input type="text" class="yc-input" style="width:110px" placeholder="Unit" prop:value=move || custom_goal_unit.get() on:input=move |ev| custom_goal_unit.set(event_target_value(&ev))/>
+                            <button
+                                type="button"
+                                class="yc-btn yc-btn-sm yc-btn-primary"
+                                on:click=move |_| {
+                                    add_custom_goal(custom_goal_name.get_untracked(), custom_goal_amount.get_untracked(), custom_goal_unit.get_untracked());
+                                    custom_goal_name.set(String::new());
+                                }
+                            >"Add"</button>
+                        </div>
+                        <Show when=move || !custom_goals.get().is_empty()>
+                            <div class="yc-stack yc-mt-2" style="gap:6px">
+                                {move || custom_goals.get().into_iter().enumerate().map(|(idx, (name, amount, unit))| {
+                                    view! {
+                                        <div class="yc-row" style="justify-content:space-between;padding:8px 10px;border:1px solid var(--yc-border);border-radius:8px;background:var(--yc-surface-subtle)">
+                                            <span><strong>{name}</strong>" · "{format!("{amount} {unit}")}</span>
+                                            <button type="button" class="yc-btn yc-btn-sm yc-btn-ghost" on:click=move |_| {
+                                                custom_goals.update(|list| {
+                                                    if idx < list.len() { list.remove(idx); }
+                                                    persist_custom_goals(list);
+                                                });
+                                            }>"Remove"</button>
+                                        </div>
+                                    }
+                                }).collect_view()}
+                            </div>
+                        </Show>
                         <form
-                            class="yc-stack yc-mt-2"
+                            class="yc-stack yc-mt-3"
                             on:submit=move |ev: leptos::ev::SubmitEvent| {
                                 ev.prevent_default();
                                 if auth.user_id.get().is_none() {
@@ -868,7 +951,6 @@ pub fn SettingsPage() -> impl IntoView {
                     </div>
                 </Card>
                 </div>
-                </fieldset>
             </div>
         </div>
     }
