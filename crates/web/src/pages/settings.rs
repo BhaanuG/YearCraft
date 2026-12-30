@@ -601,6 +601,13 @@ pub fn SettingsPage() -> impl IntoView {
                                         env_ctx.apply_preferences(p);
                                     }
                                 }
+                                on:change=move |ev| {
+                                    if let Ok(val) = event_target_value(&ev).parse::<f32>() {
+                                        let mut p = env_ctx.prefs.get_untracked();
+                                        p.backdrop_opacity_pct = val.clamp(0.0, 100.0);
+                                        persist_env(p);
+                                    }
+                                }
                             />
                             <span class="yc-muted yc-num">{move || format!("{:.0}%", env_ctx.prefs.get().backdrop_opacity_pct)}</span>
                         </div>
@@ -611,7 +618,30 @@ pub fn SettingsPage() -> impl IntoView {
                                 <button
                                     type="button"
                                     class=move || if auth.primary_color.get().eq_ignore_ascii_case(hex) { "yc-swatch active" } else { "yc-swatch" }
-                                    on:click=move |_| auth.primary_color.set(hex.to_string())
+                                    on:click=move |_| {
+                                        auth.primary_color.set(hex.to_string());
+                                        api::apply_theme_to_dom(
+                                            &auth.theme_mode.get_untracked(),
+                                            hex,
+                                            &auth.secondary_color.get_untracked(),
+                                            auth.reduced_motion.get_untracked(),
+                                        );
+                                        if auth.user_id.get_untracked().is_some() {
+                                            let body = UpdatePrefsBody {
+                                                display_name: auth.display_name.get_untracked(),
+                                                year_word: auth.year_word.get_untracked(),
+                                                primary_color: hex.to_string(),
+                                                secondary_color: auth.secondary_color.get_untracked(),
+                                                theme_mode: auth.theme_mode.get_untracked(),
+                                                scene_preference: Some(auth.scene_preference.get_untracked()),
+                                                reduced_motion: auth.reduced_motion.get_untracked(),
+                                                onboarding_completed: Some(true),
+                                            };
+                                            api::spawn(async move {
+                                                let _ = api::send_json::<_, yearcraft_shared::UserPreferences>("PUT", "/api/preferences", &body).await;
+                                            });
+                                        }
+                                    }
                                 >
                                     <span class="yc-swatch-dot" style=format!("background:{hex}")></span>
                                     <span>{label}</span>
