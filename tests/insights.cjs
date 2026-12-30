@@ -186,7 +186,7 @@ const assert = require('node:assert/strict');
       assert.equal(single.work.length,1);
       assert(single.work[0].milestone);
       await page.getByText('Board and timeline · Standalone',{exact:true}).click();
-      await page.getByText('Independent study',{exact:true}).waitFor();
+      await page.getByRole('paragraph').filter({hasText:/^Independent study$/}).waitFor();
       await page.getByText(/0 of 1 milestones complete/).first().waitFor();
       await page.getByRole('button',{name:'Edit project Study group'}).click();
       await page.getByLabel('Project title').fill('Study lab');
