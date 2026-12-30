@@ -129,6 +129,17 @@ pub fn SettingsPage() -> impl IntoView {
         ("Amber Ochre", "#9a6b2f"),
     ];
 
+    let active_section = RwSignal::new("profile");
+    let section_btn = move |id: &'static str, label: &'static str| {
+        view! {
+            <button
+                type="button"
+                class=move || if active_section.get() == id { "active" } else { "" }
+                on:click=move |_| active_section.set(id)
+            >{label}</button>
+        }
+    };
+
     view! {
         <header class="yc-page-head">
             <div>
@@ -141,16 +152,17 @@ pub fn SettingsPage() -> impl IntoView {
         <div class="yc-settings-layout">
             <nav class="yc-settings-nav" aria-label="Settings sections">
                 <div class="yc-settings-nav-label">"Sections"</div>
-                <a href="#profile">"Profile"</a>
-                <a href="#targets">"Targets & Schedule"</a>
-                <a href="#appearance">"Environment"</a>
-                <a href="#location">"Location & Weather"</a>
-                <a href="#intelligence">"Intelligence"</a>
-                <a href="#security">"Security"</a>
-                <a href="#account">"Data & Account"</a>
+                {section_btn("profile", "Profile")}
+                {section_btn("targets", "Targets & Schedule")}
+                {section_btn("appearance", "Environment")}
+                {section_btn("location", "Location & Weather")}
+                {section_btn("intelligence", "Intelligence")}
+                {section_btn("security", "Security")}
+                {section_btn("account", "Data & Account")}
             </nav>
 
             <div class="yc-settings-content">
+                <div style:display=move || if active_section.get() == "profile" { "block" } else { "none" }>
                 <Card>
                     <div id="profile" class="yc-settings-section">
                         <h2>"Profile"</h2>
@@ -207,6 +219,8 @@ pub fn SettingsPage() -> impl IntoView {
                     </div>
                 </Card>
 
+                </div>
+                <div style:display=move || if active_section.get() == "targets" { "block" } else { "none" }>
                 <Card>
                     <div id="targets" class="yc-settings-section">
                         <h2>"Personal Targets & Schedule"</h2>
@@ -348,6 +362,8 @@ pub fn SettingsPage() -> impl IntoView {
                     </div>
                 </Card>
 
+                </div>
+                <div style:display=move || if active_section.get() == "appearance" { "block" } else { "none" }>
                 <Card>
                     <div id="appearance" class="yc-settings-section">
                         <h2>"Appearance & Living Environment"</h2>
@@ -516,6 +532,8 @@ pub fn SettingsPage() -> impl IntoView {
                     </div>
                 </Card>
 
+                </div>
+                <div style:display=move || if active_section.get() == "location" { "block" } else { "none" }>
                 <Card>
                     <div id="location" class="yc-settings-section">
                         <h2>"Location & Weather"</h2>
@@ -687,6 +705,8 @@ pub fn SettingsPage() -> impl IntoView {
                     </div>
                 </Card>
 
+                </div>
+                <div style:display=move || if active_section.get() == "intelligence" { "block" } else { "none" }>
                 <Card>
                     <div id="intelligence" class="yc-settings-section">
                         <h2>"Personal Intelligence & Consent"</h2>
@@ -748,6 +768,8 @@ pub fn SettingsPage() -> impl IntoView {
                     </div>
                 </Card>
 
+                </div>
+                <div style:display=move || if active_section.get() == "security" { "block" } else { "none" }>
                 <Card>
                     <div id="security" class="yc-settings-section">
                         <h2>"Security & Active Sessions"</h2>
@@ -781,6 +803,8 @@ pub fn SettingsPage() -> impl IntoView {
                     </div>
                 </Card>
 
+                </div>
+                <div style:display=move || if active_section.get() == "account" { "block" } else { "none" }>
                 <Card>
                     <div id="account" class="yc-settings-section">
                         <h2>"Data & Account"</h2>
@@ -807,6 +831,7 @@ pub fn SettingsPage() -> impl IntoView {
                         </div>
                     </div>
                 </Card>
+                </div>
             </div>
         </div>
     }
