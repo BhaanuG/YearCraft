@@ -24,11 +24,13 @@ const assert = require('node:assert/strict');
     await page.getByText('Due '+deadline,{exact:true}).waitFor();
     await page.goto('/Insights',{waitUntil:'domcontentloaded'});
     try {
+      const viewed = page.waitForResponse(r => r.url().endsWith('/api/intelligence/feedback') && r.request().method()==='PUT' && r.request().postDataJSON()?.status==='viewed');
       await page.getByText('Why this suggestion?',{exact:true}).click();
+      await viewed;
       await page.getByText('Create next-step task',{exact:true}).click();
       await page.getByLabel('Next step',{exact:true}).fill('Read chapter one');
       const decide = async label => {
-        const result = page.waitForResponse(r => r.url().endsWith('/api/intelligence/feedback') && r.request().method()==='PUT');
+        const result = page.waitForResponse(r => r.url().endsWith('/api/intelligence/feedback') && r.request().method()==='PUT' && r.request().postDataJSON()?.status!=='viewed');
         await page.getByRole('button',{name:label,exact:true}).click();
         assert.equal((await result).status(),200);
       };
