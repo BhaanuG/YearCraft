@@ -377,10 +377,11 @@ pub fn WellnessCompanion() -> impl IntoView {
     let (prompt_idx, set_prompt_idx) = signal(0usize);
 
     let prompts = [
-        ("Hydration", "Did you drink a glass of water?", true),
-        ("Stretch", "Take 30 seconds to stand up and stretch.", false),
-        ("Mood Check", "How are you feeling right now?", false),
-        ("Eye Rest", "Look 20 feet away for 20 seconds.", false),
+        ("Hydration", "Did you drink a glass of water?", true, "drinking_water", "hydration"),
+        ("Stretch", "Take 30 seconds to stand up and stretch.", false, "stretching", "stretch"),
+        ("Mood Check", "How are you feeling right now?", false, "mood_check", "mood_check"),
+        ("Eye Rest", "Look 20 feet away for 20 seconds.", false, "eye_rest", "eye_rest"),
+        ("Breathing", "Inhale 4s, exhale 6s — three calm breaths.", false, "breathing", "breathing"),
     ];
 
     #[cfg(feature = "hydrate")]
@@ -416,7 +417,7 @@ pub fn WellnessCompanion() -> impl IntoView {
                     if let Some(s) = storage {
                         let _ = s.set_item("yc_wellness_last_ms", &format!("{now:.0}"));
                     }
-                    set_prompt_idx.update(|i| *i = (*i + 1) % 4);
+                    set_prompt_idx.update(|i| *i = (*i + 1) % 5);
                     set_visible.set(true);
                 }
             },
@@ -432,7 +433,7 @@ pub fn WellnessCompanion() -> impl IntoView {
                 if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
                     if s.get_item("yc_wellness_preview").ok().flatten().as_deref() == Some("1") {
                         let _ = s.remove_item("yc_wellness_preview");
-                        set_prompt_idx.update(|i| *i = (*i + 1) % 4);
+                        set_prompt_idx.update(|i| *i = (*i + 1) % 5);
                         set_visible.set(true);
                     }
                 }
@@ -476,9 +477,31 @@ pub fn WellnessCompanion() -> impl IntoView {
         set_visible.set(false);
     };
 
+    let log_event = move |action: &'static str| {
+        let kind = prompts[prompt_idx.get_untracked()].4;
+        api::spawn(async move {
+            #[derive(serde::Serialize)]
+            struct EvBody {
+                kind: &'static str,
+                action: &'static str,
+            }
+            let _ = api::send_json::<_, serde_json::Value>(
+                "POST",
+                "/api/wellness/events",
+                &EvBody { kind, action },
+            )
+            .await;
+        });
+    };
+
     view! {
         <Show when=move || visible.get() && auth.user_id.get().is_some()>
-            <aside class="yc-companion" role="status" aria-live="polite">
+            <aside
+                class="yc-companion"
+                data-state=move || prompts[prompt_idx.get()].3
+                role="status"
+                aria-live="polite"
+            >
                 <div class="yc-companion-avatar" aria-hidden="true">
                     <svg viewBox="0 0 64 64" width="52" height="52">
                         <circle cx="32" cy="36" r="19" fill="#2d5a43"/>
@@ -501,10 +524,16 @@ pub fn WellnessCompanion() -> impl IntoView {
                         >
                             <button type="button" class="yc-btn yc-btn-sm yc-btn-primary" on:click=add_water>"+1 Glass"</button>
                         </Show>
-                        <button type="button" class="yc-btn yc-btn-sm yc-btn-ghost" on:click=move |_| set_visible.set(false)>"Later"</button>
+                        <button type="button" class="yc-btn yc-btn-sm yc-btn-ghost" on:click=move |_| {
+                            log_event("snoozed");
+                            set_visible.set(false);
+                        }>"Later"</button>
                     </div>
                 </div>
-                <button type="button" class="yc-icon-btn" aria-label="Dismiss reminder" on:click=move |_| set_visible.set(false)>"×"</button>
+                <button type="button" class="yc-icon-btn" aria-label="Dismiss reminder" on:click=move |_| {
+                    log_event("dismissed");
+                    set_visible.set(false);
+                }>"×"</button>
             </aside>
         </Show>
     }

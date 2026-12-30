@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 0; padding: 14px; width: 240px; background: #f7f6f2; color: #1f1f1c; }
+      h1 { font-size: 14px; margin: 0 0 8px; }
+      label { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 10px; }
+      select, button { width: 100%; padding: 7px 10px; border-radius: 7px; border: 1px solid #d4cfc3; font: inherit; font-size: 12.5px; margin-bottom: 8px; }
+      button.primary { background: #2d5a43; border-color: #2d5a43; color: #fff; font-weight: 600; cursor: pointer; }
+      button { background: #fff; cursor: pointer; }
+    </style>
+  </head>
+  <body>
+    <h1>Year Craft Companion</h1>
+    <label><input type="checkbox" id="enabled" /> Enable reminders</label>
+    <select id="interval">
+      <option value="15">Every 15 minutes</option>
+      <option value="30">Every 30 minutes</option>
+      <option value="45">Every 45 minutes</option>
+      <option value="60">Every 60 minutes</option>
+    </select>
+    <button class="primary" id="preview">Preview Sprout now</button>
+    <button id="open-app">Open Year Craft Health</button>
+    <script src="popup.js"></script>
+  </body>
+</html>

@@ -305,6 +305,18 @@ async fn main() {
             "/api/preferences/targets",
             get(api::get_personal_targets).put(api::update_personal_targets),
         )
+        .route(
+            "/api/wellness/prefs",
+            get(api::get_wellness_prefs).put(api::update_wellness_prefs),
+        )
+        .route(
+            "/api/wellness/events",
+            get(api::list_wellness_events).post(api::create_wellness_event),
+        )
+        .route(
+            "/api/push/subscribe",
+            post(api::subscribe_push).delete(api::unsubscribe_push),
+        )
         .route("/api/environment/weather", get(api::get_weather))
         .route("/api/environment/geocode", get(api::geocode_city))
         .route("/api/intelligence/history", get(api::get_history))

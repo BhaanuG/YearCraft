@@ -2266,6 +2266,176 @@ pub async fn update_personal_targets(
         ),
     }
 }
+
+pub async fn get_wellness_prefs(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::get_wellness_prefs(pool, user_id).await {
+        Ok(p) => (StatusCode::OK, Json(p)).into_response(),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to load wellness schedule.",
+        ),
+    }
+}
+
+pub async fn update_wellness_prefs(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<yearcraft_shared::wellness::WellnessSchedulePrefs>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::upsert_wellness_prefs(pool, user_id, &req).await {
+        Ok(p) => (StatusCode::OK, Json(p)).into_response(),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to save wellness schedule.",
+        ),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct WellnessEventBody {
+    pub kind: String,
+    pub action: String,
+}
+
+pub async fn list_wellness_events(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::list_wellness_events(pool, user_id).await {
+        Ok(rows) => {
+            let items: Vec<_> = rows
+                .into_iter()
+                .map(|(id, kind, action, created_at)| {
+                    json!({ "id": id, "kind": kind, "action": action, "created_at": created_at })
+                })
+                .collect();
+            (StatusCode::OK, Json(items)).into_response()
+        }
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to load wellness history.",
+        ),
+    }
+}
+
+pub async fn create_wellness_event(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<WellnessEventBody>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let action = body.action.trim().to_ascii_lowercase();
+    if !matches!(action.as_str(), "completed" | "snoozed" | "dismissed") {
+        return json_error(StatusCode::BAD_REQUEST, "Invalid reminder action.");
+    }
+    match yearcraft_db::log_wellness_event(pool, user_id, &body.kind, &action).await {
+        Ok(_) => (StatusCode::CREATED, Json(json!({ "ok": true }))).into_response(),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to log reminder action.",
+        ),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct PushSubscriptionBody {
+    pub endpoint: String,
+    pub p256dh: String,
+    pub auth: String,
+}
+
+#[derive(Deserialize)]
+pub struct PushUnsubscribeBody {
+    pub endpoint: String,
+}
+
+pub async fn subscribe_push(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<PushSubscriptionBody>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    if !body.endpoint.starts_with("https://") {
+        return json_error(StatusCode::BAD_REQUEST, "Invalid push endpoint URL.");
+    }
+    let ua = headers
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    match yearcraft_db::upsert_push_subscription(
+        pool,
+        user_id,
+        &body.endpoint,
+        &body.p256dh,
+        &body.auth,
+        ua,
+    )
+    .await
+    {
+        Ok(_) => (StatusCode::OK, Json(json!({ "subscribed": true }))).into_response(),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to save push subscription.",
+        ),
+    }
+}
+
+pub async fn unsubscribe_push(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<PushUnsubscribeBody>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_sid, user_id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::delete_push_subscription(pool, user_id, &body.endpoint).await {
+        Ok(_) => (StatusCode::OK, Json(json!({ "unsubscribed": true }))).into_response(),
+        Err(_) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to remove push subscription.",
+        ),
+    }
+}
 pub async fn get_history(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let pool = match require_pool(&state) {
         Ok(p) => p,

@@ -2124,6 +2124,66 @@ h3 {
   animation: ycSproutFloat 2.8s ease-in-out infinite;
 }
 
+.yc-companion[data-state="drinking_water"] .yc-companion-avatar {
+  animation: ycSproutSip 1.6s ease-in-out infinite;
+}
+
+.yc-companion[data-state="stretching"] .yc-companion-avatar {
+  animation: ycSproutStretch 2.2s ease-in-out infinite;
+}
+
+.yc-companion[data-state="breathing"] .yc-companion-avatar {
+  animation: ycSproutBreath 5s ease-in-out infinite;
+}
+
+.yc-companion[data-state="celebrating"] .yc-companion-avatar {
+  animation: ycSproutBounce 0.9s ease-in-out infinite;
+}
+
+@keyframes ycSproutSip {
+  0%, 100% { transform: rotate(0deg) translateY(0); }
+  50%      { transform: rotate(-10deg) translateY(-3px); }
+}
+
+@keyframes ycSproutStretch {
+  0%, 100% { transform: scaleY(1) translateY(0); }
+  50%      { transform: scaleY(1.12) translateY(-6px); }
+}
+
+@keyframes ycSproutBreath {
+  0%, 100% { transform: scale(0.96); }
+  45%      { transform: scale(1.12); }
+}
+
+@keyframes ycSproutBounce {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(-9px); }
+}
+
+/* Guided 4-6 Breathing Exercise Circle */
+.yc-breath-wrap {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 12px 4px 4px;
+  flex-wrap: wrap;
+}
+
+.yc-breath-orb {
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: radial-gradient(circle, #6da588 0%, #2d5a43 100%);
+  opacity: 0.88;
+  animation: ycBreathCycle 10s ease-in-out infinite;
+}
+
+@keyframes ycBreathCycle {
+  0%, 100% { transform: scale(0.78); opacity: 0.72; }
+  40%      { transform: scale(1.12); opacity: 1; }
+}
+
 .yc-companion-body {
   flex: 1;
   min-width: 0;

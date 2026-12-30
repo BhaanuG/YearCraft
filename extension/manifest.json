@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "Year Craft — Sprout Wellness Companion",
+  "version": "0.1.0",
+  "description": "Optional gentle animated botanical companion for hydration, stretch, eye-rest, and mood check-ins while browsing.",
+  "permissions": ["alarms", "storage", "notifications", "idle"],
+  "host_permissions": ["http://127.0.0.1:3000/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Year Craft Companion"
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "exclude_matches": ["*://chrome.google.com/*", "*://microsoftedge.microsoft.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

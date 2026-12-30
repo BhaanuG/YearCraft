@@ -296,6 +296,20 @@ pub fn HealthPage() -> impl IntoView {
         <Card>
             <div class="yc-card-head">
                 <div>
+                    <div class="yc-eyebrow">"Mental Reset"</div>
+                    <h2>"Guided 4-6 Breathing Exercise"</h2>
+                </div>
+                <span class="yc-badge yc-badge-accent">"Inhale 4s · Exhale 6s"</span>
+            </div>
+            <div class="yc-breath-wrap">
+                <div class="yc-breath-orb" aria-hidden="true"></div>
+                <p class="yc-muted">"Follow the circle gently — breathe in as it expands, release slowly as it settles. Three calm rounds can lower tension quickly."</p>
+            </div>
+        </Card>
+
+        <Card>
+            <div class="yc-card-head">
+                <div>
                     <div class="yc-eyebrow">"Animated Companion"</div>
                     <h2>"Wellness Check-In Reminders"</h2>
                 </div>

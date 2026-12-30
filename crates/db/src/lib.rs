@@ -2451,3 +2451,184 @@ pub async fn upsert_personal_targets(
         night_start_hour: r.get("night_start_hour"),
     })
 }
+
+/// Load persistent wellness reminder schedule & quiet hours strictly for `user_id`.
+pub async fn get_wellness_prefs(
+    pool: &PgPool,
+    user_id: Uuid,
+) -> Result<yearcraft_shared::wellness::WellnessSchedulePrefs, sqlx::Error> {
+    let row = sqlx::query(
+        r#"
+        SELECT enabled, interval_minutes, quiet_start_hour, quiet_end_hour,
+               hydration_enabled, stretch_enabled, eye_rest_enabled,
+               mood_enabled, breathing_enabled, muted_until_unix
+        FROM wellness_prefs
+        WHERE user_id = $1
+        "#,
+    )
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await?;
+
+    Ok(match row {
+        Some(r) => yearcraft_shared::wellness::WellnessSchedulePrefs {
+            enabled: r.get("enabled"),
+            interval_minutes: r.get::<i32, _>("interval_minutes").max(5) as u32,
+            quiet_start_hour: r.get::<i16, _>("quiet_start_hour").clamp(0, 23) as u8,
+            quiet_end_hour: r.get::<i16, _>("quiet_end_hour").clamp(0, 23) as u8,
+            hydration_enabled: r.get("hydration_enabled"),
+            stretch_enabled: r.get("stretch_enabled"),
+            eye_rest_enabled: r.get("eye_rest_enabled"),
+            mood_enabled: r.get("mood_enabled"),
+            breathing_enabled: r.get("breathing_enabled"),
+            muted_until_unix: r.get("muted_until_unix"),
+        },
+        None => yearcraft_shared::wellness::WellnessSchedulePrefs::default(),
+    })
+}
+
+/// Persist wellness reminder schedule & quiet hours strictly for `user_id`.
+pub async fn upsert_wellness_prefs(
+    pool: &PgPool,
+    user_id: Uuid,
+    p: &yearcraft_shared::wellness::WellnessSchedulePrefs,
+) -> Result<yearcraft_shared::wellness::WellnessSchedulePrefs, sqlx::Error> {
+    let r = sqlx::query(
+        r#"
+        INSERT INTO wellness_prefs (
+            user_id, enabled, interval_minutes, quiet_start_hour, quiet_end_hour,
+            hydration_enabled, stretch_enabled, eye_rest_enabled,
+            mood_enabled, breathing_enabled, muted_until_unix, updated_at
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW())
+        ON CONFLICT (user_id)
+        DO UPDATE SET enabled = EXCLUDED.enabled,
+                      interval_minutes = EXCLUDED.interval_minutes,
+                      quiet_start_hour = EXCLUDED.quiet_start_hour,
+                      quiet_end_hour = EXCLUDED.quiet_end_hour,
+                      hydration_enabled = EXCLUDED.hydration_enabled,
+                      stretch_enabled = EXCLUDED.stretch_enabled,
+                      eye_rest_enabled = EXCLUDED.eye_rest_enabled,
+                      mood_enabled = EXCLUDED.mood_enabled,
+                      breathing_enabled = EXCLUDED.breathing_enabled,
+                      muted_until_unix = EXCLUDED.muted_until_unix,
+                      updated_at = NOW()
+        RETURNING enabled, interval_minutes, quiet_start_hour, quiet_end_hour,
+                  hydration_enabled, stretch_enabled, eye_rest_enabled,
+                  mood_enabled, breathing_enabled, muted_until_unix
+        "#,
+    )
+    .bind(user_id)
+    .bind(p.enabled)
+    .bind(p.interval_minutes.clamp(5, 240) as i32)
+    .bind((p.quiet_start_hour % 24) as i16)
+    .bind((p.quiet_end_hour % 24) as i16)
+    .bind(p.hydration_enabled)
+    .bind(p.stretch_enabled)
+    .bind(p.eye_rest_enabled)
+    .bind(p.mood_enabled)
+    .bind(p.breathing_enabled)
+    .bind(p.muted_until_unix)
+    .fetch_one(pool)
+    .await?;
+
+    Ok(yearcraft_shared::wellness::WellnessSchedulePrefs {
+        enabled: r.get("enabled"),
+        interval_minutes: r.get::<i32, _>("interval_minutes").max(5) as u32,
+        quiet_start_hour: r.get::<i16, _>("quiet_start_hour").clamp(0, 23) as u8,
+        quiet_end_hour: r.get::<i16, _>("quiet_end_hour").clamp(0, 23) as u8,
+        hydration_enabled: r.get("hydration_enabled"),
+        stretch_enabled: r.get("stretch_enabled"),
+        eye_rest_enabled: r.get("eye_rest_enabled"),
+        mood_enabled: r.get("mood_enabled"),
+        breathing_enabled: r.get("breathing_enabled"),
+        muted_until_unix: r.get("muted_until_unix"),
+    })
+}
+
+/// Record a cross-device wellness reminder acknowledgement (`completed` | `snoozed` | `dismissed`).
+pub async fn log_wellness_event(
+    pool: &PgPool,
+    user_id: Uuid,
+    kind: &str,
+    action: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        r#"
+        INSERT INTO wellness_reminder_events (user_id, kind, action)
+        VALUES ($1, $2, $3)
+        "#,
+    )
+    .bind(user_id)
+    .bind(kind.trim())
+    .bind(action.trim())
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// List recent wellness reminder events strictly scoped to `user_id`.
+pub async fn list_wellness_events(
+    pool: &PgPool,
+    user_id: Uuid,
+) -> Result<Vec<(Uuid, String, String, DateTime<Utc>)>, sqlx::Error> {
+    let rows = sqlx::query(
+        r#"
+        SELECT id, kind, action, created_at
+        FROM wellness_reminder_events
+        WHERE user_id = $1
+        ORDER BY created_at DESC
+        LIMIT 25
+        "#,
+    )
+    .bind(user_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| (r.get("id"), r.get("kind"), r.get("action"), r.get("created_at")))
+        .collect())
+}
+
+/// Register or refresh a browser Web Push subscription strictly scoped to `user_id`.
+pub async fn upsert_push_subscription(
+    pool: &PgPool,
+    user_id: Uuid,
+    endpoint: &str,
+    p256dh: &str,
+    auth_secret: &str,
+    user_agent: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        r#"
+        INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth_secret, user_agent)
+        VALUES ($1, $2, $3, $4, $5)
+        ON CONFLICT (user_id, endpoint)
+        DO UPDATE SET p256dh = EXCLUDED.p256dh,
+                      auth_secret = EXCLUDED.auth_secret,
+                      user_agent = EXCLUDED.user_agent
+        "#,
+    )
+    .bind(user_id)
+    .bind(endpoint.trim())
+    .bind(p256dh.trim())
+    .bind(auth_secret.trim())
+    .bind(user_agent.trim())
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Revoke a Web Push subscription owned by `user_id`.
+pub async fn delete_push_subscription(
+    pool: &PgPool,
+    user_id: Uuid,
+    endpoint: &str,
+) -> Result<u64, sqlx::Error> {
+    let res = sqlx::query("DELETE FROM push_subscriptions WHERE user_id = $1 AND endpoint = $2")
+        .bind(user_id)
+        .bind(endpoint.trim())
+        .execute(pool)
+        .await?;
+    Ok(res.rows_affected())
+}
