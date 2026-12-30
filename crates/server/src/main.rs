@@ -3,6 +3,7 @@
 pub mod api;
 pub mod auth;
 mod insights;
+pub mod push;
 pub mod security;
 pub mod weather;
 
@@ -274,7 +275,8 @@ async fn main() {
     };
 
     if let Some(db) = pool.clone() {
-        tokio::spawn(insights::worker(db));
+        tokio::spawn(insights::worker(db.clone()));
+        push::spawn_wellness_scheduler(db);
     }
     let api_state = AppState {
         pool,
@@ -317,6 +319,7 @@ async fn main() {
             "/api/push/subscribe",
             post(api::subscribe_push).delete(api::unsubscribe_push),
         )
+        .route("/api/push/vapid-public-key", get(api::vapid_public_key))
         .route("/api/environment/weather", get(api::get_weather))
         .route("/api/environment/geocode", get(api::geocode_city))
         .route("/api/intelligence/history", get(api::get_history))

@@ -2436,6 +2436,21 @@ pub async fn unsubscribe_push(
         ),
     }
 }
+
+/// Expose only the configured VAPID public key (never the private key).
+pub async fn vapid_public_key() -> Response {
+    match crate::push::vapid_public_key() {
+        Some(key) => (StatusCode::OK, Json(json!({ "public_key": key }))).into_response(),
+        None => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({
+                "configured": false,
+                "error": "Web Push VAPID keys are not configured yet."
+            })),
+        )
+            .into_response(),
+    }
+}
 pub async fn get_history(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let pool = match require_pool(&state) {
         Ok(p) => p,
