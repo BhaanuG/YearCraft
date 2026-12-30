@@ -2631,3 +2631,30 @@ body::-webkit-scrollbar,
 .yc-companion a.yc-btn {
   text-decoration: none;
 }
+
+/* Keep card/section heading links clean (no default browser blue underline) */
+.yc-card h2 a,
+.yc-card h3 a,
+.yc-card-head a,
+.yc-row-between h2 a,
+.yc-row-between h3 a,
+.yc-page-head a:not(.yc-btn) {
+  color: inherit;
+  text-decoration: none;
+}
+.yc-card h2 a:hover,
+.yc-card h3 a:hover,
+.yc-card-head a:hover,
+.yc-row-between h2 a:hover,
+.yc-row-between h3 a:hover {
+  color: var(--yc-accent);
+  text-decoration: none;
+}
+
+/* Crisp spacing between inline checkbox and its label text */
+label:has(> input[type="checkbox"]) {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+}
