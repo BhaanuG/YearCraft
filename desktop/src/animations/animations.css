@@ -1,0 +1,110 @@
+/* YearCraft Companion — Centralized Character Animations & State Rules */
+
+.mascot {
+  transform-origin: 50% 80%;
+  filter: drop-shadow(0 5px 8px rgba(20, 20, 17, 0.2));
+  transition: transform 0.25s ease, filter 0.25s ease;
+}
+.stage:hover .mascot { filter: drop-shadow(0 8px 12px rgba(20, 20, 17, 0.28)); }
+
+.face-layer { opacity: 0; transition: opacity 0.2s ease; }
+.acc-layer { opacity: 0; transition: opacity 0.25s ease; }
+
+.mascot[data-state="idle"] .face-normal,
+.mascot[data-state="waving"] .face-normal,
+.mascot[data-state="walking"] .face-normal,
+.mascot[data-state="sitting"] .face-normal,
+.mascot[data-state="waking_up"] .face-normal,
+.mascot[data-state="stretching"] .face-normal,
+.mascot[data-state="mood_check"] .face-normal,
+.mascot[data-state="thinking"] .face-normal,
+.mascot[data-state="gentle_reminder"] .face-normal,
+.mascot[data-state="entering"] .face-normal,
+.mascot[data-state="leaving"] .face-normal { opacity: 1; }
+
+.mascot[data-state="sleeping"] .face-sleep,
+.mascot[data-state="breathing"] .face-sleep,
+.mascot[data-state="eye_rest"] .face-sleep { opacity: 1; }
+
+.mascot[data-state="celebrating"] .face-happy,
+.mascot[data-state="encouragement"] .face-happy { opacity: 1; }
+
+.mascot[data-state="drinking_water"] .face-sip { opacity: 1; }
+
+.mascot[data-state="sleeping"] .acc-zzz { opacity: 1; }
+.mascot[data-state="drinking_water"] .acc-drop { opacity: 1; }
+.mascot[data-state="celebrating"] .acc-spark { opacity: 1; }
+.mascot[data-state="breathing"] .acc-halo { opacity: 0.7; }
+
+.leaf-l { transform-origin: 40px 26px; animation: leafSwayL calc(3.2s * var(--speed)) ease-in-out infinite; }
+.leaf-r { transform-origin: 40px 26px; animation: leafSwayR calc(3.2s * var(--speed)) ease-in-out infinite; }
+.ear-l { transform-origin: 31px 27px; animation: earTwitchL calc(3.8s * var(--speed)) ease-in-out infinite; }
+.ear-r { transform-origin: 49px 27px; animation: earTwitchR calc(4.2s * var(--speed)) ease-in-out infinite; }
+.trunk-sway { transform-origin: 40px 49px; animation: trunkSway calc(3.2s * var(--speed)) ease-in-out infinite; }
+.eyes-blink { transform-origin: 40px 44px; animation: eyeBlink 4.8s ease-in-out infinite; }
+.ground-shadow { transform-origin: 40px 71px; animation: shadowPulse calc(3.2s * var(--speed)) ease-in-out infinite; }
+
+/* All 17 CompanionState motions */
+.mascot[data-state="idle"] { animation: breatheIdle calc(3.4s * var(--speed)) ease-in-out infinite; }
+.mascot[data-state="waving"] { animation: wave calc(0.85s * var(--speed)) ease-in-out infinite; }
+.mascot[data-state="sitting"] { animation: sit calc(3.6s * var(--speed)) ease-in-out infinite; }
+.mascot[data-state="waking_up"] { animation: wakeup calc(1.3s * var(--speed)) ease-in-out infinite; }
+.mascot[data-state="drinking_water"] { animation: sip calc(1.25s * var(--speed)) ease-in-out infinite; }
+.mascot[data-state="stretching"] { animation: stretch calc(1.9s * var(--speed)) ease-in-out infinite; }
+.mascot[data-state="breathing"] { animation: breath46 10s ease-in-out infinite; }
+.mascot[data-state="eye_rest"] { animation: calmRest 3.6s ease-in-out infinite; }
+.mascot[data-state="mood_check"] { animation: tilt calc(2.6s * var(--speed)) ease-in-out infinite; }
+.mascot[data-state="celebrating"] { animation: bounce calc(0.68s * var(--speed)) ease-in-out infinite; }
+.mascot[data-state="sleeping"] { animation: sleep calc(4.2s * var(--speed)) ease-in-out infinite; }
+.mascot[data-state="walking"] { animation: walk calc(0.95s * var(--speed)) ease-in-out infinite; }
+.mascot[data-state="thinking"] { animation: tilt calc(2.0s * var(--speed)) ease-in-out infinite; }
+.mascot[data-state="encouragement"] { animation: bounce calc(1.05s * var(--speed)) ease-in-out infinite; }
+.mascot[data-state="gentle_reminder"] { animation: pulse calc(1.9s * var(--speed)) ease-in-out infinite; }
+.mascot[data-state="entering"],
+.mascot.drop-in { animation: dropIn 0.78s cubic-bezier(0.22, 1, 0.36, 1) both !important; }
+.mascot[data-state="leaving"] { animation: leave 0.55s ease-in both; }
+
+.reduced .mascot,
+.reduced .leaf-l,
+.reduced .leaf-r,
+.reduced .ear-l,
+.reduced .ear-r,
+.reduced .trunk-sway,
+.reduced .eyes-blink,
+.reduced .ground-shadow {
+  animation: none !important;
+}
+
+@keyframes leafSwayL { 0%,100%{transform:rotate(0)} 50%{transform:rotate(-7deg)} }
+@keyframes leafSwayR { 0%,100%{transform:rotate(0)} 50%{transform:rotate(7deg)} }
+@keyframes earTwitchL { 0%,86%,100%{transform:rotate(0)} 92%{transform:rotate(-8deg)} }
+@keyframes earTwitchR { 0%,82%,100%{transform:rotate(0)} 90%{transform:rotate(8deg)} }
+@keyframes trunkSway { 0%,100%{transform:rotate(0)} 50%{transform:rotate(-10deg)} }
+@keyframes eyeBlink { 0%,92%,100%{transform:scaleY(1)} 95.5%{transform:scaleY(0.1)} }
+@keyframes shadowPulse { 0%,100%{transform:scaleX(1);opacity:0.22} 50%{transform:scaleX(0.88);opacity:0.16} }
+@keyframes breatheIdle { 0%,100%{transform:scale(var(--scale)) translateY(0)} 50%{transform:scale(var(--scale)) translateY(-4px) scaleY(1.02)} }
+@keyframes wave { 0%,100%{transform:scale(var(--scale)) rotate(-8deg)} 50%{transform:scale(var(--scale)) rotate(9deg) translateY(-3px)} }
+@keyframes sit { 0%,100%{transform:scale(var(--scale)) translateY(4px) scaleY(0.92)} 50%{transform:scale(var(--scale)) translateY(5px) scaleY(0.90)} }
+@keyframes wakeup { 0%{transform:scale(var(--scale)) translateY(5px) rotate(-5deg)} 55%{transform:scale(var(--scale)) translateY(-6px) scaleY(1.06)} 100%{transform:scale(var(--scale)) translateY(0)} }
+@keyframes sip { 0%,100%{transform:scale(var(--scale)) rotate(0)} 50%{transform:scale(var(--scale)) rotate(-10deg) translateY(-3px)} }
+@keyframes stretch { 0%,100%{transform:scale(var(--scale)) scaleY(1)} 50%{transform:scale(var(--scale)) scaleY(1.13) scaleX(0.93) translateY(-5px)} }
+@keyframes breath46 { 0%,100%{transform:scale(calc(var(--scale) * 0.93))} 40%{transform:scale(calc(var(--scale) * 1.13))} }
+@keyframes calmRest { 0%,100%{transform:scale(var(--scale)) translateY(0)} 50%{transform:scale(var(--scale)) translateY(-2px)} }
+@keyframes tilt { 0%,100%{transform:scale(var(--scale)) rotate(-4deg)} 50%{transform:scale(var(--scale)) rotate(4deg)} }
+@keyframes bounce { 0%,100%{transform:scale(var(--scale)) translateY(0)} 45%{transform:scale(var(--scale)) translateY(-9px) scaleY(1.05)} }
+@keyframes sleep { 0%,100%{transform:scale(var(--scale)) rotate(5deg) translateY(3px)} 50%{transform:scale(var(--scale)) rotate(5deg) translateY(6px) scaleY(0.96)} }
+@keyframes walk { 0%,100%{transform:scale(var(--scale)) translateX(-4px) rotate(-3deg)} 50%{transform:scale(var(--scale)) translateX(4px) rotate(3deg)} }
+@keyframes pulse { 0%,100%{transform:scale(var(--scale))} 50%{transform:scale(calc(var(--scale) * 1.05))} }
+@keyframes dropIn {
+  0%   { opacity: 0; transform: scale(var(--scale)) translateY(-56px) scaleY(1.08); }
+  55%  { opacity: 1; transform: scale(var(--scale)) translateY(6px) scaleY(0.92); }
+  76%  { opacity: 1; transform: scale(var(--scale)) translateY(-5px) scaleY(1.03); }
+  100% { opacity: 1; transform: scale(var(--scale)) translateY(0) scaleY(1); }
+}
+@keyframes leave { 0%{opacity:1;transform:scale(var(--scale))} 100%{opacity:0;transform:scale(0.7) translateY(12px)} }
+
+@media (prefers-reduced-motion: reduce) {
+  .mascot, .leaf-l, .leaf-r, .ear-l, .ear-r, .trunk-sway, .eyes-blink, .ground-shadow {
+    animation: none !important;
+  }
+}
