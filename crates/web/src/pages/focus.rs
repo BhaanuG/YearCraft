@@ -84,6 +84,7 @@ pub fn FocusPage() -> impl IntoView {
     let (tasks, set_tasks) = signal(Vec::<TaskItem>::new());
     let (selected_mode, set_selected_mode) = signal("pomodoro".to_string());
     let (planned_mins, set_planned_mins) = signal(25i32);
+    let (custom_mins, set_custom_mins) = signal(35i32);
     let (selected_task_id, set_selected_task_id) = signal(Option::<Uuid>::None);
     let (notes, set_notes) = signal(String::new());
     let (active, set_active) = signal(load_active());
@@ -120,13 +121,22 @@ pub fn FocusPage() -> impl IntoView {
     });
 
     let start_session = move |_| {
+        let raw_mode = selected_mode.get();
+        let persisted_mode = if raw_mode == "custom" {
+            "deep_work".to_string()
+        } else {
+            raw_mode.clone()
+        };
+        let planned = if raw_mode == "stopwatch" {
+            0
+        } else if raw_mode == "custom" {
+            custom_mins.get().clamp(1, 240)
+        } else {
+            planned_mins.get()
+        };
         let a = ActiveFocus {
-            mode: selected_mode.get(),
-            planned_minutes: if selected_mode.get() == "stopwatch" {
-                0
-            } else {
-                planned_mins.get()
-            },
+            mode: persisted_mode,
+            planned_minutes: planned,
             started_at_ms: now_ms(),
             task_id: selected_task_id.get(),
         };
@@ -206,6 +216,8 @@ pub fn FocusPage() -> impl IntoView {
             }
         } else if selected_mode.get() == "stopwatch" {
             "00:00".to_string()
+        } else if selected_mode.get() == "custom" {
+            format_mm_ss((custom_mins.get().clamp(1, 240) as i64) * 60)
         } else {
             format_mm_ss((planned_mins.get() as i64) * 60)
         }
@@ -229,6 +241,7 @@ pub fn FocusPage() -> impl IntoView {
                             ("deep_work", "Deep Work 50m", 50),
                             ("break", "Break 5m", 5),
                             ("stopwatch", "Stopwatch", 0),
+                            ("custom", "Custom", custom_mins.get_untracked()),
                         ].into_iter().map(|(m, label, mins)| view! {
                             <button
                                 type="button"
@@ -236,12 +249,48 @@ pub fn FocusPage() -> impl IntoView {
                                 disabled=move || active.get().is_some()
                                 on:click=move |_| {
                                     set_selected_mode.set(m.to_string());
-                                    set_planned_mins.set(mins);
+                                    if m == "custom" {
+                                        set_planned_mins.set(custom_mins.get_untracked().clamp(1, 240));
+                                    } else {
+                                        set_planned_mins.set(mins);
+                                    }
                                 }
                             >{label}</button>
                         }).collect_view()}
                     </div>
                 </div>
+
+                <Show when=move || selected_mode.get() == "custom" && active.get().is_none()>
+                    <div class="yc-row yc-mt-2" style="gap:8px;align-items:center;flex-wrap:wrap">
+                        <label class="yc-eyebrow" for="yc-custom-timer-mins">"Minutes"</label>
+                        <input
+                            id="yc-custom-timer-mins"
+                            type="number"
+                            min="1"
+                            max="240"
+                            class="yc-input yc-num"
+                            style="width:88px"
+                            prop:value=move || custom_mins.get().to_string()
+                            on:input=move |ev| {
+                                if let Ok(v) = event_target_value(&ev).parse::<i32>() {
+                                    let clamped = v.clamp(1, 240);
+                                    set_custom_mins.set(clamped);
+                                    set_planned_mins.set(clamped);
+                                }
+                            }
+                        />
+                        {[15, 30, 45, 60, 90].into_iter().map(|preset| view! {
+                            <button
+                                type="button"
+                                class=move || if custom_mins.get() == preset { "yc-btn yc-btn-sm yc-btn-primary" } else { "yc-btn yc-btn-sm" }
+                                on:click=move |_| {
+                                    set_custom_mins.set(preset);
+                                    set_planned_mins.set(preset);
+                                }
+                            >{format!("{preset}m")}</button>
+                        }).collect_view()}
+                    </div>
+                </Show>
 
                 <div style="text-align:center;padding:38px 16px">
                     <div class="yc-serif yc-num" style="font-size:clamp(3.2rem,8vw,5rem);letter-spacing:-0.03em;line-height:1">
