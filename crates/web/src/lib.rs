@@ -38,6 +38,7 @@ pub struct AuthState {
     pub auth_checked: RwSignal<bool>,
     pub auth_modal_open: RwSignal<bool>,
     pub toast: RwSignal<Option<String>>,
+    pub toast_seq: RwSignal<u64>,
 }
 
 impl AuthState {
@@ -55,6 +56,7 @@ impl AuthState {
             auth_checked: RwSignal::new(false),
             auth_modal_open: RwSignal::new(false),
             toast: RwSignal::new(None),
+            toast_seq: RwSignal::new(0),
         }
     }
 
@@ -84,7 +86,22 @@ impl AuthState {
     }
 
     pub fn show_toast(&self, msg: impl Into<String>) {
+        let next_seq = self.toast_seq.get_untracked().wrapping_add(1);
+        self.toast_seq.set(next_seq);
         self.toast.set(Some(msg.into()));
+        #[cfg(feature = "hydrate")]
+        {
+            let toast = self.toast;
+            let seq = self.toast_seq;
+            set_timeout(
+                move || {
+                    if seq.get_untracked() == next_seq {
+                        toast.set(None);
+                    }
+                },
+                std::time::Duration::from_secs(7),
+            );
+        }
     }
 
     /// Clean URL-safe Title-Case username slug for signed-in routes (`/PageName/{username}/2027`).
