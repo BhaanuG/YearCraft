@@ -440,9 +440,6 @@
       </div>
     </div>
 
-    <script src="./animations/custom-loader.js"></script>
-    <script src="./animations/characters.js"></script>
-    <script src="./animations/motion.js"></script>
     <script>
       const invoke = (cmd, args) => window.__TAURI__?.core?.invoke(cmd, args);
       const listen = (ev, cb) => window.__TAURI__?.event?.listen(ev, cb);
@@ -474,8 +471,19 @@
         cats: { water: true, stretch: true, eye: true, breath: true, mood: true },
         pos: null
       };
-      const { CHAR_ORDER, render: renderCharacterSvg } = window.YearCraftCharacters;
-      const renderCharacter = (name) => renderCharacterSvg(svg, name, svg.getAttribute("data-state") || "idle");
+      const CHAR_ORDER = ["sprout", "rabbit", "lion", "tiger", "elephant", "panda", "custom"];
+      const renderCharacter = (name) => {
+        svg.setAttribute("data-char", name || "sprout");
+        invoke("render_character", { name: name || "sprout", state: svg.getAttribute("data-state") || "idle" })
+          .then((markup) => { if (markup) svg.innerHTML = markup; })
+          .catch(() => {});
+      };
+      const syncMotion = () => {
+        invoke("set_motion_state", {
+          enabled: !!(prefs.screenWalk && !expanded && !dragged && !inQuietHours() && prefs.intensity !== "off" && Date.now() >= prefs.mutedUntil),
+          character: prefs.character || "sprout"
+        }).catch(() => {});
+      };
       let charIdx = 0;
 
       function triggerDropIn(msg, state = "gentle_reminder", sticky = false) {
@@ -527,8 +535,8 @@
 
       const setState = (s, msg, sticky = false) => {
         svg.setAttribute("data-state", s);
-        if (prefs.character === "custom" && window.YearCraftCustom) {
-          window.YearCraftCustom.renderInto(svg, s).catch(() => {});
+        if (prefs.character === "custom") {
+          renderCharacter("custom");
         }
         if (msg) {
           bubble.textContent = msg;
@@ -560,6 +568,7 @@
           b.classList.toggle("active", b.getAttribute("data-char") === prefs.character);
         });
         renderCharacter(prefs.character);
+        syncMotion();
         updateMuteStatus();
         invoke("set_always_on_top", { enabled: prefs.alwaysOnTop }).catch(() => {});
       }
@@ -697,6 +706,7 @@
           showView("Menu", activeKind === "hydration" ? "Hydration" : "Reminder");
         }
         try { await invoke("set_expanded", { expanded }); } catch (_) {}
+        syncMotion();
       }
 
       function enabledReminderKinds() {
@@ -850,7 +860,7 @@
             try {
               const pos = await invoke("get_position");
               if (Array.isArray(pos)) { prefs.pos = pos; savePrefs(); }
-              window.YearCraftMotion?.syncPosition(invoke);
+              syncMotion();
             } catch (_) {}
           }, 120);
         }
@@ -1110,6 +1120,10 @@
         prefs.clickThrough = !!e.payload; savePrefs(); applyPrefs();
       }).catch?.(() => {});
 
+      listen("walk-dir", (e) => {
+        stage.setAttribute("data-dir", e.payload === "left" ? "left" : "right");
+      }).catch?.(() => {});
+
       // Boot sequence
       (async () => {
         applyPrefs();
@@ -1125,13 +1139,8 @@
         syncState();
         scheduleNextReminder();
         scheduleIdleBehavior();
-        setInterval(updateMuteStatus, 60000);
-        window.YearCraftMotion?.start({
-          invoke,
-          stageEl: stage,
-          getCharacter: () => prefs.character,
-          canMove: () => prefs.screenWalk && !expanded && !dragged && !inQuietHours() && prefs.intensity !== "off" && Date.now() >= prefs.mutedUntil
-        });
+        setInterval(() => { updateMuteStatus(); syncMotion(); }, 15000);
+        syncMotion();
       })();
     </script>
   </body>

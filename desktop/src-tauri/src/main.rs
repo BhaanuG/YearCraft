@@ -1,10 +1,17 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::sync::atomic::{AtomicBool, Ordering};
+mod characters;
+mod motion;
+
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
+};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
     Emitter, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize, Position, Size,
+    State,
 };
 
 static CLICK_THROUGH: AtomicBool = AtomicBool::new(false);
@@ -120,6 +127,28 @@ fn resolve_custom_pose(state: String) -> Option<String> {
 }
 
 #[tauri::command]
+fn render_character(name: String, state: Option<String>) -> String {
+    let custom_url = if name == "custom" {
+        resolve_custom_pose(state.unwrap_or_else(|| "idle".to_string()))
+    } else {
+        None
+    };
+    characters::render_svg(&name, custom_url.as_deref())
+}
+
+#[tauri::command]
+fn set_motion_state(
+    motion: State<'_, motion::SharedMotion>,
+    enabled: bool,
+    character: String,
+) {
+    if let Ok(mut m) = motion.lock() {
+        m.enabled = enabled;
+        m.character = character;
+    }
+}
+
+#[tauri::command]
 fn get_monitor_bounds(window: tauri::WebviewWindow) -> Result<(f64, f64, f64, f64), String> {
     let scale = window.scale_factor().unwrap_or(1.0);
     if let Ok(Some(mon)) = window.current_monitor() {
@@ -183,13 +212,19 @@ fn quit_companion(app: tauri::AppHandle) {
 }
 
 fn main() {
+    let shared_motion: motion::SharedMotion = Arc::new(Mutex::new(motion::MotionState::default()));
+    let motion_for_setup = Arc::clone(&shared_motion);
+
     tauri::Builder::default()
+        .manage(shared_motion)
         .invoke_handler(tauri::generate_handler![
             set_expanded,
             set_always_on_top,
             set_click_through,
             list_custom_poses,
             resolve_custom_pose,
+            render_character,
+            set_motion_state,
             get_monitor_bounds,
             get_position,
             set_position,
@@ -197,7 +232,8 @@ fn main() {
             open_yearcraft,
             quit_companion
         ])
-        .setup(|app| {
+        .setup(move |app| {
+            motion::spawn_motion_loop(app.handle().clone(), motion_for_setup);
             let toggle = MenuItem::with_id(app, "toggle", "Show / Hide Sprout", true, None::<&str>)?;
             let click_through = MenuItem::with_id(
                 app,
