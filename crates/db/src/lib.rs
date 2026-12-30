@@ -2177,46 +2177,6 @@ pub async fn get_intelligence_prefs(
     })
 }
 
-/// Fetch recommendation keys already accepted or dismissed by `user_id`.
-pub async fn list_hidden_rec_keys(
-    pool: &PgPool,
-    user_id: Uuid,
-) -> Result<Vec<String>, sqlx::Error> {
-    let rows = sqlx::query(
-        r#"
-        SELECT rec_key FROM recommendation_feedback
-        WHERE user_id = $1 AND (status IN ('accepted', 'dismissed') OR (status='snoozed' AND updated_at>now()-interval '24 hours'))
-        "#,
-    )
-    .bind(user_id)
-    .fetch_all(pool)
-    .await?;
-    Ok(rows.into_iter().map(|r| r.get("rec_key")).collect())
-}
-
-/// Persist user feedback (`accepted` / `dismissed` / `snoozed`) for a recommendation.
-pub async fn upsert_recommendation_feedback(
-    pool: &PgPool,
-    user_id: Uuid,
-    rec_key: &str,
-    status: &str,
-) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        r#"
-        INSERT INTO recommendation_feedback (user_id, rec_key, status, updated_at)
-        VALUES ($1, $2, $3, NOW())
-        ON CONFLICT (user_id, rec_key)
-        DO UPDATE SET status = EXCLUDED.status, updated_at = NOW()
-        "#,
-    )
-    .bind(user_id)
-    .bind(rec_key)
-    .bind(status)
-    .execute(pool)
-    .await?;
-    Ok(())
-}
-
 /// Update per-user Personal Intelligence consent flags scoped strictly by `user_id`.
 pub async fn upsert_intelligence_prefs(
     pool: &PgPool,
@@ -2267,7 +2227,8 @@ pub async fn clear_recommendation_feedback(
     pool: &PgPool,
     user_id: Uuid,
 ) -> Result<u64, sqlx::Error> {
-    let res = sqlx::query("DELETE FROM recommendation_feedback WHERE user_id = $1")
+    let res = sqlx::query("WITH cleared AS (DELETE FROM recommendation_feedback WHERE user_id=$1)
+        UPDATE insights SET status='active',snooze_until=NULL WHERE user_id=$1 AND current_version AND status IN ('dismissed','snoozed')")
         .bind(user_id)
         .execute(pool)
         .await?;

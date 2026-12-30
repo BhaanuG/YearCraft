@@ -38,8 +38,8 @@ reports and have not been independently reverified for this milestone.
 
 | Area | Status and dependencies | Acceptance evidence or remaining check |
 | --- | --- | --- |
-| P0 automatic processing | Partial, requires migration 006 and a running server | CI queue_recovery checks competing claims, restart after lease expiry, isolation, withdrawal and deletion. Live result pending. Weekly and monthly jobs remain open. |
-| P0 consent and feedback | Partial, depends on preferences and current snapshot | Shared tests check opt-in and minimum sleep samples. Snooze expires after 24 hours. Version history, stale action rejection and atomic acceptance remain open. |
+| P0 automatic processing | Partial, requires migrations 006 and 007 and a running server | CI queue_recovery checks competing claims, restart after lease expiry, isolation, withdrawal and deletion. CI passed for 006. Renewal, timeout and backoff still need fault injection. Weekly and monthly jobs remain open. |
+| P0 consent and feedback | Partial, depends on preferences and versioned records | Shared tests check opt-in and minimum sleep samples. Snooze expires after 24 hours. Migration 007 records history. queue_recovery exercises stale rejection, concurrent task acceptance and withdrawal. Other write actions, undo and browser verification remain open. |
 | P1 finance | Partial, requires a savings balance and prior calendar month with income and spending | Decimal tests cover laptop gap and cent rounding. Four-month illustration for one goal only. Actual deadlines, bills and affordability checks remain open. |
 | P1 scheduling and P2 focus | Partial | Focus insert verifies task owner. Calendar and focus writes invalidate snapshots but duration learning and availability planning remain open. |
 | P3 and P4 | Pending | Browser journeys, accessibility, offline recovery and load testing required before release. |

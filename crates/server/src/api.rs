@@ -1789,6 +1789,7 @@ pub async fn export_account_data(State(state): State<AppState>, headers: HeaderM
         "SELECT jsonb_build_object(
         'job',(SELECT to_jsonb(j)-'lease' FROM intelligence_jobs j WHERE user_id=$1),
         'preferences',(SELECT to_jsonb(p) FROM intelligence_prefs p WHERE user_id=$1),
+        'history',(SELECT jsonb_agg(i) FROM insights i WHERE user_id=$1),
         'feedback',(SELECT jsonb_agg(f) FROM recommendation_feedback f WHERE user_id=$1),
         'focus_sessions',(SELECT jsonb_agg(s) FROM focus_sessions s WHERE user_id=$1))",
     )
@@ -1966,7 +1967,8 @@ pub async fn get_recommendations(State(state): State<AppState>, headers: HeaderM
 
 #[derive(Deserialize)]
 pub struct RecommendationFeedbackBody {
-    pub rec_key: String,
+    pub rec_key: Uuid,
+    pub title: Option<String>,
     pub status: String,
 }
 
@@ -1984,17 +1986,23 @@ pub async fn submit_recommendation_feedback(
         Ok(u) => u,
         Err(r) => return r,
     };
-    let status = body.status.trim().to_ascii_lowercase();
-    if !matches!(status.as_str(), "accepted" | "dismissed" | "snoozed") {
-        return json_error(StatusCode::BAD_REQUEST, "Invalid feedback status.");
-    }
-    match yearcraft_db::upsert_recommendation_feedback(pool, user_id, body.rec_key.trim(), &status)
-        .await
+    match crate::decision::apply(
+        pool,
+        user_id,
+        body.rec_key,
+        &body.status,
+        body.title.as_deref(),
+    )
+    .await
     {
-        Ok(_) => (StatusCode::OK, Json(json!({ "ok": true }))).into_response(),
+        Ok(()) => Json(json!({"ok":true})).into_response(),
+        Err(sqlx::Error::RowNotFound) => json_error(
+            StatusCode::CONFLICT,
+            "This suggestion has changed or the action is invalid. Refresh and try again.",
+        ),
         Err(_) => json_error(
             StatusCode::INTERNAL_SERVER_ERROR,
-            "Failed to save feedback.",
+            "Could not save this action.",
         ),
     }
 }

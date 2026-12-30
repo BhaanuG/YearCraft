@@ -21,19 +21,56 @@ pub async fn worker(pool: PgPool) {
 
 // Lease without holding a connection during analysis. Any source write cancels publication.
 async fn refresh(pool: &PgPool, owner: Option<Uuid>) -> Result<bool, Error> {
-    let job = sqlx::query_as::<_, (Uuid, Uuid)>(
+    let job = sqlx::query_as::<_, (Uuid, Uuid, Vec<String>)>(
         "UPDATE intelligence_jobs SET lease=gen_random_uuid(),
-        retry_at=now()+interval '2 minutes' WHERE user_id=(
+        retry_at=now()+interval '45 seconds' WHERE user_id=(
         SELECT user_id FROM intelligence_jobs WHERE ($1::uuid IS NULL OR user_id=$1)
         AND greatest(due_at,retry_at)<=now() ORDER BY greatest(due_at,retry_at)
-        LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING user_id,lease",
+        LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING user_id,lease,CASE WHEN daily_at<=now() THEN ARRAY['all'] ELSE dirty END",
     )
     .bind(owner)
     .fetch_optional(pool)
     .await?;
-    let Some((id, lease)) = job else {
+    let Some((id, lease, areas)) = job else {
         return Ok(false);
     };
+    let started = std::time::Instant::now();
+    let result=tokio::time::timeout(std::time::Duration::from_secs(120), async {
+        let work=process(pool,id,lease,&areas);
+        tokio::pin!(work);
+        loop {
+            tokio::select! {
+                result=&mut work => return result,
+                _=tokio::time::sleep(std::time::Duration::from_secs(15))=>{
+                    let renewed=sqlx::query("UPDATE intelligence_jobs SET retry_at=now()+interval '45 seconds'
+                        WHERE user_id=$1 AND lease=$2 AND retry_at>clock_timestamp()")
+                        .bind(id).bind(lease).execute(pool).await?;
+                    if renewed.rows_affected()==0 {return Ok(false)}
+                }
+            }
+        }
+    }).await.unwrap_or(Err(Error::PoolTimedOut));
+    if result.is_err() {
+        sqlx::query(
+            "UPDATE intelligence_jobs SET lease=NULL,failures=least(failures+1,10),
+            retry_at=now()+interval '15 seconds'*power(2,least(failures,6))
+            WHERE user_id=$1 AND lease=$2",
+        )
+        .bind(id)
+        .bind(lease)
+        .execute(pool)
+        .await?;
+    }
+    tracing::info!(
+        elapsed_ms = started.elapsed().as_millis() as u64,
+        published = matches!(result, Ok(true)),
+        failed = result.is_err(),
+        "Insight refresh"
+    );
+    result
+}
+
+async fn process(pool: &PgPool, id: Uuid, lease: Uuid, areas: &[String]) -> Result<bool, Error> {
     let (today, next) = sqlx::query_as::<_, (NaiveDate, DateTime<Utc>)>(
         "SELECT (now() AT TIME ZONE zone)::date,
         ((now() AT TIME ZONE zone)::date+1)::timestamp AT TIME ZONE zone
@@ -43,29 +80,33 @@ async fn refresh(pool: &PgPool, owner: Option<Uuid>) -> Result<bool, Error> {
     .bind(id)
     .fetch_one(pool)
     .await?;
-    let recs = analyse(pool, id, today).await?;
-    sqlx::query(
-        "UPDATE intelligence_jobs SET recommendations=$3, due_at=$4, retry_at=now(),lease=NULL
-        WHERE user_id=$1 AND lease=$2",
-    )
-    .bind(id)
-    .bind(lease)
-    .bind(sqlx::types::Json(recs))
-    .bind(next)
-    .execute(pool)
-    .await?;
-    Ok(true)
+    let recs = analyse(pool, id, today, areas).await?;
+    sqlx::query_scalar("SELECT publish_insights($1,$2,$3,$4,$5)")
+        .bind(id)
+        .bind(lease)
+        .bind(areas)
+        .bind(sqlx::types::Json(recs))
+        .bind(next)
+        .fetch_one(pool)
+        .await
 }
 
 async fn analyse(
     pool: &PgPool,
     user_id: Uuid,
     today: NaiveDate,
+    areas: &[String],
 ) -> Result<Vec<Recommendation>, Error> {
-    let prefs = db::get_intelligence_prefs(pool, user_id).await?;
+    let mut prefs = db::get_intelligence_prefs(pool, user_id).await?;
     if !prefs.enabled {
         return Ok(vec![]);
     }
+    let changed = |name: &str| areas.iter().any(|a| a == "all" || a == name);
+    prefs.scheduling_enabled &= changed("scheduling");
+    prefs.habits_enabled &= changed("habit");
+    prefs.goals_enabled &= changed("goal");
+    prefs.wellness_enabled &= changed("wellness");
+    prefs.finance_enabled &= changed("finance");
     let tasks = if prefs.scheduling_enabled {
         db::list_tasks(pool, user_id, None).await?
     } else {
@@ -130,19 +171,15 @@ async fn analyse(
 
 pub async fn visible(pool: &PgPool, id: Uuid) -> Result<Vec<Recommendation>, Error> {
     refresh(pool, Some(id)).await?;
-    let rows = sqlx::query_scalar::<_, sqlx::types::Json<Vec<Recommendation>>>(
-        "SELECT recommendations FROM intelligence_jobs
-        WHERE user_id=$1 AND due_at>now() AND recommendations IS NOT NULL",
-    )
-    .bind(id)
-    .fetch_one(pool)
-    .await?;
-    let hidden = db::list_hidden_rec_keys(pool, id).await?;
-    Ok(rows
-        .0
-        .into_iter()
-        .filter(|r| !hidden.contains(&r.key))
-        .collect())
+    let rows=sqlx::query_scalar::<_,sqlx::types::Json<Recommendation>>(
+        "SELECT payload || jsonb_build_object('key',id) FROM insights
+        WHERE user_id=$1 AND current_version AND valid_until>now()
+        AND (status IN ('new','active','viewed') OR (status='snoozed' AND snooze_until<=now()))
+        AND EXISTS(SELECT FROM intelligence_jobs j WHERE j.user_id=$1 AND j.daily_at>now()
+            AND NOT ('all'=ANY(j.dirty) OR category=ANY(j.dirty)))
+        ORDER BY CASE payload->>'urgency' WHEN 'action_needed' THEN 1 WHEN 'attention' THEN 2 ELSE 3 END,version DESC")
+        .bind(id).fetch_all(pool).await?;
+    Ok(rows.into_iter().map(|r| r.0).collect())
 }
 
 #[tokio::test]
@@ -179,8 +216,51 @@ async fn queue_recovery() {
     assert_ne!(a.unwrap(), b.unwrap());
     assert_eq!(visible(&pool, id).await.unwrap().len(), 1);
     assert!(visible(&pool, ids[1]).await.unwrap().is_empty());
+    let overdue = Uuid::parse_str(&visible(&pool, id).await.unwrap()[0].key).unwrap();
+    use crate::decision::apply;
+    assert!(apply(&pool, ids[1], overdue, "dismissed", None)
+        .await
+        .is_err());
+    apply(&pool, id, overdue, "dismissed", None).await.unwrap();
+    sqlx::query("INSERT INTO goals(user_id,title,target_date) VALUES($1,'Study',current_date+4)")
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let current = visible(&pool, id).await.unwrap();
+    assert_eq!(current.len(), 1);
+    let goal = Uuid::parse_str(&current[0].key).unwrap();
+    assert!(apply(&pool, id, goal, "accepted", Some(" ")).await.is_err());
+    let (a, b) = tokio::join!(
+        apply(&pool, id, goal, "accepted", None),
+        apply(&pool, id, goal, "accepted", None)
+    );
+    a.unwrap();
+    b.unwrap();
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM tasks WHERE user_id=$1")
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        2
+    );
+    sqlx::query("UPDATE goals SET progress=100 WHERE user_id=$1")
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(apply(&pool, id, goal, "accepted", None).await.is_err());
     sqlx::query("INSERT INTO intelligence_prefs(user_id,enabled) VALUES($1,false) ON CONFLICT(user_id) DO UPDATE SET enabled=false").bind(id).execute(&pool).await.unwrap();
     assert!(visible(&pool, id).await.unwrap().is_empty());
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM insights WHERE user_id=$1")
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        0
+    );
     for owner in ids {
         sqlx::query("DELETE FROM users WHERE id=$1")
             .bind(owner)

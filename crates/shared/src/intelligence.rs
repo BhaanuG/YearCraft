@@ -230,33 +230,6 @@ pub fn generate_recommendations(input: &IntelligenceInput<'_>) -> Vec<Recommenda
                 module_href: "/Today".into(),
             });
         }
-
-        let due_today = input
-            .tasks
-            .iter()
-            .filter(|t| !t.completed && t.due_date == Some(input.today))
-            .count();
-        if due_today >= 6 {
-            recs.push(Recommendation {
-                key: format!("sched:overloaded:{}", input.today),
-                category: InsightCategory::Scheduling,
-                urgency: InsightUrgency::Attention,
-                title: "Today looks heavily loaded".into(),
-                observation: format!("{due_today} open tasks are scheduled for today."),
-                supporting_data: format!("Threshold: 6+ open tasks due on {}.", input.today),
-                reason:
-                    "Choosing 2–3 key priorities improves completion and reduces end-of-day stress."
-                        .into(),
-                suggested_action_label: "Reschedule in Calendar".into(),
-                action: RecommendationAction::OpenModule {
-                    href: "/Calendar".into(),
-                    label: "Open Calendar".into(),
-                },
-                assumptions: "Task duration estimates are not yet set; count-based heuristic."
-                    .into(),
-                module_href: "/Calendar".into(),
-            });
-        }
     }
 
     // 2. Goals: approaching deadline with low progress

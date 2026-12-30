@@ -8,7 +8,7 @@ use leptos::prelude::*;
 use yearcraft_shared::{
     format_money,
     intelligence::{Recommendation, RecommendationAction},
-    CreateTaskRequest, DashboardSnapshot, TaskItem,
+    DashboardSnapshot,
 };
 
 /// Calm, GPU-composited 3D floating geometric sculptures (pure CSS 3D transforms).
@@ -103,23 +103,36 @@ pub fn HomePage() -> impl IntoView {
         }
     });
 
-    let send_rec_feedback = move |key: String, status: &'static str| {
+    let send_rec_feedback = move |key: String, status: &'static str, title: Option<String>| {
         #[derive(serde::Serialize)]
         struct FeedbackBody {
             rec_key: String,
+            title: Option<String>,
             status: &'static str,
         }
-        set_recommendations.update(|l| l.retain(|r| r.key != key));
+        let owner = auth.user_id.get_untracked();
         api::spawn(async move {
-            let _ = api::send_json::<_, serde_json::Value>(
+            let result = api::send_json::<_, serde_json::Value>(
                 "PUT",
                 "/api/intelligence/feedback",
                 &FeedbackBody {
-                    rec_key: key,
+                    rec_key: key.clone(),
                     status,
+                    title,
                 },
             )
             .await;
+            if auth.user_id.get_untracked() != owner {
+                return;
+            }
+            if result.is_ok() {
+                set_recommendations.update(|l| l.retain(|r| r.key != key));
+                if status == "accepted" {
+                    auth.show_toast("Task added to Today.")
+                }
+            } else {
+                auth.show_toast("Could not save this action. Refresh and try again.")
+            }
         });
     };
 
@@ -331,9 +344,13 @@ pub fn HomePage() -> impl IntoView {
                                                     class="yc-btn yc-btn-sm yc-btn-ghost"
                                                     on:click={
                                                         let key = rec.key.clone();
-                                                        move |_| send_rec_feedback(key.clone(), "dismissed")
+                                                        move |_| send_rec_feedback(key.clone(), "dismissed",None)
                                                     }
                                                 >"Dismiss"</button>
+                                                <button type="button" class="yc-btn yc-btn-sm yc-btn-ghost" on:click={
+                                                    let key=rec.key.clone();
+                                                    move |_|send_rec_feedback(key.clone(),"snoozed",None)
+                                                }>"Snooze 24h"</button>
                                             </div>
                                             <h3 class="yc-mt-1">{rec.title.clone()}</h3>
                                             <p class="yc-muted yc-mt-1">{rec.observation.clone()}</p>
@@ -342,28 +359,20 @@ pub fn HomePage() -> impl IntoView {
                                                 {match rec.action.clone() {
                                                     RecommendationAction::CreateTask { title, due_date } => {
                                                         let key = rec.key.clone();
-                                                        let label = rec.suggested_action_label.clone();
+                                                        let (draft,set_draft)=signal(title);
                                                         view! {
-                                                            <button
-                                                                type="button"
-                                                                class="yc-btn yc-btn-sm yc-btn-primary"
-                                                                on:click=move |_| {
-                                                                    let t = title.clone();
-                                                                    let k = key.clone();
-                                                                    api::spawn(async move {
-                                                                        let body = CreateTaskRequest {
-                                                                            title: t,
-                                                                            notes: Some("Created from YearCraft Insights".into()),
-                                                                            priority: Some(1),
-                                                                            due_date,
-                                                                        };
-                                                                        if api::send_json::<_, TaskItem>("POST", "/api/tasks", &body).await.is_ok() {
-                                                                            send_rec_feedback(k, "accepted");
-                                                                            auth.show_toast("Task added from recommendation.");
-                                                                        }
-                                                                    });
-                                                                }
-                                                            >{label}</button>
+                                                            <details>
+                                                                <summary>{rec.suggested_action_label.clone()}</summary>
+                                                                <label>"Task title"
+                                                                    <input maxlength="280" prop:value=move ||draft.get() on:input=move |ev|set_draft.set(event_target_value(&ev))/>
+                                                                </label>
+                                                                <p>{due_date.map(|d|format!("Due {d}"))}</p>
+                                                                <button type="button" class="yc-btn yc-btn-sm yc-btn-primary"
+                                                                    disabled=move ||draft.get().trim().is_empty()
+                                                                    on:click=move |_|send_rec_feedback(key.clone(),"accepted",Some(draft.get_untracked()))>
+                                                                    "Confirm task"
+                                                                </button>
+                                                            </details>
                                                         }.into_any()
                                                     }
                                                     RecommendationAction::OpenModule { href, label } => view! {
