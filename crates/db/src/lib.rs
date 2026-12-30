@@ -2111,7 +2111,7 @@ pub async fn upsert_environment_prefs(
     let approx_lon = prefs
         .approx_lon
         .map(yearcraft_shared::environment::round_approx_coord);
-    let opacity = prefs.backdrop_opacity_pct.clamp(0.0, 20.0);
+    let opacity = prefs.backdrop_opacity_pct.clamp(0.0, 100.0);
 
     let r = sqlx::query(
         r#"
