@@ -903,7 +903,55 @@ pub fn SettingsPage() -> impl IntoView {
                 <Card>
                     <div id="security" class="yc-settings-section">
                         <h2>"Security & Active Sessions"</h2>
-                        <p class="yc-subtle yc-mt-1">"Signed-in devices using your account."</p>
+                        <p class="yc-subtle yc-mt-1">"Review how your account is protected and manage every signed-in browser or device."</p>
+
+                        <div class="yc-row yc-mt-2" style="gap:8px;flex-wrap:wrap">
+                            <span class="yc-weather-pill"><strong>"Argon2id"</strong>" · password hashing"</span>
+                            <span class="yc-weather-pill"><strong>"HttpOnly"</strong>" · SameSite=Lax session cookies"</span>
+                            <span class="yc-weather-pill">
+                                <strong>{move || sessions.get().len().to_string()}</strong>
+                                {move || if sessions.get().len() == 1 { " active session" } else { " active sessions" }}
+                            </span>
+                        </div>
+
+                        <div class="yc-row-between yc-mt-3">
+                            <div class="yc-eyebrow">"Signed-in devices"</div>
+                            <div class="yc-row" style="gap:6px">
+                                <button
+                                    type="button"
+                                    class="yc-btn yc-btn-sm"
+                                    on:click=move |_| {
+                                        api::spawn(async move {
+                                            match api::get_json::<Vec<SessionInfo>>("/api/auth/sessions").await {
+                                                Ok(list) => {
+                                                    set_sessions.set(list);
+                                                    auth.show_toast("Sessions refreshed.");
+                                                }
+                                                Err(e) => auth.show_toast(e),
+                                            }
+                                        });
+                                    }
+                                >"Refresh"</button>
+                                <Show when=move || sessions.get().iter().any(|s| !s.is_current)>
+                                    <button
+                                        type="button"
+                                        class="yc-btn yc-btn-sm"
+                                        style="color:var(--yc-danger);border-color:rgba(180,60,50,0.35)"
+                                        on:click=move |_| {
+                                            let others: Vec<_> = sessions.get_untracked().into_iter().filter(|s| !s.is_current).map(|s| s.id).collect();
+                                            api::spawn(async move {
+                                                for sid in &others {
+                                                    let _ = api::send_empty("DELETE", &format!("/api/auth/sessions/{sid}")).await;
+                                                }
+                                                set_sessions.update(|l| l.retain(|x| x.is_current));
+                                                auth.show_toast("Signed out all other devices.");
+                                            });
+                                        }
+                                    >"Sign out other devices"</button>
+                                </Show>
+                            </div>
+                        </div>
+
                         <div class="yc-mt-2">
                             <Show
                                 when=move || !sessions.get().is_empty()
@@ -911,16 +959,23 @@ pub fn SettingsPage() -> impl IntoView {
                             >
                                 <ul class="yc-list">
                                     <For each=move || sessions.get() key=|s| s.id let:s>
-                                        <li class="yc-task-row">
-                                            <span class="yc-muted yc-ellipsis">
-                                                {if s.is_current { "This browser (current)".to_string() } else { s.user_agent.clone().unwrap_or_else(|| "Signed-in browser".into()) }}
-                                            </span>
-                                            <Show when=move || !s.is_current>
+                                        <li class="yc-task-row" style="gap:10px">
+                                            <div class="yc-stack" style="gap:2px;min-width:0;flex:1">
+                                                <span class="yc-ellipsis" style="font-weight:500">
+                                                    {if s.is_current { "This browser (current session)".to_string() } else { s.user_agent.clone().unwrap_or_else(|| "Signed-in browser".into()) }}
+                                                </span>
+                                                <span class="yc-subtle">{format!("Session ID: {}", &s.id.to_string()[..8])}</span>
+                                            </div>
+                                            <Show
+                                                when=move || !s.is_current
+                                                fallback=|| view! { <span class="yc-subtle">"Active"</span> }
+                                            >
                                                 <button type="button" class="yc-btn yc-btn-sm" on:click=move |_| {
                                                     let sid = s.id;
                                                     api::spawn(async move {
                                                         if api::send_empty("DELETE", &format!("/api/auth/sessions/{sid}")).await.is_ok() {
                                                             set_sessions.update(|l| l.retain(|x| x.id != sid));
+                                                            auth.show_toast("Session revoked.");
                                                         }
                                                     });
                                                 }>"Revoke"</button>
@@ -930,37 +985,90 @@ pub fn SettingsPage() -> impl IntoView {
                                 </ul>
                             </Show>
                         </div>
+
+                        <p class="yc-subtle yc-mt-3">
+                            "Every database query is strictly scoped to your authenticated account ID. Secrets and session tokens are never exposed to browser scripts."
+                        </p>
                     </div>
                 </Card>
 
                 </div>
                 <div style:display=move || if active_section.get() == "account" { "block" } else { "none" }>
-                <Card>
-                    <div id="account" class="yc-settings-section">
-                        <h2>"Data & Account"</h2>
-                        <p class="yc-subtle yc-mt-1">"Export a copy of your data or permanently delete your account."</p>
-                        <div class="yc-row yc-mt-2">
-                            <a href="/api/account/export" class="yc-btn yc-btn-sm" download="yearcraft-export.json">"Export data (JSON)"</a>
-                            <button
-                                type="button"
-                                class="yc-btn yc-btn-sm"
-                                style="color:var(--yc-danger);border-color:rgba(180,60,50,0.35)"
-                                on:click=move |_| {
-                                    api::spawn(async move {
-                                        match api::send_empty("DELETE", "/api/account").await {
-                                            Ok(_) => {
-                                                auth.user_id.set(None);
-                                                auth.display_name.set(String::new());
-                                                auth.show_toast("Your account has been permanently deleted.");
+                {
+                    let confirm_delete = RwSignal::new(false);
+                    view! {
+                        <Card>
+                            <div id="account" class="yc-settings-section">
+                                <h2>"Data & Account"</h2>
+                                <p class="yc-subtle yc-mt-1">"Own your data completely: export a full portable copy, clear browser cache, or permanently remove your account."</p>
+
+                                <div class="yc-eyebrow yc-mt-3">"Portable export"</div>
+                                <p class="yc-subtle yc-mt-1">"Downloads all tasks, habits, goals, finances, health logs, journal entries, and intelligence history as JSON."</p>
+                                <div class="yc-row yc-mt-2">
+                                    <a href="/api/account/export" class="yc-btn yc-btn-sm yc-btn-primary" download="yearcraft-export.json">"Export data (JSON)"</a>
+                                </div>
+
+                                <div class="yc-eyebrow yc-mt-3">"Browser cache"</div>
+                                <p class="yc-subtle yc-mt-1">"Clears cached weather, local artwork visibility fallback, and custom goal drafts stored in this browser. Your PostgreSQL account data stays untouched."</p>
+                                <div class="yc-row yc-mt-2">
+                                    <button
+                                        type="button"
+                                        class="yc-btn yc-btn-sm"
+                                        on:click=move |_| {
+                                            #[cfg(feature = "hydrate")]
+                                            if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                let _ = s.remove_item("yc_env_prefs_v1");
+                                                let _ = s.remove_item("yc_weather_cache_v1");
+                                                let _ = s.remove_item("yc_custom_targets_v1");
                                             }
-                                            Err(e) => auth.show_toast(e),
+                                            auth.show_toast("Local browser cache cleared.");
                                         }
-                                    });
-                                }
-                            >"Delete account"</button>
-                        </div>
-                    </div>
-                </Card>
+                                    >"Clear local cache"</button>
+                                </div>
+
+                                <div class="yc-eyebrow yc-mt-3" style="color:var(--yc-danger)">"Danger zone"</div>
+                                <p class="yc-subtle yc-mt-1">"Permanently deletes your account, sessions, and every saved record. This action cannot be undone."</p>
+                                <div class="yc-row yc-mt-2" style="gap:8px;flex-wrap:wrap">
+                                    <Show
+                                        when=move || confirm_delete.get()
+                                        fallback=move || view! {
+                                            <button
+                                                type="button"
+                                                class="yc-btn yc-btn-sm"
+                                                style="color:var(--yc-danger);border-color:rgba(180,60,50,0.35)"
+                                                on:click=move |_| confirm_delete.set(true)
+                                            >"Delete account"</button>
+                                        }
+                                    >
+                                        <button
+                                            type="button"
+                                            class="yc-btn yc-btn-sm"
+                                            style="background:var(--yc-danger);border-color:var(--yc-danger);color:#fff"
+                                            on:click=move |_| {
+                                                api::spawn(async move {
+                                                    match api::send_empty("DELETE", "/api/account").await {
+                                                        Ok(_) => {
+                                                            confirm_delete.set(false);
+                                                            auth.user_id.set(None);
+                                                            auth.display_name.set(String::new());
+                                                            auth.show_toast("Your account has been permanently deleted.");
+                                                        }
+                                                        Err(e) => auth.show_toast(e),
+                                                    }
+                                                });
+                                            }
+                                        >"Confirm permanent deletion"</button>
+                                        <button
+                                            type="button"
+                                            class="yc-btn yc-btn-sm yc-btn-ghost"
+                                            on:click=move |_| confirm_delete.set(false)
+                                        >"Cancel"</button>
+                                    </Show>
+                                </div>
+                            </div>
+                        </Card>
+                    }
+                }
                 </div>
             </div>
         </div>
