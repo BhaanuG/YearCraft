@@ -260,7 +260,27 @@ pub fn SettingsPage() -> impl IntoView {
                             </div>
                         </div>
 
-                        <div class="yc-eyebrow yc-mt-3">"Fixed scene preview"</div>
+                        <div class="yc-row-between yc-mt-3">
+                            <div class="yc-eyebrow">"Fixed scene preview"</div>
+                            <Show
+                                when=move || env_ctx.prefs.get().mode == "fixed"
+                                fallback=|| view! { <span class="yc-subtle">"Automatic mode active"</span> }
+                            >
+                                <button
+                                    type="button"
+                                    class="yc-btn yc-btn-sm"
+                                    on:click=move |_| {
+                                        auth.theme_mode.set("system".into());
+                                        auth.scene_preference.set("auto".into());
+                                        let mut p = env_ctx.prefs.get_untracked();
+                                        p.mode = "auto_time_weather".into();
+                                        persist_env(p);
+                                        environment::fetch_weather_if_needed(env_ctx, false);
+                                        auth.show_toast("Switched back to Automatic (Time & Weather).");
+                                    }
+                                >"Reset to Auto"</button>
+                            </Show>
+                        </div>
                         <div class="yc-phase-grid yc-mt-1">
                             {EnvironmentPhase::ALL.into_iter().map(|phase| {
                                 let p_str = phase.as_str();
