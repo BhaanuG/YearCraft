@@ -1,24 +1,94 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    LogicalSize, Manager, Size,
+    Emitter, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize, Position, Size,
 };
 
+static CLICK_THROUGH: AtomicBool = AtomicBool::new(false);
+
+/// Resize while keeping the bottom-center anchored and clamping inside the active monitor.
 #[tauri::command]
 fn set_expanded(window: tauri::WebviewWindow, expanded: bool) -> Result<(), String> {
-    let size = if expanded {
-        Size::Logical(LogicalSize::new(300.0, 410.0))
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let (target_lw, target_lh) = if expanded {
+        (308.0_f64, 430.0_f64)
     } else {
-        Size::Logical(LogicalSize::new(210.0, 180.0))
+        (210.0_f64, 176.0_f64)
     };
-    window.set_size(size).map_err(|e| e.to_string())
+    let old_pos = window
+        .outer_position()
+        .unwrap_or(PhysicalPosition::new(80, 80));
+    let old_size = window
+        .outer_size()
+        .unwrap_or(PhysicalSize::new((210.0 * scale) as u32, (176.0 * scale) as u32));
+
+    let new_pw = (target_lw * scale).round() as i32;
+    let new_ph = (target_lh * scale).round() as i32;
+
+    // Anchor bottom-center so Sprout stays planted while the panel opens upward
+    let center_x = old_pos.x + (old_size.width as i32) / 2;
+    let bottom_y = old_pos.y + (old_size.height as i32);
+    let mut new_x = center_x - new_pw / 2;
+    let mut new_y = bottom_y - new_ph;
+
+    if let Ok(Some(mon)) = window.current_monitor() {
+        let mpos = mon.position();
+        let msize = mon.size();
+        let margin = (8.0 * scale).round() as i32;
+        let max_x = mpos.x + (msize.width as i32) - new_pw - margin;
+        let max_y = mpos.y + (msize.height as i32) - new_ph - margin;
+        new_x = new_x.max(mpos.x + margin).min(max_x.max(mpos.x + margin));
+        new_y = new_y.max(mpos.y + margin).min(max_y.max(mpos.y + margin));
+    }
+
+    let _ = window.set_position(Position::Physical(PhysicalPosition::new(new_x, new_y)));
+    window
+        .set_size(Size::Logical(LogicalSize::new(target_lw, target_lh)))
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn set_always_on_top(window: tauri::WebviewWindow, enabled: bool) -> Result<(), String> {
     window.set_always_on_top(enabled).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_click_through(window: tauri::WebviewWindow, enabled: bool) -> Result<(), String> {
+    CLICK_THROUGH.store(enabled, Ordering::Relaxed);
+    window
+        .set_ignore_cursor_events(enabled)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn get_position(window: tauri::WebviewWindow) -> Result<(f64, f64), String> {
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let pos = window.outer_position().map_err(|e| e.to_string())?;
+    Ok((pos.x as f64 / scale, pos.y as f64 / scale))
+}
+
+#[tauri::command]
+fn set_position(window: tauri::WebviewWindow, x: f64, y: f64) -> Result<(), String> {
+    if let Ok(Some(mon)) = window.current_monitor() {
+        let scale = window.scale_factor().unwrap_or(1.0);
+        let mpos = mon.position();
+        let msize = mon.size();
+        let min_x = mpos.x as f64 / scale;
+        let min_y = mpos.y as f64 / scale;
+        let max_x = (mpos.x + msize.width as i32) as f64 / scale - 160.0;
+        let max_y = (mpos.y + msize.height as i32) as f64 / scale - 140.0;
+        let cx = x.max(min_x).min(max_x.max(min_x));
+        let cy = y.max(min_y).min(max_y.max(min_y));
+        return window
+            .set_position(Position::Logical(LogicalPosition::new(cx, cy)))
+            .map_err(|e| e.to_string());
+    }
+    window
+        .set_position(Position::Logical(LogicalPosition::new(x, y)))
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -45,15 +115,26 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             set_expanded,
             set_always_on_top,
+            set_click_through,
+            get_position,
+            set_position,
             start_drag,
             open_yearcraft,
             quit_companion
         ])
         .setup(|app| {
             let toggle = MenuItem::with_id(app, "toggle", "Show / Hide Sprout", true, None::<&str>)?;
+            let click_through = MenuItem::with_id(
+                app,
+                "click_through",
+                "Toggle Click-Through",
+                true,
+                None::<&str>,
+            )?;
+            let mute30 = MenuItem::with_id(app, "mute30", "Mute for 30 Minutes", true, None::<&str>)?;
             let open_web = MenuItem::with_id(app, "open", "Open Year Craft Health", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit Companion", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&toggle, &open_web, &quit])?;
+            let menu = Menu::with_items(app, &[&toggle, &click_through, &mute30, &open_web, &quit])?;
 
             let _tray = TrayIconBuilder::new()
                 .menu(&menu)
@@ -67,6 +148,19 @@ fn main() {
                                 let _ = win.show();
                                 let _ = win.set_focus();
                             }
+                        }
+                    }
+                    "click_through" => {
+                        if let Some(win) = app.get_webview_window("sprout") {
+                            let next = !CLICK_THROUGH.load(Ordering::Relaxed);
+                            CLICK_THROUGH.store(next, Ordering::Relaxed);
+                            let _ = win.set_ignore_cursor_events(next);
+                            let _ = win.emit("click-through-changed", next);
+                        }
+                    }
+                    "mute30" => {
+                        if let Some(win) = app.get_webview_window("sprout") {
+                            let _ = win.emit("mute-minutes", 30);
                         }
                     }
                     "open" => {

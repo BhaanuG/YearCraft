@@ -2,26 +2,31 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>Sprout Companion</title>
+    <title>Sprout</title>
     <style>
       :root {
-        --bg: #f7f6f2;
+        --paper: #f8f6f1;
         --surface: #ffffff;
-        --border: #d4cfc3;
-        --ink: #1f1f1c;
-        --muted: #69675f;
-        --accent: #2d5a43;
-        --accent-hover: #234735;
+        --border: #d5cfc3;
+        --ink: #22211d;
+        --muted: #6c685f;
+        --sage: #2d5a43;
+        --sage-dark: #224634;
+        --sage-soft: #e6efe9;
+        --sage-line: #bdd4c5;
+        --warn: #a64136;
         --scale: 1;
+        --speed: 1;
       }
       * { box-sizing: border-box; margin: 0; padding: 0; }
       html, body {
         width: 100%; height: 100%;
         background: transparent;
         overflow: hidden;
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
         color: var(--ink);
         user-select: none;
+        -webkit-font-smoothing: antialiased;
       }
       .shell {
         width: 100%; height: 100%;
@@ -35,218 +40,311 @@
       .panel {
         display: none;
         width: 100%;
-        background: var(--bg);
+        background: var(--paper);
         border: 1px solid var(--border);
-        border-radius: 16px;
-        box-shadow: 0 12px 28px rgba(24, 24, 21, 0.22);
-        padding: 12px;
+        border-radius: 15px;
+        box-shadow: 0 12px 30px rgba(20, 20, 17, 0.22);
+        padding: 12px 13px 11px;
         flex-direction: column;
-        gap: 9px;
-        max-height: 295px;
+        gap: 8px;
+        max-height: 298px;
         overflow-y: auto;
         flex-shrink: 0;
       }
       .shell.expanded .panel { display: flex; }
       .shell.expanded .thought-cloud { display: none !important; }
-      .reminder-hero {
-        font-size: 14px;
-        font-weight: 650;
-        color: var(--ink);
-        line-height: 1.35;
-        text-align: center;
-        padding: 2px 0;
-      }
-      .tabs {
-        display: flex;
-        justify-content: center;
-        gap: 4px;
-        border-top: 1px solid var(--border);
-        padding-top: 8px;
-        flex-wrap: wrap;
-      }
-      .tab {
-        border: 1px solid transparent;
-        background: transparent;
-        color: var(--muted);
-        font-size: 10.5px;
-        font-weight: 600;
-        padding: 3px 7px;
-        border-radius: 999px;
-        cursor: pointer;
-      }
-      .tab:hover { background: #efede7; color: var(--ink); }
-      .tab.active { background: #e6efe9; border-color: #c2d7c9; color: var(--accent); }
+
       .panel-head {
         display: flex;
         align-items: center;
         justify-content: space-between;
         border-bottom: 1px solid var(--border);
         padding-bottom: 6px;
+        gap: 6px;
       }
       .eyebrow {
-        font-size: 10px; font-weight: 700; text-transform: uppercase;
-        letter-spacing: 0.08em; color: var(--accent);
+        font-size: 10px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--sage);
       }
-      .status { font-size: 11px; color: var(--muted); }
+      .status { font-size: 11px; color: var(--muted); line-height: 1.35; }
+      .status-center { text-align: center; }
+      .hero {
+        font-size: 13.5px;
+        font-weight: 600;
+        color: var(--ink);
+        line-height: 1.38;
+        text-align: center;
+        padding: 2px 2px 0;
+      }
+      .progress-track {
+        width: 100%;
+        height: 6px;
+        background: #e7e2d7;
+        border-radius: 999px;
+        overflow: hidden;
+      }
+      .progress-fill {
+        height: 100%;
+        width: 0%;
+        background: var(--sage);
+        border-radius: 999px;
+        transition: width 0.35s ease;
+      }
       .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
       .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+      .row { display: flex; gap: 6px; align-items: center; }
       .btn {
         border: 1px solid var(--border);
         background: var(--surface);
         color: var(--ink);
         border-radius: 8px;
-        padding: 7px 8px;
-        font-size: 12px;
+        padding: 6px 8px;
+        font-size: 11.5px;
         font-weight: 600;
         cursor: pointer;
         text-align: center;
+        transition: background 0.14s ease, border-color 0.14s ease;
       }
-      .btn:hover { background: #efede7; }
-      .btn-primary {
-        background: var(--accent); border-color: var(--accent); color: #fff;
-      }
-      .btn-primary:hover { background: var(--accent-hover); }
-      .btn-ghost { background: transparent; border-color: transparent; color: var(--muted); }
-      .btn-sm { padding: 4px 8px; font-size: 11px; }
-      .input {
-        width: 100%; border: 1px solid var(--border); border-radius: 7px;
-        padding: 6px 8px; font-size: 12px; background: var(--surface); color: var(--ink);
+      .btn:hover { background: #efece5; }
+      .btn-primary { background: var(--sage); border-color: var(--sage); color: #fff; }
+      .btn-primary:hover { background: var(--sage-dark); }
+      .btn-ghost { background: transparent; border-color: transparent; color: var(--muted); padding: 2px 6px; }
+      .btn-ghost:hover { color: var(--ink); background: #ece8df; }
+      .btn-sm { padding: 4px 7px; font-size: 11px; }
+      .btn-danger { color: var(--warn); }
+      .input, select.input {
+        width: 100%;
+        border: 1px solid var(--border);
+        border-radius: 7px;
+        padding: 5px 8px;
+        font-size: 11.5px;
+        background: var(--surface);
+        color: var(--ink);
+        font-family: inherit;
       }
       .timer {
-        text-align: center; font-size: 32px; font-weight: 700;
-        font-variant-numeric: tabular-nums; padding: 6px 0; color: var(--accent);
+        text-align: center;
+        font-size: 30px;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+        color: var(--sage);
+        letter-spacing: 0.02em;
       }
-      .hint { font-size: 12px; color: var(--muted); line-height: 1.4; text-align: center; }
-      .mascot-wrap {
+      .phase-pill {
+        align-self: center;
+        font-size: 10.5px;
+        font-weight: 600;
+        color: var(--sage);
+        background: var(--sage-soft);
+        border: 1px solid var(--sage-line);
+        padding: 2px 9px;
+        border-radius: 999px;
+      }
+      .tabs {
+        display: flex;
+        justify-content: center;
+        gap: 3px;
+        border-top: 1px solid var(--border);
+        padding-top: 7px;
+        flex-wrap: wrap;
+      }
+      .tab {
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--muted);
+        font-size: 10px;
+        font-weight: 600;
+        padding: 3px 6px;
+        border-radius: 999px;
+        cursor: pointer;
+      }
+      .tab:hover { background: #ece8df; color: var(--ink); }
+      .tab.active { background: var(--sage-soft); border-color: var(--sage-line); color: var(--sage); }
+      .toggle-chip {
+        display: flex; align-items: center; gap: 4px;
+        font-size: 11px; color: var(--ink); cursor: pointer;
+      }
+
+      /* Character stage — strictly separated below the panel & thought cloud */
+      .stage {
         position: relative;
         display: flex;
         flex-direction: column;
         align-items: center;
-        gap: 18px;
+        gap: 17px;
         cursor: grab;
         flex-shrink: 0;
       }
-      .mascot-wrap:active { cursor: grabbing; }
+      .stage:active { cursor: grabbing; }
 
-      /* Clean non-overlapping thought-cloud bubble centered strictly above Sprout */
       .thought-cloud {
         position: relative;
-        padding: 7px 14px;
+        padding: 6px 13px;
         background: #faf9f5;
-        border: 1.5px solid #2d5a43;
-        color: #1f1f1c;
-        font-size: 11.5px;
+        border: 1.5px solid var(--sage);
+        color: var(--ink);
+        font-size: 11px;
         font-weight: 600;
         line-height: 1.25;
+        max-width: 192px;
+        text-align: center;
         white-space: nowrap;
-        border-radius: 20px 22px 18px 20px;
-        box-shadow: 0 6px 14px rgba(24, 24, 21, 0.14);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        border-radius: 18px 20px 16px 18px;
+        box-shadow: 0 5px 14px rgba(20, 20, 17, 0.14);
         opacity: 0;
-        transform: translateY(4px) scale(0.9);
+        transform: translateY(4px) scale(0.92);
         pointer-events: none;
-        transition: opacity 0.2s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+        transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
       }
-      .thought-cloud::before,
-      .thought-cloud::after {
+      .thought-cloud::before, .thought-cloud::after {
         content: "";
         position: absolute;
         left: 50%;
         background: #faf9f5;
-        border: 1.5px solid #2d5a43;
+        border: 1.5px solid var(--sage);
         border-radius: 50%;
       }
-      .thought-cloud::before {
-        width: 9px; height: 9px; margin-left: -10px; bottom: -10px;
-      }
-      .thought-cloud::after {
-        width: 5px; height: 5px; margin-left: -1px; bottom: -16px;
-      }
-      .mascot-wrap:hover .thought-cloud,
+      .thought-cloud::before { width: 8px; height: 8px; margin-left: -9px; bottom: -9px; }
+      .thought-cloud::after { width: 5px; height: 5px; margin-left: -1px; bottom: -15px; }
+      .stage:hover .thought-cloud,
       .thought-cloud.show {
         opacity: 1;
         transform: translateY(0) scale(1);
       }
-      .mascot-wrap:hover .mascot {
-        filter: drop-shadow(0 9px 14px rgba(24, 24, 21, 0.28));
-      }
-      .sprout-leaf-l { transform-origin: 32px 17px; animation: leafL 2.8s ease-in-out infinite; }
-      .sprout-leaf-r { transform-origin: 32px 17px; animation: leafR 2.8s ease-in-out infinite; }
-      .sprout-eyes { transform-origin: 32px 35px; animation: eyeBlink 4.5s ease-in-out infinite; }
-      @keyframes leafL { 0%,100%{transform:rotate(0deg)} 50%{transform:rotate(-8deg)} }
-      @keyframes leafR { 0%,100%{transform:rotate(0deg)} 50%{transform:rotate(8deg)} }
-      @keyframes eyeBlink { 0%,92%,100%{transform:scaleY(1)} 95%{transform:scaleY(0.12)} }
-      .reduced .sprout-leaf-l, .reduced .sprout-leaf-r, .reduced .sprout-eyes { animation: none !important; }
+
+      /* Handcrafted Sprout SVG & expressive layers */
       .mascot {
-        transform-origin: center;
-        filter: drop-shadow(0 6px 10px rgba(24, 24, 21, 0.22));
-        transition: transform 0.2s ease;
+        transform-origin: 50% 80%;
+        filter: drop-shadow(0 5px 8px rgba(20, 20, 17, 0.2));
+        transition: transform 0.25s ease, filter 0.25s ease;
       }
-      /* All 17 distinct CompanionState animations */
-      .mascot[data-state="idle"] { animation: float 3s ease-in-out infinite; }
-      .mascot[data-state="waving"] { animation: wave 0.9s ease-in-out infinite; }
-      .mascot[data-state="sitting"] { animation: sit 3.6s ease-in-out infinite; }
-      .mascot[data-state="waking_up"] { animation: wakeup 1.4s ease-in-out infinite; }
-      .mascot[data-state="drinking_water"] { animation: sip 1.3s ease-in-out infinite; }
-      .mascot[data-state="stretching"] { animation: stretch 1.8s ease-in-out infinite; }
-      .mascot[data-state="breathing"] { animation: breath 5s ease-in-out infinite; }
-      .mascot[data-state="eye_rest"] { animation: blink 3.5s ease-in-out infinite; }
-      .mascot[data-state="mood_check"] { animation: tilt 2.4s ease-in-out infinite; }
-      .mascot[data-state="celebrating"] { animation: bounce 0.7s ease-in-out infinite; }
-      .mascot[data-state="sleeping"] { animation: sleep 4s ease-in-out infinite; opacity: 0.85; }
-      .mascot[data-state="walking"] { animation: walk 1s linear infinite; }
-      .mascot[data-state="thinking"] { animation: tilt 1.8s ease-in-out infinite; }
-      .mascot[data-state="encouragement"] { animation: bounce 1.1s ease-in-out infinite; }
-      .mascot[data-state="gentle_reminder"] { animation: pulse 1.8s ease-in-out infinite; }
-      .mascot[data-state="entering"] { animation: enter 0.7s ease-out both; }
-      .mascot[data-state="leaving"] { animation: leave 0.6s ease-in both; }
-      .reduced .mascot { animation: none !important; }
+      .stage:hover .mascot { filter: drop-shadow(0 8px 12px rgba(20, 20, 17, 0.28)); }
+
+      .face-layer { opacity: 0; transition: opacity 0.2s ease; }
+      .acc-layer { opacity: 0; transition: opacity 0.25s ease; }
+      .mascot[data-state="idle"] .face-normal,
+      .mascot[data-state="waving"] .face-normal,
+      .mascot[data-state="walking"] .face-normal,
+      .mascot[data-state="sitting"] .face-normal,
+      .mascot[data-state="waking_up"] .face-normal,
+      .mascot[data-state="stretching"] .face-normal,
+      .mascot[data-state="mood_check"] .face-normal,
+      .mascot[data-state="thinking"] .face-normal,
+      .mascot[data-state="gentle_reminder"] .face-normal,
+      .mascot[data-state="entering"] .face-normal,
+      .mascot[data-state="leaving"] .face-normal { opacity: 1; }
+      .mascot[data-state="sleeping"] .face-sleep,
+      .mascot[data-state="breathing"] .face-sleep,
+      .mascot[data-state="eye_rest"] .face-sleep { opacity: 1; }
+      .mascot[data-state="celebrating"] .face-happy,
+      .mascot[data-state="encouragement"] .face-happy { opacity: 1; }
+      .mascot[data-state="drinking_water"] .face-sip { opacity: 1; }
+
+      .mascot[data-state="sleeping"] .acc-zzz { opacity: 1; }
+      .mascot[data-state="drinking_water"] .acc-drop { opacity: 1; }
+      .mascot[data-state="celebrating"] .acc-spark { opacity: 1; }
+      .mascot[data-state="breathing"] .acc-halo { opacity: 0.7; }
+
+      .leaf-l { transform-origin: 40px 26px; animation: leafSwayL calc(3.2s * var(--speed)) ease-in-out infinite; }
+      .leaf-r { transform-origin: 40px 26px; animation: leafSwayR calc(3.2s * var(--speed)) ease-in-out infinite; }
+      .eyes-blink { transform-origin: 40px 44px; animation: eyeBlink 4.8s ease-in-out infinite; }
+      .ground-shadow { transform-origin: 40px 71px; animation: shadowPulse calc(3.2s * var(--speed)) ease-in-out infinite; }
+
+      /* All 17 CompanionState motions */
+      .mascot[data-state="idle"] { animation: breatheIdle calc(3.4s * var(--speed)) ease-in-out infinite; }
+      .mascot[data-state="waving"] { animation: wave calc(0.85s * var(--speed)) ease-in-out infinite; }
+      .mascot[data-state="sitting"] { animation: sit calc(3.6s * var(--speed)) ease-in-out infinite; }
+      .mascot[data-state="waking_up"] { animation: wakeup calc(1.3s * var(--speed)) ease-in-out infinite; }
+      .mascot[data-state="drinking_water"] { animation: sip calc(1.25s * var(--speed)) ease-in-out infinite; }
+      .mascot[data-state="stretching"] { animation: stretch calc(1.9s * var(--speed)) ease-in-out infinite; }
+      .mascot[data-state="breathing"] { animation: breath46 10s ease-in-out infinite; }
+      .mascot[data-state="eye_rest"] { animation: calmRest 3.6s ease-in-out infinite; }
+      .mascot[data-state="mood_check"] { animation: tilt calc(2.6s * var(--speed)) ease-in-out infinite; }
+      .mascot[data-state="celebrating"] { animation: bounce calc(0.68s * var(--speed)) ease-in-out infinite; }
+      .mascot[data-state="sleeping"] { animation: sleep calc(4.2s * var(--speed)) ease-in-out infinite; }
+      .mascot[data-state="walking"] { animation: walk calc(0.95s * var(--speed)) ease-in-out infinite; }
+      .mascot[data-state="thinking"] { animation: tilt calc(2.0s * var(--speed)) ease-in-out infinite; }
+      .mascot[data-state="encouragement"] { animation: bounce calc(1.05s * var(--speed)) ease-in-out infinite; }
+      .mascot[data-state="gentle_reminder"] { animation: pulse calc(1.9s * var(--speed)) ease-in-out infinite; }
+      .mascot[data-state="entering"] { animation: enter 0.6s ease-out both; }
+      .mascot[data-state="leaving"] { animation: leave 0.55s ease-in both; }
+
+      .reduced .mascot, .reduced .leaf-l, .reduced .leaf-r, .reduced .eyes-blink, .reduced .ground-shadow {
+        animation: none !important;
+      }
+
+      @keyframes leafSwayL { 0%,100%{transform:rotate(0)} 50%{transform:rotate(-7deg)} }
+      @keyframes leafSwayR { 0%,100%{transform:rotate(0)} 50%{transform:rotate(7deg)} }
+      @keyframes eyeBlink { 0%,92%,100%{transform:scaleY(1)} 95.5%{transform:scaleY(0.1)} }
+      @keyframes shadowPulse { 0%,100%{transform:scaleX(1);opacity:0.22} 50%{transform:scaleX(0.88);opacity:0.16} }
+      @keyframes breatheIdle { 0%,100%{transform:scale(var(--scale)) translateY(0)} 50%{transform:scale(var(--scale)) translateY(-4px) scaleY(1.02)} }
+      @keyframes wave { 0%,100%{transform:scale(var(--scale)) rotate(-8deg)} 50%{transform:scale(var(--scale)) rotate(9deg) translateY(-3px)} }
+      @keyframes sit { 0%,100%{transform:scale(var(--scale)) translateY(4px) scaleY(0.92)} 50%{transform:scale(var(--scale)) translateY(5px) scaleY(0.90)} }
+      @keyframes wakeup { 0%{transform:scale(var(--scale)) translateY(5px) rotate(-5deg)} 55%{transform:scale(var(--scale)) translateY(-6px) scaleY(1.06)} 100%{transform:scale(var(--scale)) translateY(0)} }
+      @keyframes sip { 0%,100%{transform:scale(var(--scale)) rotate(0)} 50%{transform:scale(var(--scale)) rotate(-10deg) translateY(-3px)} }
+      @keyframes stretch { 0%,100%{transform:scale(var(--scale)) scaleY(1)} 50%{transform:scale(var(--scale)) scaleY(1.13) scaleX(0.93) translateY(-5px)} }
+      /* 4s inhale (0->40%), 6s exhale (40->100%) */
+      @keyframes breath46 { 0%,100%{transform:scale(calc(var(--scale) * 0.93))} 40%{transform:scale(calc(var(--scale) * 1.13))} }
+      @keyframes calmRest { 0%,100%{transform:scale(var(--scale)) translateY(0)} 50%{transform:scale(var(--scale)) translateY(-2px)} }
+      @keyframes tilt { 0%,100%{transform:scale(var(--scale)) rotate(-4deg)} 50%{transform:scale(var(--scale)) rotate(4deg)} }
+      @keyframes bounce { 0%,100%{transform:scale(var(--scale)) translateY(0)} 45%{transform:scale(var(--scale)) translateY(-9px) scaleY(1.05)} }
+      @keyframes sleep { 0%,100%{transform:scale(var(--scale)) rotate(5deg) translateY(3px)} 50%{transform:scale(var(--scale)) rotate(5deg) translateY(6px) scaleY(0.96)} }
+      @keyframes walk { 0%,100%{transform:scale(var(--scale)) translateX(-4px) rotate(-3deg)} 50%{transform:scale(var(--scale)) translateX(4px) rotate(3deg)} }
+      @keyframes pulse { 0%,100%{transform:scale(var(--scale))} 50%{transform:scale(calc(var(--scale) * 1.05))} }
+      @keyframes enter { 0%{opacity:0;transform:scale(0.65) translateY(16px)} 100%{opacity:1;transform:scale(var(--scale)) translateY(0)} }
+      @keyframes leave { 0%{opacity:1;transform:scale(var(--scale))} 100%{opacity:0;transform:scale(0.7) translateY(12px)} }
 
       .ctx-menu {
-        position: fixed; right: 12px; bottom: 88px; z-index: 50;
-        display: none; flex-direction: column; min-width: 152px;
-        background: var(--surface); border: 1px solid var(--border);
-        border-radius: 10px; box-shadow: 0 10px 24px rgba(0,0,0,0.2); padding: 4px;
+        position: fixed;
+        right: 12px;
+        bottom: 94px;
+        z-index: 50;
+        display: none;
+        flex-direction: column;
+        min-width: 158px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        box-shadow: 0 10px 24px rgba(0, 0, 0, 0.2);
+        padding: 4px;
       }
       .ctx-menu.open { display: flex; }
       .ctx-item {
-        background: transparent; border: 0; text-align: left; padding: 6px 9px;
-        font-size: 12px; color: var(--ink); border-radius: 6px; cursor: pointer;
+        background: transparent; border: 0; text-align: left;
+        padding: 6px 9px; font-size: 11.5px; color: var(--ink);
+        border-radius: 6px; cursor: pointer;
       }
-      .ctx-item:hover { background: #efede7; }
-      .row { display: flex; gap: 6px; align-items: center; }
-
-      @keyframes float { 0%,100%{transform:scale(var(--scale)) translateY(0)} 50%{transform:scale(var(--scale)) translateY(-6px)} }
-      @keyframes wave { 0%,100%{transform:scale(var(--scale)) rotate(-10deg)} 50%{transform:scale(var(--scale)) rotate(12deg)} }
-      @keyframes sit { 0%,100%{transform:scale(var(--scale)) translateY(4px) scaleY(0.94)} 50%{transform:scale(var(--scale)) translateY(5px) scaleY(0.91)} }
-      @keyframes wakeup { 0%{transform:scale(var(--scale)) translateY(5px) rotate(-6deg)} 50%{transform:scale(var(--scale)) translateY(-8px) scaleY(1.08)} 100%{transform:scale(var(--scale)) translateY(0)} }
-      @keyframes sip { 0%,100%{transform:scale(var(--scale)) rotate(0)} 50%{transform:scale(var(--scale)) rotate(-14deg) translateY(-3px)} }
-      @keyframes stretch { 0%,100%{transform:scale(var(--scale)) scaleY(1)} 50%{transform:scale(var(--scale)) scaleY(1.16) translateY(-6px)} }
-      @keyframes breath { 0%,100%{transform:scale(calc(var(--scale) * 0.92))} 40%{transform:scale(calc(var(--scale) * 1.15))} }
-      @keyframes blink { 0%,90%,100%{opacity:1;transform:scale(var(--scale))} 95%{opacity:0.55;transform:scale(var(--scale))} }
-      @keyframes tilt { 0%,100%{transform:scale(var(--scale)) rotate(-5deg)} 50%{transform:scale(var(--scale)) rotate(5deg)} }
-      @keyframes bounce { 0%,100%{transform:scale(var(--scale)) translateY(0)} 50%{transform:scale(var(--scale)) translateY(-10px)} }
-      @keyframes sleep { 0%,100%{transform:scale(var(--scale)) rotate(6deg) translateY(2px)} 50%{transform:scale(var(--scale)) rotate(6deg) translateY(5px)} }
-      @keyframes walk { 0%,100%{transform:scale(var(--scale)) translateX(-4px) rotate(-3deg)} 50%{transform:scale(var(--scale)) translateX(4px) rotate(3deg)} }
-      @keyframes pulse { 0%,100%{transform:scale(var(--scale))} 50%{transform:scale(calc(var(--scale) * 1.08))} }
-      @keyframes enter { 0%{opacity:0;transform:scale(calc(var(--scale) * 0.6)) translateY(18px)} 100%{opacity:1;transform:scale(var(--scale)) translateY(0)} }
-      @keyframes leave { 0%{opacity:1;transform:scale(var(--scale))} 100%{opacity:0;transform:scale(calc(var(--scale) * 0.7)) translateY(14px)} }
-      @media (prefers-reduced-motion: reduce) { .mascot { animation: none !important; } }
+      .ctx-item:hover { background: #efece5; }
+      @media (prefers-reduced-motion: reduce) {
+        .mascot, .leaf-l, .leaf-r, .eyes-blink, .ground-shadow { animation: none !important; }
+      }
     </style>
   </head>
   <body>
     <div class="shell" id="shell">
-      <section class="panel" id="panel" aria-label="Sprout Wellness Panel">
+      <section class="panel" id="panel" aria-label="Sprout Wellness Reminder">
         <div class="panel-head">
           <span class="eyebrow" id="panelTitle">Reminder</span>
-          <button class="btn btn-sm btn-ghost" id="btnBack" style="display:none">← Back</button>
-          <button class="btn btn-sm btn-ghost" id="btnCollapse" title="Collapse">×</button>
+          <div class="row" style="gap:2px">
+            <button class="btn btn-sm btn-ghost" id="btnBack" style="display:none">Back</button>
+            <button class="btn btn-sm btn-ghost" id="btnCollapse" title="Collapse">×</button>
+          </div>
         </div>
 
+        <!-- Primary contextual reminder view -->
         <div id="viewMenu" style="display:flex;flex-direction:column;gap:8px">
-          <div class="reminder-hero" id="activePromptTitle">Did you drink a glass of water?</div>
-          <div class="status" id="toast" style="text-align:center">Gentle wellness check-in</div>
+          <div class="hero" id="activePromptTitle">Take a calm moment for yourself.</div>
+          <div class="status status-center" id="contextSub">Not signed in · local mode</div>
+          <div class="progress-track" id="waterBarWrap" style="display:none">
+            <div class="progress-fill" id="waterBarFill"></div>
+          </div>
           <div class="grid-3">
-            <button class="btn btn-primary btn-sm" data-water-ml="250">+250 ml</button>
+            <button class="btn btn-primary btn-sm" id="btnPrimaryAct">+250 ml</button>
             <button class="btn btn-sm" id="btnQuickSnooze">Snooze 15m</button>
             <button class="btn btn-sm" id="btnQuickNext">Next</button>
           </div>
@@ -256,97 +354,123 @@
             <button class="tab" data-go="breath">Breathe</button>
             <button class="tab" data-go="eye">Eye</button>
             <button class="tab" data-go="mood">Mood</button>
+            <button class="tab" data-go="meal">Meal</button>
+            <button class="tab" data-go="sleep">Sleep</button>
             <button class="tab" data-go="settings">Settings</button>
           </div>
         </div>
 
+        <!-- Water logging -->
         <div id="viewWater" style="display:none;flex-direction:column;gap:8px">
-          <div class="hint" id="waterTargetHint">Serving size (250 ml = 1 glass):</div>
+          <div class="status status-center" id="waterSummary">1 glass = 250 ml</div>
+          <div class="progress-track"><div class="progress-fill" id="waterViewFill"></div></div>
           <div class="grid-3">
-            <button class="btn btn-primary" data-water-ml="150">+150 ml</button>
-            <button class="btn btn-primary" data-water-ml="250">+250 ml</button>
-            <button class="btn btn-primary" data-water-ml="500">+500 ml</button>
+            <button class="btn btn-primary btn-sm" data-water-ml="150">+150 ml</button>
+            <button class="btn btn-primary btn-sm" data-water-ml="250">+250 ml</button>
+            <button class="btn btn-primary btn-sm" data-water-ml="500">+500 ml</button>
           </div>
           <div class="row">
             <input class="input" id="customWaterMl" type="number" min="50" max="2000" step="50" value="350" />
-            <button class="btn" id="btnLogCustomWater">Add ml</button>
+            <button class="btn btn-sm" id="btnLogCustomWater" style="white-space:nowrap">Log ml</button>
           </div>
-          <div class="grid-2">
-            <button class="btn btn-sm" id="btnWaterSnooze">Snooze 15m</button>
-            <button class="btn btn-sm" id="btnWaterDismiss">Dismiss</button>
-          </div>
-          <div class="status" id="waterStatus">Syncs with http://127.0.0.1:3000</div>
+          <div class="status status-center" id="waterStatus">Syncs when connected</div>
         </div>
 
-        <div id="viewReminder" style="display:none;flex-direction:column;gap:8px">
-          <div class="hint" id="reminderText">Gentle wellness check-in.</div>
-          <div class="grid-3">
-            <button class="btn btn-primary btn-sm" id="btnRemDone">Done</button>
-            <button class="btn btn-sm" id="btnRemSnooze">Snooze 15m</button>
-            <button class="btn btn-sm" id="btnRemDismiss">Dismiss</button>
-          </div>
-        </div>
-
-        <div id="viewTimer" style="display:none;flex-direction:column;gap:8px">
+        <!-- Guided timer (Stretch / Eye Rest / 4-6 Breathing) -->
+        <div id="viewTimer" style="display:none;flex-direction:column;gap:7px">
+          <span class="phase-pill" id="phasePill">Ready</span>
           <div class="timer" id="timerDisplay">00:30</div>
-          <div class="hint" id="timerHint">Follow Sprout gently.</div>
+          <div class="status status-center" id="timerHint">Follow Sprout gently.</div>
           <div class="grid-2">
-            <button class="btn btn-primary" id="btnTimerToggle">Start</button>
-            <button class="btn" id="btnTimerDone">Complete</button>
+            <button class="btn btn-primary btn-sm" id="btnTimerToggle">Start</button>
+            <button class="btn btn-sm" id="btnTimerDone">Complete</button>
           </div>
         </div>
 
+        <!-- Mood check-in -->
         <div id="viewMood" style="display:none;flex-direction:column;gap:7px">
-          <div class="hint">How are you feeling right now?</div>
+          <div class="status status-center">How are you feeling right now?</div>
           <div class="grid-3">
-            <button class="btn" data-mood="radiant">Radiant</button>
-            <button class="btn" data-mood="good">Good</button>
-            <button class="btn" data-mood="okay">Okay</button>
-            <button class="btn" data-mood="low">Low</button>
-            <button class="btn" data-mood="rough">Rough</button>
+            <button class="btn btn-sm" data-mood="radiant">Radiant</button>
+            <button class="btn btn-sm" data-mood="good">Good</button>
+            <button class="btn btn-sm" data-mood="okay">Okay</button>
+            <button class="btn btn-sm" data-mood="low">Low</button>
+            <button class="btn btn-sm" data-mood="rough">Rough</button>
           </div>
           <input class="input" id="moodNote" placeholder="Optional private note..." />
+          <div class="status status-center" id="moodStatus"></div>
         </div>
 
-        <div id="viewSettings" style="display:none;flex-direction:column;gap:7px">
-          <div class="eyebrow">Appearance & Window</div>
+        <!-- Meal / Sleep quick log -->
+        <div id="viewCheckin" style="display:none;flex-direction:column;gap:7px">
+          <div class="hero" id="checkinTitle">Meal break</div>
+          <input class="input" id="checkinNote" placeholder="Optional note..." />
           <div class="grid-3">
-            <button class="btn btn-sm" data-size="0.8">Small</button>
+            <button class="btn btn-primary btn-sm" id="btnCheckinDone">Done</button>
+            <button class="btn btn-sm" id="btnCheckinSnooze">Later 15m</button>
+            <button class="btn btn-sm" id="btnCheckinSkip">Skip</button>
+          </div>
+          <div class="status status-center" id="checkinStatus"></div>
+        </div>
+
+        <!-- Settings & Preferences -->
+        <div id="viewSettings" style="display:none;flex-direction:column;gap:7px">
+          <div class="eyebrow">Character & Motion</div>
+          <div class="grid-3">
+            <button class="btn btn-sm" data-size="0.82">Small</button>
             <button class="btn btn-sm" data-size="1">Normal</button>
-            <button class="btn btn-sm" data-size="1.2">Large</button>
+            <button class="btn btn-sm" data-size="1.18">Large</button>
+          </div>
+          <div class="row">
+            <span class="status" style="white-space:nowrap">Tone:</span>
+            <select class="input" id="selTone">
+              <option value="gentle">Gentle</option>
+              <option value="playful">Playful</option>
+              <option value="minimal">Minimal</option>
+            </select>
+            <select class="input" id="selIntensity">
+              <option value="calm">Calm</option>
+              <option value="lively">Lively</option>
+              <option value="off">Still</option>
+            </select>
           </div>
           <div class="grid-2">
-            <button class="btn btn-sm" id="btnTopToggle">Always on top: ON</button>
-            <button class="btn btn-sm" id="btnMotionToggle">Motion: ON</button>
+            <button class="btn btn-sm" id="btnTopToggle">On top: ON</button>
+            <button class="btn btn-sm" id="btnClickThrough">Click-through: OFF</button>
           </div>
-          <div class="eyebrow">Mute & Reminders</div>
+          <div class="eyebrow">Reminders & Quiet Hours</div>
           <div class="grid-3">
             <button class="btn btn-sm" data-mute="15">Mute 15m</button>
             <button class="btn btn-sm" data-mute="30">Mute 30m</button>
             <button class="btn btn-sm" data-mute="60">Mute 1h</button>
           </div>
           <div class="row">
-            <span class="status" style="white-space:nowrap">Interval (min):</span>
             <select class="input" id="selInterval">
-              <option value="30">30 min</option>
-              <option value="45">45 min</option>
-              <option value="60" selected>60 min</option>
-              <option value="90">90 min</option>
+              <option value="30">Every 30m</option>
+              <option value="45">Every 45m</option>
+              <option value="60">Every 60m</option>
+              <option value="90">Every 90m</option>
             </select>
+            <input class="input" id="quietStart" type="number" min="0" max="23" style="width:52px" title="Quiet start hour" />
+            <span class="status">–</span>
+            <input class="input" id="quietEnd" type="number" min="0" max="23" style="width:52px" title="Quiet end hour" />
           </div>
-          <div class="row">
-            <span class="status" style="white-space:nowrap">Quiet hrs:</span>
-            <input class="input" id="quietStart" type="number" min="0" max="23" value="22" title="Start hour (0-23)" />
-            <span class="status">to</span>
-            <input class="input" id="quietEnd" type="number" min="0" max="23" value="7" title="End hour (0-23)" />
+          <div class="row" style="flex-wrap:wrap;gap:8px">
+            <label class="toggle-chip"><input type="checkbox" id="catWater" checked /> Water</label>
+            <label class="toggle-chip"><input type="checkbox" id="catStretch" checked /> Stretch</label>
+            <label class="toggle-chip"><input type="checkbox" id="catEye" checked /> Eye</label>
+            <label class="toggle-chip"><input type="checkbox" id="catBreath" checked /> Breath</label>
+            <label class="toggle-chip"><input type="checkbox" id="catMood" checked /> Mood</label>
           </div>
-          <div class="status" id="muteStatus">Reminders active</div>
-          <div class="eyebrow">Account Sync (Year Craft)</div>
+          <div class="status" id="muteStatus">Active</div>
+          <div class="eyebrow">Year Craft Account</div>
           <input class="input" id="loginEmail" type="email" placeholder="Email" />
           <input class="input" id="loginPass" type="password" placeholder="Password" />
-          <button class="btn btn-primary btn-sm" id="btnLogin">Connect Account</button>
-          <div class="status" id="authStatus">Not connected</div>
-          <button class="btn btn-sm" id="btnQuit" style="color:#b43c32">Quit Companion</button>
+          <div class="grid-2">
+            <button class="btn btn-primary btn-sm" id="btnLogin">Sign in & sync</button>
+            <button class="btn btn-sm btn-danger" id="btnQuit">Quit Sprout</button>
+          </div>
+          <div class="status" id="authStatus">Local mode · not signed in</div>
         </div>
       </section>
 
@@ -355,297 +479,515 @@
         <button class="ctx-item" data-ctx="stretch">Stretch (30s)</button>
         <button class="ctx-item" data-ctx="breath">Breathe (4-6)</button>
         <button class="ctx-item" data-ctx="mute30">Mute 30 min</button>
-        <button class="ctx-item" data-ctx="open">Open Health Page</button>
-        <button class="ctx-item" data-ctx="quit" style="color:#b43c32">Quit Sprout</button>
+        <button class="ctx-item" data-ctx="open">Open Year Craft Health</button>
+        <button class="ctx-item" data-ctx="quit" style="color:#a64136">Quit Sprout</button>
       </div>
 
-      <div class="mascot-wrap" id="mascotWrap" title="Click to open · Drag to move · Right-click for menu">
-        <div class="thought-cloud" id="bubble">Sip water?</div>
-        <svg class="mascot" id="sproutSvg" data-state="idle" viewBox="0 0 64 64" width="80" height="80">
-          <circle cx="32" cy="36" r="19" fill="#2d5a43" />
-          <path class="sprout-leaf-l" d="M32 17 C24 8, 12 12, 16 22 C22 21, 28 20, 32 17 Z" fill="#6da588" />
-          <path class="sprout-leaf-r" d="M32 17 C40 8, 52 12, 48 22 C42 21, 36 20, 32 17 Z" fill="#528c6e" />
-          <circle cx="20" cy="39" r="3" fill="#e59a8a" opacity="0.45" />
-          <circle cx="44" cy="39" r="3" fill="#e59a8a" opacity="0.45" />
-          <g class="sprout-eyes">
-            <circle cx="25" cy="35" r="2.7" fill="#f7f6f2" />
-            <circle cx="39" cy="35" r="2.7" fill="#f7f6f2" />
+      <div class="stage" id="mascotStage" title="Hover for context · Click for reminder · Drag to move">
+        <div class="thought-cloud" id="bubble"></div>
+        <svg class="mascot" id="sproutSvg" data-state="idle" viewBox="0 0 80 80" width="84" height="84">
+          <defs>
+            <radialGradient id="sproutBody" cx="35%" cy="32%" r="70%">
+              <stop offset="0%" stop-color="#3f7759" />
+              <stop offset="68%" stop-color="#2d5a43" />
+              <stop offset="100%" stop-color="#204231" />
+            </radialGradient>
+            <linearGradient id="leafLight" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#86bf9e" />
+              <stop offset="100%" stop-color="#538f6f" />
+            </linearGradient>
+          </defs>
+          <!-- Soft ground shadow -->
+          <ellipse class="ground-shadow" cx="40" cy="71" rx="18" ry="4.5" fill="#18261f" />
+          <!-- Calm breathing halo (only in breathing state) -->
+          <circle class="acc-layer acc-halo" cx="40" cy="45" r="29" fill="none" stroke="#86bf9e" stroke-width="2" />
+          <!-- Veined botanical sprout leaves -->
+          <path d="M40 28 Q40 22 40 20" stroke="#42775b" stroke-width="2.6" stroke-linecap="round" fill="none" />
+          <g class="leaf-l">
+            <path d="M40 25 C28 12, 14 17, 20 29 C28 29, 35 27, 40 25 Z" fill="url(#leafLight)" />
+            <path d="M38 24 C31 21, 26 22, 23 25" stroke="#2d5a43" stroke-width="1" stroke-linecap="round" opacity="0.45" fill="none" />
           </g>
-          <path d="M27 42 Q32 46 37 42" fill="none" stroke="#f7f6f2" stroke-width="2.4" stroke-linecap="round" />
+          <g class="leaf-r">
+            <path d="M40 25 C52 12, 66 17, 60 29 C52 29, 45 27, 40 25 Z" fill="#528c6e" />
+            <path d="M42 24 C49 21, 54 22, 57 25" stroke="#204231" stroke-width="1" stroke-linecap="round" opacity="0.4" fill="none" />
+          </g>
+          <!-- Body -->
+          <ellipse cx="40" cy="46" rx="22" ry="21" fill="url(#sproutBody)" />
+          <!-- Soft rosy cheeks -->
+          <ellipse cx="26.5" cy="49" rx="3.4" ry="2" fill="#e59a8a" opacity="0.42" />
+          <ellipse cx="53.5" cy="49" rx="3.4" ry="2" fill="#e59a8a" opacity="0.42" />
+
+          <!-- Face: Normal (with natural blink) -->
+          <g class="face-layer face-normal">
+            <g class="eyes-blink">
+              <circle cx="32" cy="44" r="3" fill="#f8f6f1" />
+              <circle cx="48" cy="44" r="3" fill="#f8f6f1" />
+              <circle cx="32.9" cy="43.1" r="1" fill="#204231" />
+              <circle cx="48.9" cy="43.1" r="1" fill="#204231" />
+            </g>
+            <path d="M34 51.5 Q40 56 46 51.5" fill="none" stroke="#f8f6f1" stroke-width="2.4" stroke-linecap="round" />
+          </g>
+          <!-- Face: Sleep / Breathing / Eye Rest -->
+          <g class="face-layer face-sleep">
+            <path d="M28.5 44 Q32 47 35.5 44" fill="none" stroke="#f8f6f1" stroke-width="2.2" stroke-linecap="round" />
+            <path d="M44.5 44 Q48 47 51.5 44" fill="none" stroke="#f8f6f1" stroke-width="2.2" stroke-linecap="round" />
+            <path d="M36 52 Q40 54 44 52" fill="none" stroke="#f8f6f1" stroke-width="2" stroke-linecap="round" />
+          </g>
+          <!-- Face: Celebrating / Encouragement -->
+          <g class="face-layer face-happy">
+            <path d="M28.5 45 Q32 40.5 35.5 45" fill="none" stroke="#f8f6f1" stroke-width="2.3" stroke-linecap="round" />
+            <path d="M44.5 45 Q48 40.5 51.5 45" fill="none" stroke="#f8f6f1" stroke-width="2.3" stroke-linecap="round" />
+            <path d="M33 50.5 Q40 57.5 47 50.5" fill="none" stroke="#f8f6f1" stroke-width="2.5" stroke-linecap="round" />
+          </g>
+          <!-- Face: Drinking water -->
+          <g class="face-layer face-sip">
+            <circle cx="32" cy="44" r="2.8" fill="#f8f6f1" />
+            <circle cx="48" cy="44" r="2.8" fill="#f8f6f1" />
+            <circle cx="40" cy="52.5" r="2.4" fill="#f8f6f1" />
+          </g>
+
+          <!-- Accessories (zero emojis — pure vector) -->
+          <g class="acc-layer acc-drop" fill="#7fc1df">
+            <path d="M62 28 C58 34, 58 39, 62 39 C66 39, 66 34, 62 28 Z" />
+          </g>
+          <g class="acc-layer acc-zzz" fill="#5b7a6b" font-size="9" font-weight="700" font-family="Segoe UI, sans-serif">
+            <text x="58" y="30">z</text>
+            <text x="64" y="22" font-size="7">z</text>
+          </g>
+          <g class="acc-layer acc-spark" stroke="#d8a84e" stroke-width="1.8" stroke-linecap="round">
+            <path d="M14 26 v6 M11 29 h6" />
+            <path d="M66 24 v6 M63 27 h6" />
+          </g>
         </svg>
       </div>
     </div>
 
     <script>
       const invoke = (cmd, args) => window.__TAURI__?.core?.invoke(cmd, args);
+      const listen = (ev, cb) => window.__TAURI__?.event?.listen(ev, cb);
       const API = "http://127.0.0.1:3000";
+      const PREFS_KEY = "yearcraft_sprout_prefs_v2";
+      const QUEUE_KEY = "yearcraft_sprout_queue_v1";
+
       const shell = document.getElementById("shell");
       const svg = document.getElementById("sproutSvg");
       const bubble = document.getElementById("bubble");
-      const toast = document.getElementById("toast");
-      const wrap = document.getElementById("mascotWrap");
+      const stage = document.getElementById("mascotStage");
       const ctxMenu = document.getElementById("ctxMenu");
-      const views = ["Menu", "Water", "Timer", "Mood", "Reminder", "Settings"];
+      const views = ["Menu", "Water", "Timer", "Mood", "Checkin", "Settings"];
+
+      const defaultPrefs = {
+        size: 1,
+        tone: "gentle",
+        intensity: "calm",
+        alwaysOnTop: true,
+        clickThrough: false,
+        intervalMin: 60,
+        quietStart: 22,
+        quietEnd: 7,
+        mutedUntil: 0,
+        cats: { water: true, stretch: true, eye: true, breath: true, mood: true },
+        pos: null
+      };
+      let prefs = { ...defaultPrefs, ...JSON.parse(localStorage.getItem(PREFS_KEY) || "{}") };
+      prefs.cats = { ...defaultPrefs.cats, ...(prefs.cats || {}) };
+      const savePrefs = () => localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+
       let expanded = false;
-      let alwaysOnTop = true;
-      let reduced = false;
       let timerId = null;
       let timerLeft = 30;
-      let activeKind = "stretch";
-      let mutedUntil = 0;
-      let intervalMin = 60;
-      let quietStart = 22;
-      let quietEnd = 7;
+      let activeKind = "hydration";
       let reminderCycleIdx = 0;
       let reminderTimer = null;
+      let idleTimer = null;
       let cloudHideTimer = null;
+      let signedIn = false;
+      let waterGlasses = null;
+      let waterGoal = 8;
 
-      const REMINDERS = [
-        { kind: "hydration", state: "drinking_water", label: "Hydration", text: "Did you drink a glass of water?" },
-        { kind: "stretch", state: "stretching", label: "Stretch Break", text: "Stand up and roll your shoulders for 30 seconds." },
-        { kind: "eye_rest", state: "eye_rest", label: "Eye Rest", text: "Look 20 feet away for 20 seconds." },
-        { kind: "breathing", state: "breathing", label: "Breathing Pause", text: "Take 3 slow breaths: inhale 4s, exhale 6s." },
-        { kind: "mood_check", state: "mood_check", label: "Mood Check-In", text: "Quick pause — how are you feeling?" }
-      ];
+      const todayIso = () => new Date().toISOString().slice(0, 10);
+      const inQuietHours = () => {
+        const h = new Date().getHours();
+        return prefs.quietStart > prefs.quietEnd
+          ? (h >= prefs.quietStart || h < prefs.quietEnd)
+          : (h >= prefs.quietStart && h < prefs.quietEnd);
+      };
+      const timeGreeting = () => {
+        const h = new Date().getHours();
+        if (h >= 4 && h < 12) return "Good morning";
+        if (h >= 12 && h < 17) return "Good afternoon";
+        if (h >= 17 && h < 21) return "Good evening";
+        return "Quiet night";
+      };
 
       const setState = (s, msg, sticky = false) => {
         svg.setAttribute("data-state", s);
         if (msg) {
           bubble.textContent = msg;
           clearTimeout(cloudHideTimer);
-          bubble.classList.add("show");
-          if (!sticky) {
-            cloudHideTimer = setTimeout(() => bubble.classList.remove("show"), 3200);
-          }
+          if (!expanded) bubble.classList.add("show");
+          if (!sticky) cloudHideTimer = setTimeout(() => bubble.classList.remove("show"), 3200);
         }
       };
 
-      const showView = (name, title) => {
+      function applyPrefs() {
+        document.documentElement.style.setProperty("--scale", String(prefs.size));
+        document.documentElement.style.setProperty("--speed", prefs.intensity === "lively" ? "0.72" : "1");
+        shell.classList.toggle("reduced", prefs.intensity === "off");
+        document.getElementById("selTone").value = prefs.tone;
+        document.getElementById("selIntensity").value = prefs.intensity;
+        document.getElementById("selInterval").value = String(prefs.intervalMin);
+        document.getElementById("quietStart").value = String(prefs.quietStart);
+        document.getElementById("quietEnd").value = String(prefs.quietEnd);
+        document.getElementById("btnTopToggle").textContent = "On top: " + (prefs.alwaysOnTop ? "ON" : "OFF");
+        document.getElementById("btnClickThrough").textContent = "Click-through: " + (prefs.clickThrough ? "ON" : "OFF");
+        document.getElementById("catWater").checked = !!prefs.cats.water;
+        document.getElementById("catStretch").checked = !!prefs.cats.stretch;
+        document.getElementById("catEye").checked = !!prefs.cats.eye;
+        document.getElementById("catBreath").checked = !!prefs.cats.breath;
+        document.getElementById("catMood").checked = !!prefs.cats.mood;
+        updateMuteStatus();
+        invoke("set_always_on_top", { enabled: prefs.alwaysOnTop }).catch(() => {});
+      }
+
+      function updateMuteStatus() {
+        const leftMs = prefs.mutedUntil - Date.now();
+        const q = JSON.parse(localStorage.getItem(QUEUE_KEY) || "[]").length;
+        const qNote = q > 0 ? ` · ${q} queued offline` : "";
+        document.getElementById("muteStatus").textContent = leftMs > 0
+          ? `Muted (${Math.ceil(leftMs / 60000)}m left)${qNote}`
+          : (inQuietHours() ? `Quiet hours active${qNote}` : `Reminders active${qNote}`);
+      }
+
+      function composeContextPrompt(kind) {
+        if (kind === "hydration") {
+          if (signedIn && waterGlasses !== null) {
+            const pct = Math.round((waterGlasses / Math.max(1, waterGoal)) * 100);
+            if (pct >= 100) return "Hydration goal reached today. Keep feeling steady.";
+            if (pct >= 75) return `You've reached ${pct}% of today's water goal. One more glass?`;
+            return `${waterGlasses} of ${waterGoal} glasses today (${pct}%). Ready for a sip?`;
+          }
+          return prefs.tone === "playful"
+            ? "Quick pause for a glass of water?"
+            : prefs.tone === "minimal"
+              ? "Water check-in."
+              : "Would you like a glass of water?";
+        }
+        if (kind === "stretch") return prefs.tone === "minimal" ? "Stretch for 30s." : "Roll your shoulders and stand for 30 seconds.";
+        if (kind === "eye_rest") return "Rest your eyes on something 20 feet away for 20 seconds.";
+        if (kind === "breathing") return "Three slow breaths: inhale 4s, exhale 6s.";
+        if (kind === "mood_check") return prefs.tone === "playful" ? "Quick vibe check — how are you?" : "How are you feeling right now?";
+        return "Take a gentle pause.";
+      }
+
+      function updateWaterBars() {
+        const barWrap = document.getElementById("waterBarWrap");
+        const barFill = document.getElementById("waterBarFill");
+        const viewFill = document.getElementById("waterViewFill");
+        const sum = document.getElementById("waterSummary");
+        if (signedIn && waterGlasses !== null) {
+          const pct = Math.min(100, Math.round((waterGlasses / Math.max(1, waterGoal)) * 100));
+          barWrap.style.display = "block";
+          barFill.style.width = `${pct}%`;
+          viewFill.style.width = `${pct}%`;
+          sum.textContent = `${waterGlasses} / ${waterGoal} glasses (${waterGlasses * 250} ml · ${pct}%)`;
+          document.getElementById("contextSub").textContent = `${timeGreeting()} · synced (${pct}% water)`;
+        } else {
+          barWrap.style.display = "none";
+          viewFill.style.width = "0%";
+          sum.textContent = "1 glass = 250 ml · sign in to sync";
+          document.getElementById("contextSub").textContent = `${timeGreeting()} · local mode`;
+        }
+      }
+
+      function hoverThought() {
+        if (inQuietHours()) return "Quiet hours · rest well";
+        if (Date.now() < prefs.mutedUntil) return `Muted · ${Math.ceil((prefs.mutedUntil - Date.now()) / 60000)}m left`;
+        if (signedIn && waterGlasses !== null) {
+          const pct = Math.round((waterGlasses / Math.max(1, waterGoal)) * 100);
+          return pct >= 100 ? "Water goal complete" : `${waterGlasses}/${waterGoal} glasses today`;
+        }
+        return `${timeGreeting()}`;
+      }
+
+      // Offline queue (never drops user wellness logs)
+      function queueOp(op) {
+        const q = JSON.parse(localStorage.getItem(QUEUE_KEY) || "[]");
+        q.push({ ...op, ts: Date.now() });
+        localStorage.setItem(QUEUE_KEY, JSON.stringify(q.slice(-40)));
+        updateMuteStatus();
+      }
+      async function flushQueue() {
+        const q = JSON.parse(localStorage.getItem(QUEUE_KEY) || "[]");
+        if (!q.length) return;
+        const remain = [];
+        for (const op of q) {
+          try {
+            const res = await fetch(`${API}${op.path}`, {
+              method: op.method, credentials: "include",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(op.body)
+            });
+            if (!res.ok) remain.push(op);
+          } catch (_) { remain.push(op); }
+        }
+        localStorage.setItem(QUEUE_KEY, JSON.stringify(remain));
+        updateMuteStatus();
+      }
+
+      async function syncState() {
+        try {
+          const [hRes, tRes] = await Promise.all([
+            fetch(`${API}/api/health-logs?date=${todayIso()}`, { credentials: "include" }),
+            fetch(`${API}/api/preferences/targets`, { credentials: "include" })
+          ]);
+          if (hRes.ok) {
+            signedIn = true;
+            const h = await hRes.json();
+            waterGlasses = typeof h.water_glasses === "number" ? h.water_glasses : 0;
+            if (tRes.ok) {
+              const t = await tRes.json();
+              if (typeof t.water_glasses === "number" && t.water_glasses > 0) waterGoal = t.water_glasses;
+            }
+            document.getElementById("authStatus").textContent = "Synced with Year Craft";
+            await flushQueue();
+          } else {
+            signedIn = false;
+            document.getElementById("authStatus").textContent = "Sign in to sync across devices";
+          }
+        } catch (_) {
+          signedIn = false;
+          document.getElementById("authStatus").textContent = "Server offline · queued locally";
+        }
+        updateWaterBars();
+      }
+
+      function showView(name, title) {
         views.forEach((v) => {
           document.getElementById("view" + v).style.display = v === name ? "flex" : "none";
         });
-        document.getElementById("panelTitle").textContent = title || "Quick Actions";
+        document.getElementById("panelTitle").textContent = title || "Reminder";
         document.getElementById("btnBack").style.display = name === "Menu" ? "none" : "inline-block";
-      };
+      }
 
-      const toggleExpand = async (next) => {
+      async function toggleExpand(next) {
         expanded = next;
         shell.classList.toggle("expanded", expanded);
         if (expanded) {
           bubble.classList.remove("show");
-          showView("Menu", "Quick Actions");
+          document.getElementById("activePromptTitle").textContent = composeContextPrompt(activeKind);
+          updateWaterBars();
+          showView("Menu", activeKind === "hydration" ? "Hydration" : "Reminder");
         }
         try { await invoke("set_expanded", { expanded }); } catch (_) {}
+      }
+
+      function enabledReminderKinds() {
+        const list = [];
+        if (prefs.cats.water) list.push("hydration");
+        if (prefs.cats.stretch) list.push("stretch");
+        if (prefs.cats.eye) list.push("eye_rest");
+        if (prefs.cats.breath) list.push("breathing");
+        if (prefs.cats.mood) list.push("mood_check");
+        return list.length ? list : ["hydration"];
+      }
+
+      const KIND_STATE = {
+        hydration: "drinking_water", stretch: "stretching", eye_rest: "eye_rest",
+        breathing: "breathing", mood_check: "mood_check", meal: "gentle_reminder", bedtime: "sleeping"
+      };
+      const KIND_LABEL = {
+        hydration: "Hydration", stretch: "Stretch Break", eye_rest: "Eye Rest",
+        breathing: "4-6 Breathing", mood_check: "Mood Check-In", meal: "Meal Break", bedtime: "Wind Down"
       };
 
-      function inQuietHours() {
-        const h = new Date().getHours();
-        return quietStart > quietEnd ? (h >= quietStart || h < quietEnd) : (h >= quietStart && h < quietEnd);
+      function showNextPrompt() {
+        const kinds = enabledReminderKinds();
+        const k = kinds[reminderCycleIdx % kinds.length];
+        reminderCycleIdx += 1;
+        activeKind = k;
+        document.getElementById("activePromptTitle").textContent = composeContextPrompt(k);
+        document.getElementById("panelTitle").textContent = KIND_LABEL[k] || "Reminder";
+        const actBtn = document.getElementById("btnPrimaryAct");
+        actBtn.textContent = k === "hydration" ? "+250 ml" : k === "mood_check" ? "Check in" : "Start";
+        setState(KIND_STATE[k] || "idle");
       }
 
       function scheduleNextReminder() {
         clearTimeout(reminderTimer);
-        reminderTimer = setTimeout(() => {
-          const now = Date.now();
-          if (now < mutedUntil) return scheduleNextReminder();
+        reminderTimer = setTimeout(async () => {
+          if (Date.now() < prefs.mutedUntil) return scheduleNextReminder();
           if (inQuietHours()) {
-            setState("sleeping", "Quiet hrs");
+            setState("sleeping");
             return scheduleNextReminder();
           }
-          const r = REMINDERS[reminderCycleIdx % REMINDERS.length];
-          reminderCycleIdx += 1;
-          activeKind = r.kind;
-          document.getElementById("reminderText").textContent = r.text;
-          setState(r.state, r.label, true);
-          toggleExpand(true).then(() => showView("Reminder", r.label));
+          await syncState();
+          showNextPrompt();
+          setState(KIND_STATE[activeKind], composeContextPrompt(activeKind), true);
+          await toggleExpand(true);
           scheduleNextReminder();
-        }, Math.max(15, intervalMin) * 60 * 1000);
+        }, Math.max(15, prefs.intervalMin) * 60 * 1000);
       }
-      scheduleNextReminder();
 
-      // Gentle greeting thought-cloud on startup, then fades so Sprout stays clean
-      setTimeout(() => setState("waving", "Hi! Ready?"), 600);
-      setTimeout(() => { if (!expanded) setState("idle"); }, 4000);
+      // Organic varied idle behaviors (never robotic)
+      function scheduleIdleBehavior() {
+        clearTimeout(idleTimer);
+        idleTimer = setTimeout(() => {
+          if (!expanded && prefs.intensity !== "off") {
+            if (inQuietHours()) {
+              setState("sleeping");
+            } else {
+              const pool = ["idle", "idle", "sitting", "thinking", "walking"];
+              setState(pool[Math.floor(Math.random() * pool.length)]);
+            }
+          }
+          scheduleIdleBehavior();
+        }, 28000 + Math.floor(Math.random() * 24000));
+      }
 
-      // Rotate subtle hover thoughts
-      const HOVER_THOUGHTS = ["Sip water?", "Stretch 30s?", "Breathe 4-6?", "Check mood?"];
-      let hoverIdx = 0;
-      wrap.addEventListener("pointerenter", () => {
-        if (!expanded) {
-          bubble.textContent = HOVER_THOUGHTS[hoverIdx % HOVER_THOUGHTS.length];
-          hoverIdx += 1;
+      async function logEvent(kind, action) {
+        const payload = { kind, action };
+        try {
+          const res = await fetch(`${API}/api/wellness/events`, {
+            method: "POST", credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+          });
+          if (!res.ok) queueOp({ path: "/api/wellness/events", method: "POST", body: payload });
+        } catch (_) {
+          queueOp({ path: "/api/wellness/events", method: "POST", body: payload });
         }
-      });
+      }
 
-      // Right-click context menu
-      wrap.addEventListener("contextmenu", (e) => {
+      async function logWaterMl(ml) {
+        const addGlasses = Math.max(1, Math.round(ml / 250));
+        const next = Math.min(30, (waterGlasses ?? 0) + addGlasses);
+        setState("drinking_water", `+${ml} ml`);
+        const body = { logged_on: todayIso(), water_glasses: next };
+        try {
+          const res = await fetch(`${API}/api/health-logs/water`, {
+            method: "PUT", credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body)
+          });
+          if (res.ok) {
+            waterGlasses = next;
+            updateWaterBars();
+            const reached = waterGlasses >= waterGoal;
+            document.getElementById("waterStatus").textContent = reached
+              ? "Daily hydration goal reached."
+              : `Saved +${ml} ml (${waterGlasses}/${waterGoal} glasses)`;
+            setState(reached ? "celebrating" : "encouragement", reached ? "Goal reached!" : `${waterGlasses}/${waterGoal} glasses`);
+            logEvent("hydration", "completed");
+            setTimeout(() => { if (expanded) toggleExpand(false); }, 1100);
+          } else {
+            queueOp({ path: "/api/health-logs/water", method: "PUT", body });
+            document.getElementById("waterStatus").textContent = "Queued — sign in under Settings to sync.";
+          }
+        } catch (_) {
+          queueOp({ path: "/api/health-logs/water", method: "PUT", body });
+          document.getElementById("waterStatus").textContent = "Offline — queued for sync.";
+        }
+      }
+
+      function startTimerView(kind, secs, hint) {
+        clearInterval(timerId); timerId = null;
+        activeKind = kind; timerLeft = secs;
+        const fmt = (s) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+        document.getElementById("timerDisplay").textContent = fmt(secs);
+        document.getElementById("timerHint").textContent = hint;
+        document.getElementById("phasePill").textContent = kind === "breathing" ? "Inhale 4s · Exhale 6s" : "Ready";
+        document.getElementById("btnTimerToggle").textContent = "Start";
+        setState(KIND_STATE[kind] || "idle");
+        showView("Timer", KIND_LABEL[kind] || "Timer");
+      }
+
+      // Wire interactions
+      stage.addEventListener("pointerenter", () => {
+        if (!expanded) bubble.textContent = hoverThought();
+      });
+      stage.addEventListener("contextmenu", (e) => {
         e.preventDefault();
         ctxMenu.classList.toggle("open");
       });
       document.addEventListener("click", (e) => {
         if (!ctxMenu.contains(e.target)) ctxMenu.classList.remove("open");
       });
-      document.querySelectorAll("[data-ctx]").forEach((item) => {
-        item.onclick = () => {
-          ctxMenu.classList.remove("open");
-          const act = item.getAttribute("data-ctx");
-          if (act === "open") return invoke("open_yearcraft");
-          if (act === "quit") return invoke("quit_companion");
-          if (act === "mute30") {
-            mutedUntil = Date.now() + 30 * 60 * 1000;
-            setState("sitting", "Muted 30m");
-            document.getElementById("muteStatus").textContent = "Muted for 30 min";
-            return;
-          }
-          toggleExpand(true).then(() => {
-            if (act === "water") { setState("drinking_water", "Hydrate!"); showView("Water", "Hydration"); }
-            if (act === "stretch") startTimerView("stretch", 30, "Roll your shoulders & stand tall.");
-            if (act === "breath") startTimerView("breathing", 60, "Inhale 4 seconds, exhale 6 seconds.");
-          });
-        };
-      });
 
-      // Distinguish single-click vs drag so moving Sprout never accidentally toggles the menu
       let downX = 0, downY = 0, dragged = false;
-      wrap.addEventListener("pointerdown", (e) => {
+      stage.addEventListener("pointerdown", (e) => {
         if (e.button !== 0) return;
         downX = e.screenX; downY = e.screenY; dragged = false;
       });
-      wrap.addEventListener("pointermove", (e) => {
+      stage.addEventListener("pointermove", (e) => {
         if (e.buttons !== 1) return;
         if (!dragged && Math.hypot(e.screenX - downX, e.screenY - downY) > 6) {
           dragged = true;
           invoke("start_drag").catch(() => {});
         }
       });
-      wrap.addEventListener("click", (e) => {
-        if (!dragged && Math.hypot(e.screenX - downX, e.screenY - downY) <= 6) {
-          toggleExpand(!expanded);
+      stage.addEventListener("pointerup", () => {
+        if (dragged) {
+          setTimeout(async () => {
+            try {
+              const pos = await invoke("get_position");
+              if (Array.isArray(pos)) { prefs.pos = pos; savePrefs(); }
+            } catch (_) {}
+          }, 120);
         }
+      });
+      stage.addEventListener("click", () => {
+        if (!dragged) toggleExpand(!expanded);
       });
 
       document.getElementById("btnCollapse").onclick = () => toggleExpand(false);
       document.getElementById("btnBack").onclick = () => {
         clearInterval(timerId); timerId = null;
         setState("idle");
-        showView("Menu", "Quick Actions");
+        showView("Menu", KIND_LABEL[activeKind] || "Reminder");
       };
-      const btnOpenWeb = document.getElementById("btnOpenWeb");
-      if (btnOpenWeb) btnOpenWeb.onclick = () => invoke("open_yearcraft");
-      document.getElementById("btnQuit").onclick = () => invoke("quit_companion");
+      document.getElementById("btnPrimaryAct").onclick = () => {
+        if (activeKind === "hydration") return logWaterMl(250);
+        if (activeKind === "mood_check") return showView("Mood", "Mood Check-In");
+        if (activeKind === "stretch") return startTimerView("stretch", 30, "Stand tall and roll your shoulders slowly.");
+        if (activeKind === "eye_rest") return startTimerView("eye_rest", 20, "Soften your gaze 20 feet away.");
+        if (activeKind === "breathing") return startTimerView("breathing", 60, "Follow Sprout's rhythm.");
+      };
       document.getElementById("btnQuickSnooze").onclick = () => {
-        mutedUntil = Date.now() + 15 * 60 * 1000;
-        logEvent(activeKind || "hydration", "snoozed");
+        prefs.mutedUntil = Date.now() + 15 * 60 * 1000;
+        savePrefs(); updateMuteStatus();
+        logEvent(activeKind, "snoozed");
         setState("sitting", "Snoozed 15m");
         toggleExpand(false);
       };
-      document.getElementById("btnQuickNext").onclick = () => {
-        const r = REMINDERS[reminderCycleIdx % REMINDERS.length];
-        reminderCycleIdx += 1;
-        activeKind = r.kind;
-        document.getElementById("activePromptTitle").textContent = r.text;
-        document.getElementById("panelTitle").textContent = r.label;
-        setState(r.state);
-      };
+      document.getElementById("btnQuickNext").onclick = showNextPrompt;
 
-      // Navigation buttons
       document.querySelectorAll("[data-go]").forEach((btn) => {
         btn.onclick = () => {
           const dest = btn.getAttribute("data-go");
-          if (dest === "water") { setState("drinking_water", "Hydrate!"); showView("Water", "Hydration"); }
-          if (dest === "mood") { setState("mood_check", "Check in"); showView("Mood", "Mood Check-In"); }
+          if (dest === "water") { setState("drinking_water"); showView("Water", "Hydration"); }
+          if (dest === "stretch") startTimerView("stretch", 30, "Stand tall and roll your shoulders slowly.");
+          if (dest === "eye") startTimerView("eye_rest", 20, "Soften your gaze 20 feet away.");
+          if (dest === "breath") startTimerView("breathing", 60, "Follow Sprout's rhythm.");
+          if (dest === "mood") { setState("mood_check"); showView("Mood", "Mood Check-In"); }
           if (dest === "meal") {
             activeKind = "meal";
-            document.getElementById("reminderText").textContent = "Have you taken a nourishing meal break?";
-            setState("gentle_reminder", "Meal break");
-            showView("Reminder", "Meal Reminder");
+            document.getElementById("checkinTitle").textContent = "Have you had a nourishing meal break?";
+            document.getElementById("checkinStatus").textContent = "";
+            setState("gentle_reminder");
+            showView("Checkin", "Meal Break");
           }
           if (dest === "sleep") {
             activeKind = "bedtime";
-            document.getElementById("reminderText").textContent = "Time to wind down and rest well tonight.";
-            setState("sleeping", "Rest well");
-            showView("Reminder", "Sleep / Wind Down");
+            document.getElementById("checkinTitle").textContent = "Ready to wind down and rest?";
+            document.getElementById("checkinStatus").textContent = "";
+            setState("sleeping");
+            showView("Checkin", "Sleep / Wind Down");
           }
-          if (dest === "settings") { setState("thinking", "Settings"); showView("Settings", "Settings"); }
-          if (dest === "stretch") startTimerView("stretch", 30, "Roll your shoulders & stand tall.");
-          if (dest === "eye") startTimerView("eye_rest", 20, "Look 20 feet away to rest your eyes.");
-          if (dest === "breath") startTimerView("breathing", 60, "Inhale 4 seconds, exhale 6 seconds.");
+          if (dest === "settings") { setState("thinking"); showView("Settings", "Settings"); }
         };
       });
 
-      function startTimerView(kind, secs, hint) {
-        clearInterval(timerId); timerId = null;
-        activeKind = kind; timerLeft = secs;
-        document.getElementById("timerDisplay").textContent = "00:" + String(secs).padStart(2, "0");
-        document.getElementById("timerHint").textContent = hint;
-        document.getElementById("btnTimerToggle").textContent = "Start";
-        setState(kind === "stretch" ? "stretching" : kind, "Ready");
-        showView("Timer", kind === "stretch" ? "Stretching" : kind === "eye_rest" ? "Eye Rest" : "4-6 Breathing");
-      }
-
-      document.getElementById("btnTimerToggle").onclick = () => {
-        if (timerId) {
-          clearInterval(timerId); timerId = null;
-          document.getElementById("btnTimerToggle").textContent = "Resume";
-          return;
-        }
-        document.getElementById("btnTimerToggle").textContent = "Pause";
-        timerId = setInterval(() => {
-          timerLeft = Math.max(0, timerLeft - 1);
-          const m = String(Math.floor(timerLeft / 60)).padStart(2, "0");
-          const s = String(timerLeft % 60).padStart(2, "0");
-          document.getElementById("timerDisplay").textContent = `${m}:${s}`;
-          if (timerLeft === 0) {
-            clearInterval(timerId); timerId = null;
-            setState("celebrating", "Great job!");
-            logEvent(activeKind, "completed");
-          }
-        }, 1000);
-      };
-
-      document.getElementById("btnTimerDone").onclick = () => {
-        clearInterval(timerId); timerId = null;
-        setState("celebrating", "Completed!");
-        logEvent(activeKind, "completed");
-        setTimeout(() => showView("Menu", "Quick Actions"), 900);
-      };
-
-      async function logEvent(kind, action) {
-        try {
-          await fetch(`${API}/api/wellness/events`, {
-            method: "POST", credentials: "include",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ kind, action })
-          });
-        } catch (_) {}
-      }
-
-      // Log water directly to Year Craft backend (250 ml = 1 glass)
-      async function logWaterMl(ml) {
-        const today = new Date().toISOString().slice(0, 10);
-        setState("drinking_water", `+${ml} ml`);
-        try {
-          const curRes = await fetch(`${API}/api/health-logs?date=${today}`, { credentials: "include" });
-          const curJson = curRes.ok ? await curRes.json() : null;
-          const curGlasses = (curJson && curJson.water_glasses) || 0;
-          const addGlasses = Math.max(1, Math.round(ml / 250));
-          const next = Math.min(30, curGlasses + addGlasses);
-          const save = await fetch(`${API}/api/health-logs/water`, {
-            method: "PUT", credentials: "include",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ logged_on: today, water_glasses: next })
-          });
-          document.getElementById("waterStatus").textContent = save.ok
-            ? `Saved +${ml} ml · Today: ${next} glasses (${next * 250} ml) ✓`
-            : "Sign in under Settings to sync.";
-          if (save.ok) {
-            setState("celebrating", `${next * 250} ml!`);
-            logEvent("hydration", "completed");
-          }
-        } catch (_) {
-          document.getElementById("waterStatus").textContent = "Server offline — retry later.";
-        }
-      }
       document.querySelectorAll("[data-water-ml]").forEach((btn) => {
         btn.onclick = () => logWaterMl(Number(btn.getAttribute("data-water-ml")));
       });
@@ -653,89 +995,124 @@
         const ml = Math.min(2000, Math.max(50, Number(document.getElementById("customWaterMl").value) || 250));
         logWaterMl(ml);
       };
-      document.getElementById("btnWaterSnooze").onclick = () => {
-        mutedUntil = Date.now() + 15 * 60 * 1000;
-        logEvent("hydration", "snoozed");
-        setState("sitting", "Snoozed 15m");
-        showView("Menu", "Quick Actions");
+
+      document.getElementById("btnTimerToggle").onclick = () => {
+        if (timerId) {
+          clearInterval(timerId); timerId = null;
+          document.getElementById("btnTimerToggle").textContent = "Resume";
+          document.getElementById("phasePill").textContent = "Paused";
+          return;
+        }
+        document.getElementById("btnTimerToggle").textContent = "Pause";
+        let elapsed = 0;
+        timerId = setInterval(() => {
+          timerLeft = Math.max(0, timerLeft - 1);
+          elapsed += 1;
+          const m = String(Math.floor(timerLeft / 60)).padStart(2, "0");
+          const s = String(timerLeft % 60).padStart(2, "0");
+          document.getElementById("timerDisplay").textContent = `${m}:${s}`;
+          if (activeKind === "breathing") {
+            document.getElementById("phasePill").textContent = (elapsed % 10) < 4 ? "Inhale slowly…" : "Exhale gently…";
+          } else {
+            document.getElementById("phasePill").textContent = "In progress";
+          }
+          if (timerLeft === 0) {
+            clearInterval(timerId); timerId = null;
+            document.getElementById("phasePill").textContent = "Complete";
+            setState("celebrating", "Well done");
+            logEvent(activeKind, "completed");
+            setTimeout(() => { if (expanded) toggleExpand(false); }, 1100);
+          }
+        }, 1000);
       };
-      document.getElementById("btnWaterDismiss").onclick = () => {
-        logEvent("hydration", "dismissed");
-        setState("idle");
-        showView("Menu", "Quick Actions");
-      };
-      document.getElementById("btnRemDone").onclick = () => {
+      document.getElementById("btnTimerDone").onclick = () => {
+        clearInterval(timerId); timerId = null;
+        setState("celebrating", "Complete");
         logEvent(activeKind, "completed");
-        setState("celebrating", "Great!");
-        showView("Menu", "Quick Actions");
-      };
-      document.getElementById("btnRemSnooze").onclick = () => {
-        mutedUntil = Date.now() + 15 * 60 * 1000;
-        logEvent(activeKind, "snoozed");
-        setState("sitting", "Snoozed 15m");
-        showView("Menu", "Quick Actions");
-      };
-      document.getElementById("btnRemDismiss").onclick = () => {
-        logEvent(activeKind, "dismissed");
-        setState("idle");
-        showView("Menu", "Quick Actions");
-      };
-      document.querySelectorAll("[data-mute]").forEach((btn) => {
-        btn.onclick = () => {
-          const mins = Number(btn.getAttribute("data-mute"));
-          mutedUntil = Date.now() + mins * 60 * 1000;
-          document.getElementById("muteStatus").textContent = `Muted for ${mins} min`;
-          setState("sitting", `Muted ${mins}m`);
-        };
-      });
-      document.getElementById("selInterval").onchange = (e) => {
-        intervalMin = Number(e.target.value) || 60;
-        scheduleNextReminder();
-        document.getElementById("muteStatus").textContent = `Every ${intervalMin} min`;
-      };
-      document.getElementById("quietStart").onchange = (e) => {
-        quietStart = Math.min(23, Math.max(0, Number(e.target.value) || 22));
-      };
-      document.getElementById("quietEnd").onchange = (e) => {
-        quietEnd = Math.min(23, Math.max(0, Number(e.target.value) || 7));
+        setTimeout(() => { if (expanded) toggleExpand(false); }, 900);
       };
 
-      // Mood check-in
       document.querySelectorAll("[data-mood]").forEach((btn) => {
         btn.onclick = async () => {
           const mood = btn.getAttribute("data-mood");
           const note = document.getElementById("moodNote").value.trim() || null;
-          const today = new Date().toISOString().slice(0, 10);
+          const body = { logged_on: todayIso(), mood, note };
           try {
             const res = await fetch(`${API}/api/mood`, {
               method: "PUT", credentials: "include",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ logged_on: today, mood, note })
+              body: JSON.stringify(body)
             });
-            toast.textContent = res.ok ? `Mood saved: ${mood} ✓` : "Sign in under Settings first.";
-            setState(res.ok ? "celebrating" : "mood_check", mood);
-            if (res.ok) logEvent("mood_check", "completed");
-            showView("Menu", "Quick Actions");
+            if (res.ok) {
+              document.getElementById("moodStatus").textContent = `Saved: ${mood}`;
+              setState("encouragement", `Logged: ${mood}`);
+              logEvent("mood_check", "completed");
+              setTimeout(() => { if (expanded) toggleExpand(false); }, 900);
+            } else {
+              queueOp({ path: "/api/mood", method: "PUT", body });
+              document.getElementById("moodStatus").textContent = "Queued — sign in to sync.";
+            }
           } catch (_) {
-            toast.textContent = "Could not reach Year Craft server.";
+            queueOp({ path: "/api/mood", method: "PUT", body });
+            document.getElementById("moodStatus").textContent = "Offline — queued for sync.";
           }
         };
       });
 
-      // Settings controls
+      document.getElementById("btnCheckinDone").onclick = () => {
+        logEvent(activeKind, "completed");
+        setState("celebrating", "Logged");
+        document.getElementById("checkinNote").value = "";
+        setTimeout(() => { if (expanded) toggleExpand(false); }, 850);
+      };
+      document.getElementById("btnCheckinSnooze").onclick = () => {
+        prefs.mutedUntil = Date.now() + 15 * 60 * 1000;
+        savePrefs(); updateMuteStatus();
+        logEvent(activeKind, "snoozed");
+        setState("sitting", "Later in 15m");
+        toggleExpand(false);
+      };
+      document.getElementById("btnCheckinSkip").onclick = () => {
+        logEvent(activeKind, "dismissed");
+        setState("idle");
+        toggleExpand(false);
+      };
+
+      // Settings persistence
       document.querySelectorAll("[data-size]").forEach((btn) => {
-        btn.onclick = () => document.documentElement.style.setProperty("--scale", btn.getAttribute("data-size"));
+        btn.onclick = () => { prefs.size = Number(btn.getAttribute("data-size")); savePrefs(); applyPrefs(); };
       });
-      document.getElementById("btnTopToggle").onclick = async () => {
-        alwaysOnTop = !alwaysOnTop;
-        document.getElementById("btnTopToggle").textContent = "Always on top: " + (alwaysOnTop ? "ON" : "OFF");
-        try { await invoke("set_always_on_top", { enabled: alwaysOnTop }); } catch (_) {}
+      document.getElementById("selTone").onchange = (e) => { prefs.tone = e.target.value; savePrefs(); };
+      document.getElementById("selIntensity").onchange = (e) => { prefs.intensity = e.target.value; savePrefs(); applyPrefs(); };
+      document.getElementById("selInterval").onchange = (e) => {
+        prefs.intervalMin = Number(e.target.value) || 60; savePrefs(); scheduleNextReminder();
       };
-      document.getElementById("btnMotionToggle").onclick = () => {
-        reduced = !reduced;
-        shell.classList.toggle("reduced", reduced);
-        document.getElementById("btnMotionToggle").textContent = "Motion: " + (reduced ? "OFF" : "ON");
+      document.getElementById("quietStart").onchange = (e) => {
+        prefs.quietStart = Math.min(23, Math.max(0, Number(e.target.value) || 22)); savePrefs(); updateMuteStatus();
       };
+      document.getElementById("quietEnd").onchange = (e) => {
+        prefs.quietEnd = Math.min(23, Math.max(0, Number(e.target.value) || 7)); savePrefs(); updateMuteStatus();
+      };
+      ["Water", "Stretch", "Eye", "Breath", "Mood"].forEach((k) => {
+        const key = k.toLowerCase();
+        document.getElementById("cat" + k).onchange = (e) => { prefs.cats[key] = e.target.checked; savePrefs(); };
+      });
+      document.querySelectorAll("[data-mute]").forEach((btn) => {
+        btn.onclick = () => {
+          const mins = Number(btn.getAttribute("data-mute"));
+          prefs.mutedUntil = Date.now() + mins * 60 * 1000;
+          savePrefs(); updateMuteStatus();
+          setState("sitting", `Muted ${mins}m`);
+        };
+      });
+      document.getElementById("btnTopToggle").onclick = () => {
+        prefs.alwaysOnTop = !prefs.alwaysOnTop; savePrefs(); applyPrefs();
+      };
+      document.getElementById("btnClickThrough").onclick = async () => {
+        prefs.clickThrough = !prefs.clickThrough; savePrefs(); applyPrefs();
+        try { await invoke("set_click_through", { enabled: prefs.clickThrough }); } catch (_) {}
+      };
+      document.getElementById("btnQuit").onclick = () => invoke("quit_companion");
       document.getElementById("btnLogin").onclick = async () => {
         const email = document.getElementById("loginEmail").value.trim();
         const password = document.getElementById("loginPass").value;
@@ -745,11 +1122,63 @@
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ email, password })
           });
-          document.getElementById("authStatus").textContent = res.ok ? "Connected ✓" : "Invalid email or password.";
+          if (res.ok) {
+            document.getElementById("loginPass").value = "";
+            await syncState();
+          } else {
+            document.getElementById("authStatus").textContent = "Invalid email or password.";
+          }
         } catch (_) {
           document.getElementById("authStatus").textContent = "Server offline.";
         }
       };
+
+      document.querySelectorAll("[data-ctx]").forEach((item) => {
+        item.onclick = () => {
+          ctxMenu.classList.remove("open");
+          const act = item.getAttribute("data-ctx");
+          if (act === "open") return invoke("open_yearcraft");
+          if (act === "quit") return invoke("quit_companion");
+          if (act === "mute30") {
+            prefs.mutedUntil = Date.now() + 30 * 60 * 1000;
+            savePrefs(); updateMuteStatus(); setState("sitting", "Muted 30m");
+            return;
+          }
+          toggleExpand(true).then(() => {
+            if (act === "water") { setState("drinking_water"); showView("Water", "Hydration"); }
+            if (act === "stretch") startTimerView("stretch", 30, "Stand tall and roll your shoulders slowly.");
+            if (act === "breath") startTimerView("breathing", 60, "Follow Sprout's rhythm.");
+          });
+        };
+      });
+
+      // Listen to tray events
+      listen("mute-minutes", (e) => {
+        const mins = Number(e.payload) || 30;
+        prefs.mutedUntil = Date.now() + mins * 60 * 1000;
+        savePrefs(); updateMuteStatus(); setState("sitting", `Muted ${mins}m`);
+      }).catch?.(() => {});
+      listen("click-through-changed", (e) => {
+        prefs.clickThrough = !!e.payload; savePrefs(); applyPrefs();
+      }).catch?.(() => {});
+
+      // Boot sequence
+      (async () => {
+        applyPrefs();
+        if (Array.isArray(prefs.pos)) {
+          try { await invoke("set_position", { x: prefs.pos[0], y: prefs.pos[1] }); } catch (_) {}
+        }
+        setState("entering");
+        setTimeout(() => {
+          if (inQuietHours()) setState("sleeping", "Quiet hours");
+          else setState("waving", `${timeGreeting()}`);
+        }, 650);
+        setTimeout(() => { if (!expanded && !inQuietHours()) setState("idle"); }, 3800);
+        syncState();
+        scheduleNextReminder();
+        scheduleIdleBehavior();
+        setInterval(updateMuteStatus, 60000);
+      })();
     </script>
   </body>
 </html>
