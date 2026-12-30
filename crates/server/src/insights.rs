@@ -205,8 +205,13 @@ async fn analyse(
 }
 
 pub async fn visible(pool: &PgPool, id: Uuid) -> Result<Vec<Recommendation>, Error> {
-    refresh(pool, Some(id)).await?;
-    let rows=sqlx::query_scalar::<_,sqlx::types::Json<Recommendation>>(
+    // Another worker can hold the lease, or a concurrent edit can invalidate publication.
+    for delay in [0, 50, 150, 350, 750] {
+        if delay > 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
+        }
+        refresh(pool, Some(id)).await?;
+        let rows=sqlx::query_scalar::<_,sqlx::types::Json<Recommendation>>(
         "SELECT payload || jsonb_build_object('key',id) FROM insights
         WHERE user_id=$1 AND current_version AND valid_until>now()
         AND (status IN ('new','active','viewed') OR (status='snoozed' AND snooze_until<=now()))
@@ -214,8 +219,10 @@ pub async fn visible(pool: &PgPool, id: Uuid) -> Result<Vec<Recommendation>, Err
             AND NOT ('all'=ANY(j.dirty) OR category=ANY(j.dirty)))
         ORDER BY CASE payload->>'urgency' WHEN 'action_needed' THEN 1 WHEN 'attention' THEN 2 ELSE 3 END,version DESC")
         .bind(id).fetch_all(pool).await?;
-    if rows.is_empty() && sqlx::query_scalar::<_,bool>("SELECT daily_at<=now() OR cardinality(dirty)>0 FROM intelligence_jobs WHERE user_id=$1").bind(id).fetch_one(pool).await? {return Err(Error::PoolTimedOut)}
-    crate::planning::rank(pool, id, rows.into_iter().map(|r| r.0).collect()).await
+        if sqlx::query_scalar::<_,bool>("SELECT daily_at<=now() OR cardinality(dirty)>0 FROM intelligence_jobs WHERE user_id=$1").bind(id).fetch_one(pool).await? {continue}
+        return crate::planning::rank(pool, id, rows.into_iter().map(|r| r.0).collect()).await;
+    }
+    Err(Error::PoolTimedOut)
 }
 
 #[tokio::test]
@@ -299,6 +306,11 @@ async fn queue_recovery() {
     );
     let hours=sqlx::query_scalar::<_,i32>("SELECT extract(epoch FROM (((d+1)::timestamp AT TIME ZONE 'America/New_York')-(d::timestamp AT TIME ZONE 'America/New_York')))::int/3600 FROM unnest(ARRAY[date '2026-03-08',date '2026-11-01']) d ORDER BY d").fetch_all(&pool).await.unwrap();
     assert_eq!(hours, [23, 25]);
+    sqlx::query("UPDATE intelligence_jobs SET dirty=ARRAY['all'],lease=gen_random_uuid(),due_at=now(),retry_at=now()+interval '120 milliseconds' WHERE user_id=$1")
+        .bind(id).execute(&pool).await.unwrap();
+    let (first, second) = tokio::join!(visible(&pool, id), visible(&pool, id));
+    assert_eq!(first.unwrap().len(), 1);
+    assert_eq!(second.unwrap().len(), 1);
     let quiet = sqlx::query_scalar::<_, bool>(
         "SELECT planning_quiet(h,22,7) FROM unnest(ARRAY[0,6,7,21,22,23]) h ORDER BY h",
     )
