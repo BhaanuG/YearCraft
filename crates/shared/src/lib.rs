@@ -732,6 +732,24 @@ pub struct BalanceLog {
     pub monday: chrono::NaiveDate,
     pub weeks: Vec<BalanceWeek>,
 }
+#[derive(Serialize, Deserialize)]
+pub struct SearchRequest {
+    pub term: String,
+    pub area: String,
+}
+impl SearchRequest {
+    pub const AREAS: [&'static str; 9] = [
+        "All", "Tasks", "Projects", "Goals", "Events", "Habits", "Finances", "Books", "Journal",
+    ];
+}
+#[derive(Clone, Serialize, Deserialize)]
+pub struct SearchResult {
+    pub area: String,
+    pub label: String,
+    pub details: String,
+    pub link: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

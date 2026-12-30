@@ -59,6 +59,38 @@ pub fn CalendarPage() -> impl IntoView {
             .unwrap_or(today)
     };
 
+    let range = RwSignal::new("Week".to_string());
+    let agenda = move || {
+        let day = selected_date();
+        let period = range.get();
+        let in_range = |d: NaiveDate| match period.as_str() {
+            "Day" => d == day,
+            "Week" => d.iso_week() == day.iso_week(),
+            "Month" => d.year() == day.year() && d.month() == day.month(),
+            "Year" => d.year() == day.year(),
+            _ => d >= day,
+        };
+        let mut rows = Vec::new();
+        for e in events.get().into_iter().filter(|e| in_range(e.event_date)) {
+            let time = e
+                .start_time
+                .map(|t| t.format("%H:%M").to_string())
+                .unwrap_or_else(|| "All day".into());
+            rows.push((e.event_date, e.start_time, format!("{time} · {}", e.title)));
+        }
+        for t in tasks.get().into_iter().filter(|t| !t.completed) {
+            if let Some(d) = t.due_date.filter(|d| in_range(*d)) {
+                rows.push((d, None, format!("Task · {}", t.title)))
+            }
+        }
+        for g in goals.get().into_iter().filter(|g| g.progress < 100) {
+            if let Some(d) = g.target_date.filter(|d| in_range(*d)) {
+                rows.push((d, None, format!("Goal · {}", g.title)))
+            }
+        }
+        rows.sort();
+        rows
+    };
     let start = RwSignal::new(String::new());
     let end = RwSignal::new(String::new());
     let weeks = RwSignal::new("1".to_owned());
@@ -111,7 +143,7 @@ pub fn CalendarPage() -> impl IntoView {
                 weeks: Some(if kind == "reminder" { 1 } else { count }),
                 category: Some(category.into()),
                 color: None,
-                all_day: Some(times.0.is_none() && times.1.is_none()),
+                all_day: Some(times.0.is_none() && (kind == "reminder" || times.1.is_none())),
             };
             match api::send_json::<_, CalendarEvent>("POST", "/api/calendar/events", &body).await {
                 Ok(created) => {
@@ -156,6 +188,24 @@ pub fn CalendarPage() -> impl IntoView {
             </div>
         </header>
 
+        <details>
+        <summary>"Agenda"</summary>
+        <label>"Show from selected date"<select class="yc-select" on:change=move |ev|range.set(event_target_value(&ev))>
+        {["Day","Week","Month","Year","Upcoming"].into_iter().map(|name|view!{<option value=name selected=name=="Week">{name}</option>}).collect_view()}</select></label>
+        <p class="yc-subtle">"Choose an entry to open its day. Week runs Monday to Sunday."</p>
+        {move ||{
+          let entries=agenda();
+          if entries.is_empty(){return view!{<p>"No events or open deadlines in this period."</p>}.into_any()}
+          view!{<ul class="yc-list">{entries.into_iter().map(|(date,_,title)|view!{
+           <li><button class="yc-btn" on:click=move |_|{set_year.set(date.year());set_month.set(date.month());set_selected_day.set(date.day());}>{date.to_string()}" · "{title}</button></li>
+          }).collect_view()}</ul>}.into_any()
+        }}
+        </details>
+        <details>
+        <summary>"Export events"</summary>
+        <p>"Includes saved events and reminders. Times follow the importing calendar’s local clock. Task and goal deadlines stay in YearCraft."</p>
+        <a href="/api/calendar/export.ics" download="yearcraft.ics" rel="external">"Download calendar (.ics)"</a>
+        </details>
         <div class="yc-cal-layout">
             <Card>
                 <div class="yc-cal-weekdays">
@@ -182,7 +232,7 @@ pub fn CalendarPage() -> impl IntoView {
                                     || goals.get().iter().any(|g| g.target_date == Some(cell_date));
                                 let cls = if is_sel { "yc-cal-day selected" } else if is_today { "yc-cal-day today" } else { "yc-cal-day" };
                                 view! {
-                                    <button type="button" class=cls on:click=move |_| set_selected_day.set(d)>
+                                    <button type="button" class=cls aria-label=cell_date.to_string() aria-pressed=(d==selected_day.get()).to_string() on:click=move |_| set_selected_day.set(d)>
                                         <span>{d}</span>
                                         {if has_ev { view! { <span class="yc-cal-pip"></span> }.into_any() } else { view! { <span></span> }.into_any() }}
                                     </button>

@@ -11,6 +11,7 @@ pub mod home;
 pub mod library;
 pub mod monthly_reset;
 pub mod planning;
+pub mod search;
 pub mod settings;
 pub mod signin;
 pub mod signup;

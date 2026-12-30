@@ -5,8 +5,8 @@ use crate::{api, components::Card, environment::EnvironmentContext, AuthState};
 use chrono::Datelike;
 use leptos::prelude::*;
 use yearcraft_shared::{
-    CreateHabitRequest, CreateTaskRequest, DailyMood, HabitItem, HealthLog, JournalEntry,
-    MoodLevel, TaskItem, ToggleHabitRequest, UpsertJournalRequest, UpsertMoodRequest,
+    CreateHabitRequest, DailyMood, HabitItem, HealthLog, JournalEntry, MoodLevel, TaskItem,
+    ToggleHabitRequest, UpsertJournalRequest, UpsertMoodRequest,
 };
 #[component]
 pub fn TodayPage() -> impl IntoView {
@@ -195,30 +195,12 @@ pub fn TodayPage() -> impl IntoView {
         if text.is_empty() {
             return;
         }
-        let parsed = yearcraft_shared::nlp::parse_task_input(&text, today);
-        let due = parsed.due_date.unwrap_or(today);
         if saving.get_untracked() {
             return;
         }
         saving.set(true);
-        let dated = parsed.due_date.is_some() || !inbox.get();
-        let recurrence = parsed.recurrence.map(|s| {
-            match s.as_str() {
-                "daily" => "daily",
-                "monthly:last_day" => "month_end",
-                _ => "weekly",
-            }
-            .to_owned()
-        });
-        let clean_title = parsed.clean_title;
+        let body = yearcraft_shared::nlp::capture_task(&text, today, inbox.get());
         api::spawn(async move {
-            let body = CreateTaskRequest {
-                title: clean_title,
-                notes: None,
-                recurrence,
-                priority: Some(1),
-                due_date: dated.then_some(due),
-            };
             match api::send_json::<_, TaskItem>("POST", "/api/tasks", &body).await {
                 Ok(t) => {
                     set_tasks.update(|l| l.insert(0, t));
@@ -226,7 +208,7 @@ pub fn TodayPage() -> impl IntoView {
                     set_task_input.set(String::new());
                     filter.set("All".into());
                     query.set(String::new());
-                    if dated {
+                    if let Some(due) = body.due_date {
                         auth.show_toast(format!("Scheduled for {due}."));
                     }
                 }

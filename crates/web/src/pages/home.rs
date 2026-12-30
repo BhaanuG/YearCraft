@@ -81,7 +81,9 @@ pub fn HomePage() -> impl IntoView {
     }
 
     let (snapshot, set_snapshot) = signal(Option::<DashboardSnapshot>::None);
+    let refresh = RwSignal::new(0_u32);
     Effect::new(move |_| {
+        refresh.track();
         if auth.user_id.get().is_some() {
             api::spawn(async move {
                 if let Ok(snap) =
@@ -204,6 +206,8 @@ pub fn HomePage() -> impl IntoView {
                 </div>
             </header>
 
+            <super::search::SearchRecords/>
+            <super::search::Capture refresh snapshot/>
             {move || match snapshot.get() {
                 None => view! {
                     <div class="yc-empty">"Loading your workspace overview..."</div>

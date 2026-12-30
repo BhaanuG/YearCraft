@@ -411,8 +411,14 @@ pub async fn create_transaction(
         Ok(u) => u,
         Err(r) => return r,
     };
-    if req.amount <= rust_decimal::Decimal::ZERO {
-        return json_error(StatusCode::BAD_REQUEST, "Amount must be greater than zero.");
+    if req.amount <= rust_decimal::Decimal::ZERO
+        || req.amount.normalize().scale() > 2
+        || req.amount >= rust_decimal::Decimal::from(1_000_000_000_000_i64)
+    {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "Enter a positive amount under one trillion with up to two decimal places.",
+        );
     }
     let category = match validate_title(&req.category, 80) {
         Ok(c) => c,
@@ -578,7 +584,10 @@ pub async fn list_moods(
         Ok(u) => u,
         Err(r) => return r,
     };
-    let year = q.year.unwrap_or(2027).clamp(2000, 2100);
+    let year = q
+        .year
+        .unwrap_or_else(|| chrono::Datelike::year(&Utc::now()))
+        .clamp(2000, 2100);
     match yearcraft_db::list_moods_for_year(pool, user_id, year).await {
         Ok(moods) => (StatusCode::OK, Json(moods)).into_response(),
         Err(_) => json_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed to load moods."),
@@ -642,15 +651,19 @@ pub async fn create_calendar_event(
     };
     let cat = req.category.unwrap_or_else(|| "general".into());
     let weeks = req.weeks.unwrap_or(1);
-    let times = req.start_time.zip(req.end_time);
+    let times = req.start_time.map(|start| (start, req.end_time));
+    let reminder = cat == "reminder";
     if !(1..=52).contains(&weeks)
-        || req.start_time.is_some() != req.end_time.is_some()
-        || times.is_some_and(|(a, b)| a == b)
-        || req.all_day == Some(false) && times.is_none()
+        || cat.trim().is_empty()
+        || cat.chars().count() > 80
+        || (reminder && (weeks != 1 || req.end_time.is_some()))
+        || (!reminder && req.start_time.is_some() != req.end_time.is_some())
+        || times.is_some_and(|(a, b)| Some(a) == b)
+        || req.all_day.is_some_and(|flag| flag != times.is_none())
     {
         return json_error(
             StatusCode::BAD_REQUEST,
-            "Set both times and choose 1 to 52 occurrences.",
+            "Events need both times or neither and 1–52 occurrences. Reminders take one optional start time.",
         );
     }
     match yearcraft_db::create_calendar_event(
@@ -3028,4 +3041,79 @@ pub async fn save_balance(
     match sqlx::query_scalar::<_,sqlx::types::Json<yearcraft_shared::BalanceWeek>>("INSERT INTO balance_weeks AS b(user_id,week,ratings,intention)
 SELECT $1,$2,$3,$4 WHERE $5::bigint=0 OR EXISTS(SELECT FROM balance_weeks WHERE user_id=$1 AND week=$2 AND revision=$5)
 ON CONFLICT(user_id,week) DO UPDATE SET ratings=$3,intention=$4,revision=b.revision+1 WHERE b.revision=$5 RETURNING to_jsonb(b)").bind(id).bind(monday).bind(b.ratings.as_slice()).bind(b.intention).bind(b.revision).fetch_optional(pool).await{Ok(Some(row))=>Json(row).into_response(),Ok(None)=>json_error(StatusCode::CONFLICT,"This entry changed. Reload before saving."),Err(_)=>json_error(StatusCode::SERVICE_UNAVAILABLE,"Save failed. Please retry.")}
+}
+
+pub async fn search_records(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<yearcraft_shared::SearchRequest>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let term = req.term.trim();
+    if term.is_empty()
+        || term.chars().count() > 100
+        || !yearcraft_shared::SearchRequest::AREAS.contains(&req.area.as_str())
+    {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "Choose an area and enter 1–100 characters.",
+        );
+    }
+    match sqlx::query_as::<_, (String, String, String, String)>(include_str!("search.sql"))
+        .bind(id)
+        .bind(req.area)
+        .bind(term)
+        .fetch_all(pool)
+        .await
+    {
+        Ok(rows) => (
+            [("Cache-Control", "private, no-store")],
+            Json(
+                rows.into_iter()
+                    .map(
+                        |(area, label, details, link)| yearcraft_shared::SearchResult {
+                            area,
+                            label,
+                            details,
+                            link,
+                        },
+                    )
+                    .collect::<Vec<_>>(),
+            ),
+        )
+            .into_response(),
+        Err(_) => json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Search unavailable. Please try again.",
+        ),
+    }
+}
+pub async fn calendar_file(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::list_calendar_events(pool, id).await {
+        Ok(rows) => (
+            [
+                ("Content-Type", "text/calendar; charset=utf-8"),
+                ("Content-Disposition", "attachment; filename=yearcraft.ics"),
+                ("Cache-Control", "private, no-store"),
+            ],
+            crate::ical::export(rows, Utc::now().naive_utc()),
+        )
+            .into_response(),
+        Err(_) => json_error(StatusCode::SERVICE_UNAVAILABLE, "Could not export events."),
+    }
 }

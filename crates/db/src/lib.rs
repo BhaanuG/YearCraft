@@ -357,7 +357,7 @@ pub async fn upsert_mood(
         INSERT INTO daily_moods (user_id, logged_on, mood, note)
         VALUES ($1, $2, $3, $4)
         ON CONFLICT (user_id, logged_on)
-        DO UPDATE SET mood = EXCLUDED.mood, note = EXCLUDED.note, updated_at = NOW()
+        DO UPDATE SET mood = EXCLUDED.mood, note = COALESCE(EXCLUDED.note, daily_moods.note), updated_at = NOW()
         RETURNING id, user_id, logged_on, mood, note
         "#,
     )
@@ -736,7 +736,7 @@ pub async fn create_calendar_event(
     title: &str,
     event_date: NaiveDate,
     category: &str,
-    times: Option<(chrono::NaiveTime, chrono::NaiveTime)>,
+    times: Option<(chrono::NaiveTime, Option<chrono::NaiveTime>)>,
     weeks: i32,
 ) -> Result<CalendarEvent, sqlx::Error> {
     let r = sqlx::query(
@@ -749,7 +749,7 @@ pub async fn create_calendar_event(
     .bind(user_id)
     .bind(title)
     .bind(event_date)
-    .bind(category).bind(times.map(|t|t.0)).bind(times.map(|t|t.1)).bind(weeks)
+    .bind(category).bind(times.map(|t|t.0)).bind(times.and_then(|t|t.1)).bind(weeks)
     .fetch_one(pool)
     .await?;
     Ok(CalendarEvent {

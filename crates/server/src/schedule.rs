@@ -79,7 +79,7 @@ async fn availability(
         .bind(id).bind(today).bind(&zone).bind(days).fetch_all(pool).await?;
     let events=sqlx::query_as::<_,(Uuid,NaiveDateTime,NaiveDateTime,Option<Uuid>)>("SELECT id,
         event_date+coalesce(start_time,time '00:00'),event_date+(all_day OR end_time IS NULL OR end_time<=start_time)::int+coalesce(end_time,time '00:00'),task_id
-        FROM calendar_events WHERE user_id=$1 AND event_date BETWEEN $2::date-1 AND $2::date+$3::int ORDER BY 2")
+        FROM calendar_events WHERE user_id=$1 AND category<>'reminder' AND event_date BETWEEN $2::date-1 AND $2::date+$3::int ORDER BY 2")
         .bind(id).bind(today).bind(days).fetch_all(pool).await?;
     let now = sqlx::query_scalar::<_, NaiveDateTime>("SELECT now() AT TIME ZONE $1")
         .bind(&zone)
