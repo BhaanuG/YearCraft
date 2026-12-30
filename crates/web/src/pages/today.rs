@@ -5,8 +5,8 @@ use crate::{api, components::Card, environment::EnvironmentContext, AuthState};
 use chrono::Datelike;
 use leptos::prelude::*;
 use yearcraft_shared::{
-    CreateHabitRequest, DailyMood, HabitItem, HealthLog, JournalEntry, MoodLevel, TaskItem,
-    ToggleHabitRequest, UpsertJournalRequest, UpsertMoodRequest,
+    CreateHabitRequest, DailyMood, HabitItem, HealthLog, MoodLevel, TaskItem, ToggleHabitRequest,
+    UpsertMoodRequest,
 };
 #[component]
 pub fn TodayPage() -> impl IntoView {
@@ -111,10 +111,6 @@ pub fn TodayPage() -> impl IntoView {
     let (habit_filter, set_habit_filter) = signal("all");
     let (selected_mood, set_selected_mood) = signal(Option::<MoodLevel>::None);
     let (water, set_water) = signal(0i16);
-    let (journal, set_journal) = signal(String::new());
-    let (journal_status, set_journal_status) = signal("Saved");
-    let (saving_journal, set_saving_journal) = signal(false);
-
     // Live digital clock with seconds (tabular numerals, updates every second in browser).
     #[allow(unused_variables)]
     let (clock_time, set_clock_time) =
@@ -167,14 +163,6 @@ pub fn TodayPage() -> impl IntoView {
                 }
             });
             api::spawn(async move {
-                if let Ok(Some(j)) =
-                    api::get_json::<Option<JournalEntry>>(&format!("/api/journal?date={today}"))
-                        .await
-                {
-                    set_journal.set(j.content);
-                }
-            });
-            api::spawn(async move {
                 if let Ok(Some(h)) =
                     api::get_json::<Option<HealthLog>>(&format!("/api/health-logs?date={today}"))
                         .await
@@ -187,7 +175,6 @@ pub fn TodayPage() -> impl IntoView {
             set_habits.set(Vec::new());
             set_selected_mood.set(None);
             set_water.set(0);
-            set_journal.set(String::new());
         }
     });
 
@@ -344,34 +331,6 @@ pub fn TodayPage() -> impl IntoView {
             {
                 auth.show_toast(e);
             }
-        });
-    };
-
-    let save_journal = move |_| {
-        if auth.user_id.get().is_none() {
-            auth.auth_modal_open.set(true);
-            return;
-        }
-        let content = journal.get();
-        set_saving_journal.set(true);
-        set_journal_status.set("Saving...");
-        api::spawn(async move {
-            let body = UpsertJournalRequest {
-                entry_date: today,
-                title: "Daily Reflection".into(),
-                content,
-            };
-            match api::send_json::<_, JournalEntry>("PUT", "/api/journal", &body).await {
-                Ok(_) => {
-                    set_journal_status.set("Saved");
-                    auth.show_toast("Journal saved.");
-                }
-                Err(e) => {
-                    set_journal_status.set("Save failed");
-                    auth.show_toast(e);
-                }
-            }
-            set_saving_journal.set(false);
         });
     };
 
@@ -539,27 +498,7 @@ pub fn TodayPage() -> impl IntoView {
                     </div>
                 </Card>
 
-                <Card>
-                    <div class="yc-card-head">
-                        <h2>"Daily Journal"</h2>
-                        <div class="yc-row">
-                            <span class="yc-subtle">{move || journal_status.get()}</span>
-                            <button type="button" class="yc-btn yc-btn-sm yc-btn-primary" disabled=saving_journal on:click=save_journal>
-                                {move || if saving_journal.get() { "Saving..." } else { "Save entry" }}
-                            </button>
-                        </div>
-                    </div>
-                    <textarea
-                        class="yc-textarea yc-textarea-editorial"
-                        rows="5"
-                        placeholder="Write a few honest lines about today — a win, a thought, or what you're grateful for."
-                        prop:value=journal
-                        on:input=move |ev| {
-                            set_journal.set(event_target_value(&ev));
-                            set_journal_status.set("Unsaved changes");
-                        }
-                    ></textarea>
-                </Card>
+            <super::journal::Journal/>
             </div>
 
             <div class="yc-stack" style="gap:18px">

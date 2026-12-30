@@ -120,7 +120,7 @@ async fn neon_schema_persistence_and_user_isolation() {
     assert_eq!(mood_a.mood, MoodLevel::Radiant);
 
     let journal_a =
-        yearcraft_db::upsert_journal(&pool, user_a.id, today, "Day 15", "Solid progress.")
+        yearcraft_db::upsert_journal(&pool, user_a.id, today, "Day 15", "Solid progress.", None)
             .await
             .expect("upsert journal A");
     assert_eq!(journal_a.content, "Solid progress.");

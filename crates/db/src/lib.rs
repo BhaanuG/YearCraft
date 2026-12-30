@@ -399,13 +399,17 @@ pub async fn upsert_journal(
     entry_date: NaiveDate,
     title: &str,
     content: &str,
+    previous: Option<DateTime<Utc>>,
 ) -> Result<JournalEntry, sqlx::Error> {
     let r = sqlx::query(
         r#"
-        INSERT INTO journal_entries (user_id, entry_date, title, content)
-        VALUES ($1, $2, $3, $4)
+        INSERT INTO journal_entries AS j (user_id, entry_date, title, content)
+        SELECT $1,$2,$3,$4 WHERE $5::timestamptz IS NULL OR EXISTS (
+            SELECT FROM journal_entries WHERE user_id=$1 AND entry_date=$2 AND updated_at=$5)
         ON CONFLICT (user_id, entry_date)
-        DO UPDATE SET title = EXCLUDED.title, content = EXCLUDED.content, updated_at = NOW()
+        DO UPDATE SET title = EXCLUDED.title, content = EXCLUDED.content,
+            updated_at = greatest(clock_timestamp(),j.updated_at + interval '1 microsecond')
+        WHERE j.updated_at=$5
         RETURNING id, user_id, entry_date, title, content, updated_at
         "#,
     )
@@ -413,6 +417,7 @@ pub async fn upsert_journal(
     .bind(entry_date)
     .bind(title)
     .bind(content)
+    .bind(previous)
     .fetch_one(pool)
     .await?;
 

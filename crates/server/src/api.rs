@@ -336,10 +336,27 @@ pub async fn upsert_journal(
         Ok(u) => u,
         Err(r) => return r,
     };
-    match yearcraft_db::upsert_journal(pool, user_id, req.entry_date, &req.title, &req.content)
-        .await
+    if req.title.chars().count() > 200 || req.content.chars().count() > 50000 {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "Limit the title to 200 and journal text to 50,000 characters.",
+        );
+    }
+    match yearcraft_db::upsert_journal(
+        pool,
+        user_id,
+        req.entry_date,
+        &req.title,
+        &req.content,
+        req.previous,
+    )
+    .await
     {
         Ok(entry) => (StatusCode::OK, Json(entry)).into_response(),
+        Err(sqlx::Error::RowNotFound) => json_error(
+            StatusCode::CONFLICT,
+            "A different version is saved. Copy your draft before reloading.",
+        ),
         Err(_) => json_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed to save journal."),
     }
 }
@@ -1884,6 +1901,8 @@ pub async fn export_account_data(State(state): State<AppState>, headers: HeaderM
         'books',(SELECT jsonb_agg(b) FROM reading_books b WHERE user_id=$1),
         'balance',(SELECT jsonb_agg(b) FROM balance_weeks b WHERE user_id=$1),
         'appearance',(SELECT to_jsonb(p) FROM user_environment_prefs p WHERE user_id=$1),
+        'journal_entries',(SELECT jsonb_agg(j) FROM journal_entries j WHERE user_id=$1),
+        'journal_versions',(SELECT jsonb_agg(j) FROM journal_versions j WHERE user_id=$1),
         'habit_history',(SELECT jsonb_agg(l) FROM habit_logs l WHERE user_id=$1),
         'task_templates',(SELECT jsonb_agg(t) FROM task_templates t WHERE user_id=$1),
         'planning_preferences',(SELECT to_jsonb(a) FROM planning_preferences a WHERE user_id=$1),
@@ -3219,5 +3238,27 @@ pub async fn plan_habit(
  Ok(res) if res.rows_affected()==1=>Json(json!({"ok":true})).into_response(),
  Ok(_)=>json_error(StatusCode::NOT_FOUND,"Habit unavailable."),
  Err(_)=>json_error(StatusCode::SERVICE_UNAVAILABLE,"Could not save routine.")
+ }
+}
+
+pub async fn journal_history(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<DateQuery>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, owner) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let Some(day) = q.date else {
+        return json_error(StatusCode::BAD_REQUEST, "Select a date.");
+    };
+    match sqlx::query_scalar::<_,sqlx::types::Json<yearcraft_shared::JournalEntry>>("SELECT to_jsonb(j) FROM journal_versions j WHERE user_id=$1 AND entry_date=$2 ORDER BY updated_at DESC LIMIT 10").bind(owner).bind(day).fetch_all(pool).await{
+ Ok(rows)=>([("Cache-Control","private, no-store")],Json(rows)).into_response(),
+ Err(_)=>json_error(StatusCode::SERVICE_UNAVAILABLE,"Could not load earlier versions.")
  }
 }

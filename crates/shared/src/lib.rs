@@ -420,6 +420,7 @@ pub struct JournalEntry {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UpsertJournalRequest {
+    pub previous: Option<DateTime<Utc>>,
     pub entry_date: NaiveDate,
     pub title: String,
     pub content: String,

@@ -8,6 +8,7 @@ pub mod goal_detail;
 pub mod goals;
 pub mod health;
 pub mod home;
+mod journal;
 mod ledger;
 pub mod library;
 pub mod monthly_reset;
