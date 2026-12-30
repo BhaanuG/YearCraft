@@ -1575,21 +1575,24 @@ h3 {
 
 .yc-settings-nav a,
 .yc-settings-nav button {
+  appearance: none;
+  -webkit-appearance: none;
   display: block;
   width: 100%;
   text-align: left;
   border: 0;
+  outline: none;
   background: transparent;
   font-family: inherit;
   cursor: pointer;
-  padding: 7px 10px;
+  padding: 9px 12px;
   border-radius: var(--yc-radius-control);
   color: var(--yc-ink-secondary);
   text-decoration: none;
-  font-size: 0.85rem;
+  font-size: 0.87rem;
   font-weight: 500;
   white-space: nowrap;
-  transition: background-color 0.12s ease, color 0.12s ease;
+  transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
 }
 
 .yc-settings-nav a:hover,
@@ -1602,6 +1605,7 @@ h3 {
   background: color-mix(in srgb, var(--yc-accent) 12%, transparent);
   color: var(--yc-accent);
   font-weight: 600;
+  box-shadow: inset 3px 0 0 var(--yc-accent);
 }
 
 .yc-settings-content {
@@ -2576,3 +2580,41 @@ body::-webkit-scrollbar,
   width: 0;
   height: 0;
 }
+
+/* Paper and binding colours leave the changing sky and mountain layers intact. */
+:root[data-palette=grove] { --paper:#f1f6e9; --shade:#dce9d4; --night:#192b25; --pine:#233b30; }
+:root[data-palette=glacier] { --paper:#eef6fa; --shade:#d8e8f0; --night:#172536; --pine:#203549; }
+:root[data-palette=clay] { --paper:#fff4ea; --shade:#f4dfcd; --night:#30211f; --pine:#432f29; }
+:root:is([data-palette=grove],[data-palette=glacier],[data-palette=clay]) {
+ --yc-bg:var(--shade)!important; --yc-rail:var(--shade)!important;
+ --yc-surface:var(--paper)!important; --yc-surface-subtle:var(--shade)!important;
+ --yc-ink:var(--night)!important;
+}
+:root[data-theme=dark]:is([data-palette=grove],[data-palette=glacier],[data-palette=clay]) {
+ --yc-bg:var(--night)!important; --yc-rail:var(--night)!important;
+ --yc-surface:var(--pine)!important; --yc-surface-subtle:var(--night)!important;
+ --yc-ink:var(--paper)!important;
+}
+.yc-binding fieldset,.yc-palettes {display:flex;align-items:end;gap:.7rem;flex-wrap:wrap;min-width:0;padding:0;border:none}
+.yc-binding label {flex:1 1 8rem;min-width:0}
+.yc-binding label:first-of-type {flex-basis:14rem}
+.yc-binding input,.yc-balance input {display:block;width:100%;min-width:0;box-sizing:border-box}
+.yc-palettes button,.yc-shelf button {background:none;font:inherit;color:inherit;border:1px solid transparent;cursor:pointer}
+.yc-palettes button {display:flex;gap:.5rem;align-items:center;border-radius:2rem;padding:.6rem .85rem}
+.yc-palettes button[aria-pressed=true],.yc-palettes button:hover {border-color:currentColor;background:var(--yc-surface-subtle)}
+.yc-palettes span,.yc-compass span {display:inline-block;width:1em;height:1em;border-radius:50%}
+.yc-shelf {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,10rem),1fr));gap:1rem;padding-block:1rem}
+.yc-shelf button {font-size:.82rem;text-align:left;min-width:0}
+.yc-cover {display:flex;flex-direction:column;gap:.65rem;padding:1.4rem 1rem 1rem 1.6rem;min-height:13rem;overflow-wrap:anywhere;color:#fff7df;background:#36554b;border-radius:3px 10px 10px 3px;box-shadow:inset 8px 0 #0002,inset 10px 0 #fff3,0 4px 0 #dfcfac,0 6px 0 #533820}
+.yc-cover strong {font:600 1.25rem/1.15 Georgia,serif}
+.yc-cover svg {margin-top:auto;width:100%;opacity:.8}
+.yc-shelf button:nth-child(3n+2) .yc-cover {background:#844934}
+.yc-shelf button:nth-child(3n) .yc-cover {background:#374c65}
+.yc-shelf button:hover .yc-cover {transform:translateY(-3px)}
+.yc-shelf progress {display:block;width:100%;height:.55rem;margin:1rem 0 .4rem;accent-color:var(--yc-accent)}
+.yc-balance summary {cursor:pointer;font:600 1.2rem Georgia,serif;padding:.55rem 0}
+.yc-compass {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));align-items:center;gap:1rem;margin-block:1rem}
+.yc-compass svg {width:min(100%,19rem);justify-self:center}
+.yc-compass label {display:grid;align-items:center;grid-template-columns:1em 7rem 1fr 1.4rem;gap:.4rem;min-height:2.4rem;font-size:.9rem}
+.yc-compass input {accent-color:var(--yc-accent);cursor:pointer}
+.yc-balance button {margin-block:.8rem}
