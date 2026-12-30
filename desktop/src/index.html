@@ -352,6 +352,7 @@
             <button class="btn btn-sm" id="btnAutoRotate">Rotate: ON</button>
             <button class="btn btn-sm btn-primary" id="btnPreviewDrop">Preview Drop</button>
           </div>
+          <button class="btn btn-sm" id="btnScreenWalk">Screen Walk: ON</button>
           <div class="eyebrow">Character & Motion</div>
           <div class="grid-3">
             <button class="btn btn-sm" data-size="0.82">Small</button>
@@ -422,11 +423,14 @@
 
       <div class="stage" id="mascotStage" title="Hover for context · Click for reminder · Drag to move">
         <div class="thought-cloud" id="bubble"></div>
-        <svg class="mascot" id="sproutSvg" data-state="idle" viewBox="0 0 80 80" width="84" height="84"></svg>
+        <div class="mascot-flip">
+          <svg class="mascot" id="sproutSvg" data-state="idle" viewBox="0 0 80 80" width="84" height="84"></svg>
+        </div>
       </div>
     </div>
 
     <script src="./animations/characters.js"></script>
+    <script src="./animations/motion.js"></script>
     <script>
       const invoke = (cmd, args) => window.__TAURI__?.core?.invoke(cmd, args);
       const listen = (ev, cb) => window.__TAURI__?.event?.listen(ev, cb);
@@ -444,6 +448,7 @@
       const defaultPrefs = {
         character: "sprout",
         autoRotate: true,
+        screenWalk: true,
         size: 1,
         tone: "gentle",
         intensity: "calm",
@@ -534,6 +539,7 @@
         document.getElementById("catBreath").checked = !!prefs.cats.breath;
         document.getElementById("catMood").checked = !!prefs.cats.mood;
         document.getElementById("btnAutoRotate").textContent = "Rotate: " + (prefs.autoRotate ? "ON" : "OFF");
+        document.getElementById("btnScreenWalk").textContent = "Screen Walk: " + (prefs.screenWalk ? "ON" : "OFF");
         document.querySelectorAll(".char-btn").forEach((b) => {
           b.classList.toggle("active", b.getAttribute("data-char") === prefs.character);
         });
@@ -824,6 +830,7 @@
             try {
               const pos = await invoke("get_position");
               if (Array.isArray(pos)) { prefs.pos = pos; savePrefs(); }
+              window.YearCraftMotion?.syncPosition(invoke);
             } catch (_) {}
           }, 120);
         }
@@ -985,6 +992,11 @@
         savePrefs();
         applyPrefs();
       };
+      document.getElementById("btnScreenWalk").onclick = () => {
+        prefs.screenWalk = !prefs.screenWalk;
+        savePrefs();
+        applyPrefs();
+      };
       document.getElementById("btnPreviewDrop").onclick = () => {
         showNextPrompt();
         triggerDropIn(composeContextPrompt(activeKind), KIND_STATE[activeKind]);
@@ -1089,6 +1101,12 @@
         scheduleNextReminder();
         scheduleIdleBehavior();
         setInterval(updateMuteStatus, 60000);
+        window.YearCraftMotion?.start({
+          invoke,
+          stageEl: stage,
+          getCharacter: () => prefs.character,
+          canMove: () => prefs.screenWalk && !expanded && !dragged && !inQuietHours() && prefs.intensity !== "off" && Date.now() >= prefs.mutedUntil
+        });
       })();
     </script>
   </body>

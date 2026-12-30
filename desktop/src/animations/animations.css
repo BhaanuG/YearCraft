@@ -1,5 +1,8 @@
 /* YearCraft Companion — Centralized Character Animations & State Rules */
 
+.stage[data-dir="left"] .mascot-flip { transform: scaleX(-1); }
+.mascot-flip { display: flex; justify-content: center; transition: transform 0.18s ease; }
+
 .mascot {
   transform-origin: 50% 80%;
   filter: drop-shadow(0 5px 8px rgba(20, 20, 17, 0.2));
@@ -146,15 +149,10 @@
   100% { opacity: 1; transform: scale(var(--scale)) translate(0, 0) rotate(0); }
 }
 @keyframes prowlPatrol {
-  0%   { transform: scale(var(--scale)) translateX(-44px) translateY(0) rotate(-2deg); }
-  12%  { transform: scale(var(--scale)) translateX(-22px) translateY(-3px) rotate(2deg); }
-  25%  { transform: scale(var(--scale)) translateX(0px) translateY(0) rotate(-2deg); }
-  37%  { transform: scale(var(--scale)) translateX(22px) translateY(-3px) rotate(2deg); }
-  50%  { transform: scale(var(--scale)) translateX(44px) translateY(0) scaleX(-1) rotate(-2deg); }
-  62%  { transform: scale(var(--scale)) translateX(22px) translateY(-3px) scaleX(-1) rotate(2deg); }
-  75%  { transform: scale(var(--scale)) translateX(0px) translateY(0) scaleX(-1) rotate(-2deg); }
-  87%  { transform: scale(var(--scale)) translateX(-22px) translateY(-3px) scaleX(-1) rotate(2deg); }
-  100% { transform: scale(var(--scale)) translateX(-44px) translateY(0) rotate(-2deg); }
+  0%, 100% { transform: scale(var(--scale)) translateY(0) rotate(-2deg); }
+  25%      { transform: scale(var(--scale)) translateY(-3px) rotate(1.5deg); }
+  50%      { transform: scale(var(--scale)) translateY(0) rotate(-2deg); }
+  75%      { transform: scale(var(--scale)) translateY(-3px) rotate(1.5deg); }
 }
 /* Elephant: heavy rhythmic march & side sway */
 @keyframes marchIn {

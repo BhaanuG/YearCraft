@@ -64,6 +64,22 @@ fn set_click_through(window: tauri::WebviewWindow, enabled: bool) -> Result<(), 
 }
 
 #[tauri::command]
+fn get_monitor_bounds(window: tauri::WebviewWindow) -> Result<(f64, f64, f64, f64), String> {
+    let scale = window.scale_factor().unwrap_or(1.0);
+    if let Ok(Some(mon)) = window.current_monitor() {
+        let p = mon.position();
+        let s = mon.size();
+        return Ok((
+            p.x as f64 / scale,
+            p.y as f64 / scale,
+            s.width as f64 / scale,
+            s.height as f64 / scale,
+        ));
+    }
+    Ok((0.0, 0.0, 1280.0, 720.0))
+}
+
+#[tauri::command]
 fn get_position(window: tauri::WebviewWindow) -> Result<(f64, f64), String> {
     let scale = window.scale_factor().unwrap_or(1.0);
     let pos = window.outer_position().map_err(|e| e.to_string())?;
@@ -116,6 +132,7 @@ fn main() {
             set_expanded,
             set_always_on_top,
             set_click_through,
+            get_monitor_bounds,
             get_position,
             set_position,
             start_drag,
