@@ -370,6 +370,7 @@ h3 {
 .yc-backdrop-veil {
   position: absolute;
   inset: 0;
+  opacity: clamp(0.18, calc(1 - var(--yc-backdrop-opacity, 0.16) * 0.78), 1);
   background:
     linear-gradient(
       180deg,
@@ -377,7 +378,7 @@ h3 {
       color-mix(in srgb, var(--yc-sky-bottom, #f5f2ea) 26%, transparent) 58%,
       color-mix(in srgb, var(--yc-horizon, #f3e4cd) 22%, transparent) 100%
     );
-  transition: background 1.4s ease, filter 1.4s ease, opacity 1.4s ease;
+  transition: opacity 0.08s linear, background 1.4s ease, filter 1.4s ease;
 }
 
 .yc-backdrop-img {
