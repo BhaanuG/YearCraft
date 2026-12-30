@@ -27,7 +27,23 @@ pub struct Budget {
     pub spent: Decimal,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Debt {
+    pub id: Uuid,
+    pub name: String,
+    pub outstanding: Decimal,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Movement {
+    pub source: String,
+    pub target: String,
+    pub amount: Decimal,
+    pub date: NaiveDate,
+    pub repayment: bool,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CashBook {
+    pub debts: Vec<Debt>,
+    pub recent: Vec<Movement>,
     pub today: NaiveDate,
     pub accounts: Vec<Account>,
     pub rules: Vec<Rule>,
@@ -37,6 +53,17 @@ pub struct CashBook {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CashChange {
+    Debt {
+        name: String,
+        outstanding: Decimal,
+    },
+    Move {
+        id: Uuid,
+        source: Uuid,
+        destination: Option<Uuid>,
+        debt: Option<Uuid>,
+        amount: Decimal,
+    },
     Account {
         name: String,
         balance: Decimal,
@@ -87,6 +114,11 @@ pub struct Forecast {
     pub items: Vec<(NaiveDate, usize)>,
 }
 impl CashBook {
+    pub fn tracked_net(&self) -> Decimal {
+        self.accounts.iter().map(|a| a.balance).sum::<Decimal>()
+            + self.goals.iter().map(|g| g.current_amount).sum::<Decimal>()
+            - self.debts.iter().map(|d| d.outstanding).sum::<Decimal>()
+    }
     pub fn forecast(&self, extra: Decimal) -> Forecast {
         let opening = (!self.accounts.is_empty()).then(|| {
             self.accounts
@@ -148,6 +180,8 @@ fn leap_payment_before_income() {
         monthly: true,
     };
     let book = CashBook {
+        debts: vec![],
+        recent: vec![],
         today,
         accounts: vec![Account {
             id: Uuid::nil(),

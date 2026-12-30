@@ -49,7 +49,29 @@ pub async fn book(pool: &PgPool, id: Uuid) -> Result<CashBook, Error> {
         LEFT JOIN transactions t ON t.user_id=b.user_id AND lower(trim(t.category))=lower(b.category) AND NOT t.is_income
         AND t.occurred_on BETWEEN date_trunc('month',$2::date::timestamp)::date AND $2
         WHERE b.user_id=$1 AND b.month_year=to_char($2::date,'YYYY-MM') GROUP BY b.id ORDER BY b.category").bind(id).bind(today).fetch_all(pool).await?.into_iter().map(|(id,category,limit_amount,spent)|Budget{id,category,limit_amount,spent}).collect();
+    let debts = sqlx::query_as::<_, (Uuid, String, Decimal)>(
+        "SELECT id,name,outstanding FROM debts WHERE user_id=$1 ORDER BY name",
+    )
+    .bind(id)
+    .fetch_all(pool)
+    .await?
+    .into_iter()
+    .map(|(id, name, outstanding)| Debt {
+        id,
+        name,
+        outstanding,
+    })
+    .collect();
+    let recent=sqlx::query_as::<_,(String,String,Decimal,NaiveDate,bool)>("SELECT a.name,coalesce(b.name,d.name),m.amount,(m.recorded_at AT TIME ZONE coalesce(e.timezone,p.timezone))::date,m.debt IS NOT NULL
+FROM cash_movements m JOIN cash_accounts a ON a.id=m.source AND a.user_id=$1
+LEFT JOIN cash_accounts b ON b.id=m.destination AND b.user_id=$1
+LEFT JOIN debts d ON d.id=m.debt AND d.user_id=$1
+JOIN user_preferences p ON p.user_id=$1 LEFT JOIN user_environment_prefs e ON e.user_id=$1
+WHERE m.user_id=$1 ORDER BY m.recorded_at DESC,m.id LIMIT 20")
+.bind(id).fetch_all(pool).await?.into_iter().map(|(source,target,amount,date,repayment)|Movement{source,target,amount,date,repayment}).collect();
     Ok(CashBook {
+        debts,
+        recent,
         today,
         accounts,
         rules,
@@ -119,6 +141,54 @@ pub async fn save(pool: &PgPool, user: Uuid, change: CashChange) -> Result<(), E
         } if valid(target) && target > Decimal::ZERO && due >= today && due.year() <= 9999 => {
             sqlx::query("INSERT INTO savings_goals(user_id,id,title,target_amount,target_date) VALUES($1,$2,$3,$4,$5) ON CONFLICT(id) DO NOTHING")
                 .bind(user).bind(id).bind(name(&title)?).bind(target).bind(due).execute(pool).await?;
+        }
+        CashChange::Debt {
+            name: label,
+            outstanding,
+        } if valid(outstanding) => {
+            sqlx::query(
+                "INSERT INTO debts(user_id,name,outstanding) VALUES($1,$2,$3)
+ ON CONFLICT(user_id,name) DO UPDATE SET outstanding=$3",
+            )
+            .bind(user)
+            .bind(name(&label)?)
+            .bind(outstanding)
+            .execute(pool)
+            .await?;
+        }
+        CashChange::Move {
+            id,
+            source,
+            destination,
+            debt,
+            amount,
+        } if valid(amount)
+            && amount > Decimal::ZERO
+            && destination.is_some() != debt.is_some()
+            && destination != Some(source) =>
+        {
+            let mut tx = pool.begin().await?;
+            // Lock in a consistent order even for simultaneous transfers in opposite directions.
+            let locked=sqlx::query_scalar::<_,Uuid>("SELECT id FROM cash_accounts WHERE user_id=$1 AND id IN ($2,$3) ORDER BY id FOR UPDATE")
+ .bind(user).bind(source).bind(destination).fetch_all(&mut *tx).await?;
+            if locked.len() != 1 + usize::from(destination.is_some()) {
+                return Err(Error::RowNotFound);
+            }
+            let inserted=sqlx::query("INSERT INTO cash_movements(user_id,id,source,destination,debt,amount)
+ SELECT $1,$2,$3,$4,$5,$6 WHERE $5::uuid IS NULL OR EXISTS(SELECT FROM debts WHERE user_id=$1 AND id=$5)
+ ON CONFLICT(user_id,id) DO NOTHING").bind(user).bind(id).bind(source).bind(destination).bind(debt).bind(amount).execute(&mut *tx).await?;
+            if inserted.rows_affected() == 0 {
+                sqlx::query("SELECT id FROM cash_movements WHERE user_id=$1 AND id=$2 AND source=$3 AND destination IS NOT DISTINCT FROM $4 AND debt IS NOT DISTINCT FROM $5 AND amount=$6")
+ .bind(user).bind(id).bind(source).bind(destination).bind(debt).bind(amount).fetch_one(&mut *tx).await?;
+            } else {
+                sqlx::query("UPDATE cash_accounts SET balance=balance-$3 WHERE user_id=$1 AND id=$2 AND balance-reserve>=$3 RETURNING id").bind(user).bind(source).bind(amount).fetch_one(&mut *tx).await?;
+                if let Some(to) = destination {
+                    sqlx::query("UPDATE cash_accounts SET balance=balance+$3 WHERE user_id=$1 AND id=$2 AND balance+$3<1000000000000 RETURNING id").bind(user).bind(to).bind(amount).fetch_one(&mut *tx).await?;
+                } else {
+                    sqlx::query("UPDATE debts SET outstanding=outstanding-$3 WHERE user_id=$1 AND id=$2 AND outstanding>=$3 RETURNING id").bind(user).bind(debt).bind(amount).fetch_one(&mut *tx).await?;
+                }
+            }
+            tx.commit().await?;
         }
         CashChange::Contribution {
             id,

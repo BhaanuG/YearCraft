@@ -122,3 +122,9 @@ Migration 27 adds study state to the existing task record. Under Goals, create a
 Calendar previews local UTF-8 ICS files (up to 256 KiB and 200 VEVENTs). Confirming sends the file for the same server validation and one database transaction. Migration 28 deduplicates by account and source UID. Existing events are never overwritten. YearCraft exports use local record IDs, so reimporting your own live records skips them. A different source UID can represent the same commitment and deleting an event allows reimport.
 
 Supported fields include UID, summary, description, category, floating local time ranges shorter than a day, start-only reminders and single-day dates. Unsupported properties, recurrence, time zones and alarms reject the file. No calendar subscriptions or automatic updates. See calendar_import tests and the authenticated import, retry and round-trip checks in tests/insights.cjs.
+
+
+### P3 cash movements and outstanding debt
+Migration 29 stores principal snapshots and completed movements in the account currency. Recording transfers or principal repayments updates both balances in one transaction and preserves the source reserve. Retry IDs identify one movement per user. Neither movement is income or an expense. No bank connection, scheduled debit, amortization or interest calculation. Enter expected payments separately as bills. Net balance assumes account snapshots exclude savings and the debt has not already been counted as a negative account. The cash plan shows 20 recent movements and the account export includes the full ledger.
+
+Authenticated tests in tests/insights.cjs cover account isolation, rejected overpayments, retry races, exact balances, reload and conservation of tracked net balance.

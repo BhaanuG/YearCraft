@@ -1911,6 +1911,8 @@ pub async fn export_account_data(State(state): State<AppState>, headers: HeaderM
         'accounts',(SELECT jsonb_agg(a) FROM cash_accounts a WHERE user_id=$1),
         'cash_rules',(SELECT jsonb_agg(r) FROM cash_rules r WHERE user_id=$1),
         'budgets',(SELECT jsonb_agg(b) FROM budgets b WHERE user_id=$1),
+         'debts',(SELECT jsonb_agg(d) FROM debts d WHERE user_id=$1),
+        'movements',(SELECT jsonb_agg(m) FROM cash_movements m WHERE user_id=$1),
         'contributions',(SELECT jsonb_agg(c) FROM savings_entries c WHERE user_id=$1),
         'hours',(SELECT to_jsonb(h) FROM work_hours h WHERE user_id=$1),
         'plans',(SELECT jsonb_agg(jsonb_build_object('id',id,'estimate',estimate_minutes,'dependency',prerequisite,'goal_id',goal_id,'project_milestone',project_milestone)) FROM tasks WHERE user_id=$1),
@@ -2804,7 +2806,7 @@ pub async fn change_cash(
         Ok(()) => Json(json!({"ok":true})).into_response(),
         Err(sqlx::Error::RowNotFound) => json_error(
             StatusCode::BAD_REQUEST,
-            "Check the amount, date, account reserve and selected goal.",
+            "Check the amount, date, account reserve, debt balance and destination.",
         ),
         Err(_) => json_error(
             StatusCode::SERVICE_UNAVAILABLE,
