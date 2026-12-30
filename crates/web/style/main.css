@@ -2504,8 +2504,13 @@ h3 {
 [data-theme="dark"] body,
 [data-env-phase="night"] body {
   --yc-accent-day: var(--yc-accent);
-  --yc-accent: color-mix(in srgb, var(--yc-accent-day) 58%, #f3efe6);
-  --yc-accent-hover: color-mix(in srgb, var(--yc-accent-day) 46%, #f8f6f0);
-  --yc-accent-soft: color-mix(in srgb, var(--yc-accent-day) 24%, transparent);
+}
+[data-theme="dark"] .yc-shell,
+[data-env-phase="night"] .yc-shell,
+[data-theme="dark"] .yc-modal,
+[data-env-phase="night"] .yc-modal {
+  --yc-accent: color-mix(in srgb, var(--yc-accent-day, #6da588) 58%, #f3efe6);
+  --yc-accent-hover: color-mix(in srgb, var(--yc-accent-day, #6da588) 46%, #f8f6f0);
+  --yc-accent-soft: color-mix(in srgb, var(--yc-accent-day, #6da588) 24%, transparent);
   --yc-accent-text: #111613;
 }
