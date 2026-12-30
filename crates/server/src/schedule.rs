@@ -63,23 +63,24 @@ async fn availability(
     pool: &PgPool,
     id: Uuid,
     today: NaiveDate,
+    days: i32,
 ) -> Result<Option<Availability>, Error> {
     let Some((zone,pause))=sqlx::query_as::<_,(String,i32)>("SELECT coalesce(e.timezone,p.timezone,'UTC'),h.pause FROM work_hours h
         JOIN user_preferences p USING(user_id) LEFT JOIN user_environment_prefs e USING(user_id) WHERE h.user_id=$1").bind(id).fetch_optional(pool).await? else{return Ok(None)};
     // Skip offset transitions rather than promise a wall-clock slot that may not exist.
     let shifts=sqlx::query_as::<_,Span>("WITH hours AS (
         SELECT ($2::date+n)+starts AS a, ($2::date+n+(ends<starts)::int)+ends AS b
-        FROM work_hours CROSS JOIN generate_series(-1,6) n WHERE user_id=$1
+        FROM work_hours CROSS JOIN generate_series(-1,$4::int-1) n WHERE user_id=$1
         AND strpos(weekdays,extract(isodow FROM $2::date+n)::int::text)>0)
         SELECT greatest(a,date_trunc('minute',now() AT TIME ZONE $3)+interval '20 minutes'),b FROM hours
         WHERE b>(now() AT TIME ZONE $3)+interval '20 minutes'
         AND (b AT TIME ZONE $3)-(a AT TIME ZONE $3)=b-a
         AND (a AT TIME ZONE $3) AT TIME ZONE $3=a AND (b AT TIME ZONE $3) AT TIME ZONE $3=b ORDER BY a")
-        .bind(id).bind(today).bind(&zone).fetch_all(pool).await?;
+        .bind(id).bind(today).bind(&zone).bind(days).fetch_all(pool).await?;
     let events=sqlx::query_as::<_,(Uuid,NaiveDateTime,NaiveDateTime,Option<Uuid>)>("SELECT id,
         event_date+coalesce(start_time,time '00:00'),event_date+(all_day OR end_time IS NULL OR end_time<=start_time)::int+coalesce(end_time,time '00:00'),task_id
-        FROM calendar_events WHERE user_id=$1 AND event_date BETWEEN $2::date-1 AND $2::date+7 ORDER BY 2")
-        .bind(id).bind(today).fetch_all(pool).await?;
+        FROM calendar_events WHERE user_id=$1 AND event_date BETWEEN $2::date-1 AND $2::date+$3::int ORDER BY 2")
+        .bind(id).bind(today).bind(days).fetch_all(pool).await?;
     let now = sqlx::query_scalar::<_, NaiveDateTime>("SELECT now() AT TIME ZONE $1")
         .bind(&zone)
         .fetch_one(pool)
@@ -108,7 +109,7 @@ pub async fn suggestions(
         conflict,
         now,
         events,
-    }) = availability(pool, id, today).await?
+    }) = availability(pool, id, today, 7).await?
     else {
         return Ok(vec![]);
     };
@@ -237,6 +238,45 @@ pub async fn suggestions(
     Ok(vec![rec])
 }
 
+impl Availability {
+    fn booked(&self, task: Uuid, date: NaiveDate) -> i64 {
+        let end = (date + Duration::days(1)).and_time(chrono::NaiveTime::MIN);
+        let mut cursor = self.now;
+        let mut total = 0;
+        for e in self.events.iter().filter(|e| e.3 == Some(task)) {
+            let stop = e.2.min(end);
+            total += (stop - e.1.max(cursor)).num_minutes().max(0);
+            cursor = cursor.max(stop);
+        }
+        total
+    }
+    fn enough_by(&self, today: NaiveDate, end: NaiveDate, demand: i64) -> Option<NaiveDate> {
+        let mut low = today;
+        let mut high = end;
+        while low < high {
+            let mid = low + Duration::days((high - low).num_days() / 2);
+            let next = mid + Duration::days(1);
+            if capacity(
+                &self.free,
+                next.and_time(chrono::NaiveTime::MIN),
+                self.pause.into(),
+            ) >= demand
+            {
+                high = mid
+            } else {
+                low = next
+            }
+        }
+        (low <= end
+            && capacity(
+                &self.free,
+                (low + Duration::days(1)).and_time(chrono::NaiveTime::MIN),
+                self.pause.into(),
+            ) >= demand)
+            .then_some(low)
+    }
+}
+
 pub async fn linked(
     pool: &PgPool,
     id: Uuid,
@@ -253,14 +293,22 @@ pub async fn linked(
     .await?;
     let mut windows = None;
     let tasks = if prefs.scheduling_enabled {
-        sqlx::query_as::<_,(Uuid,Uuid,String,bool,Option<i32>,i64)>("SELECT t.goal_id,t.id,t.title,t.completed,t.estimate_minutes,coalesce(sum(f.actual_minutes),0)
- FROM tasks t LEFT JOIN focus_sessions f ON f.user_id=$1 AND f.task_id=t.id AND f.mode<>'break' AND f.actual_minutes>0 AND f.ended_at BETWEEN f.started_at AND now()
- WHERE t.user_id=$1 AND t.goal_id IS NOT NULL GROUP BY t.id ORDER BY t.due_date,t.priority DESC,t.id").bind(id).fetch_all(pool).await?
+        sqlx::query_as::<_,(Option<Uuid>,Uuid,Option<NaiveDate>,bool,Option<i32>,i64)>("SELECT t.goal_id,t.id,least(t.due_date,g.target_date),t.completed,t.estimate_minutes,coalesce(sum(f.actual_minutes),0)
+ FROM tasks t LEFT JOIN goals g ON g.id=t.goal_id AND g.user_id=$1 LEFT JOIN focus_sessions f ON f.user_id=$1 AND f.task_id=t.id AND f.mode<>'break' AND f.actual_minutes>0 AND f.ended_at BETWEEN f.started_at AND now()
+ WHERE t.user_id=$1 AND (t.goal_id IS NOT NULL OR (NOT t.completed AND t.due_date IS NOT NULL)) GROUP BY t.id,g.target_date ORDER BY t.due_date,t.priority DESC,t.id").bind(id).fetch_all(pool).await?
     } else {
         vec![]
     };
-    if !tasks.is_empty() {
-        windows = availability(pool, id, today).await?;
+    if let Some(days) = goals
+        .iter()
+        .filter(|g| g.progress < 100 && tasks.iter().any(|t| t.0 == Some(g.id)))
+        .map(|g| {
+            g.target_date
+                .map_or(365, |d| ((d - today).num_days() + 1).clamp(1, 365) as i32)
+        })
+        .max()
+    {
+        windows = availability(pool, id, today, days).await?;
     }
     for g in goals.iter().filter(|g| g.progress < 100) {
         let Some((_, habit, savings, project)) = links.iter().find(|l| l.0 == g.id) else {
@@ -281,63 +329,63 @@ pub async fn linked(
                 next = format!("Work on {}", m.title)
             }
         }
-        let work = tasks.iter().filter(|t| t.0 == g.id).collect::<Vec<_>>();
+        let work = tasks
+            .iter()
+            .filter(|t| t.0 == Some(g.id))
+            .collect::<Vec<_>>();
         if !work.is_empty() {
             sources.extend(work.iter().map(|t| t.1));
+            let horizon = today + Duration::days(364);
+            let end = g.target_date.unwrap_or(horizon).min(horizon);
+            let mut competing = 0;
             let mut minutes = 0i64;
             let mut reserved = 0i64;
             let mut unknown = 0;
-            for t in work.iter().filter(|t| !t.3) {
+            for t in tasks
+                .iter()
+                .filter(|t| !t.3 && (t.0 == Some(g.id) || t.2.is_some_and(|d| d <= end)))
+            {
+                let own = t.0 == Some(g.id);
+                if !own {
+                    sources.push(t.1)
+                }
+                let cutoff = t.2.unwrap_or(end).min(end);
                 match t.4 {
                     Some(n) if i64::from(n) > t.5 => {
                         let left = i64::from(n) - t.5;
-                        let booked = windows.as_ref().map_or(0, |w| {
-                            w.events
-                                .iter()
-                                .filter(|e| {
-                                    e.3 == Some(t.1)
-                                        && e.2 > w.now
-                                        && g.target_date.is_none_or(|d| e.2.date() <= d)
-                                })
-                                .map(|e| (e.2 - e.1.max(w.now)).num_minutes())
-                                .sum::<i64>()
-                                .min(left)
-                        });
-                        minutes += left - booked;
-                        reserved += booked;
+                        let booked = windows
+                            .as_ref()
+                            .map_or(0, |w| w.booked(t.1, cutoff).min(left));
+                        if own {
+                            minutes += left - booked;
+                            reserved += booked;
+                        } else {
+                            competing += left - booked;
+                        }
                     }
                     _ => unknown += 1,
                 }
             }
-            evidence.push(format!("{} of {} tasks complete, {} productive minutes recorded, {reserved} min reserved and {minutes} min still to schedule, {unknown} need estimates",work.iter().filter(|t|t.3).count(),work.len(),work.iter().map(|t|t.5).sum::<i64>()));
+            evidence.push(format!("{} of {} tasks complete, {} productive minutes recorded, {reserved} min reserved and {minutes} min still to schedule, {unknown} including other dated tasks need estimates",work.iter().filter(|t|t.3).count(),work.len(),work.iter().map(|t|t.5).sum::<i64>()));
             if unknown > 0 {
                 next = "Review remaining estimates in Today".into()
             }
             if let Some(w) = &windows {
-                let horizon = today + Duration::days(6);
-                let end = g.target_date.unwrap_or(horizon).min(horizon);
                 let room = capacity(
                     &w.free,
                     (end + Duration::days(1)).and_time(chrono::NaiveTime::MIN),
                     w.pause.into(),
                 );
                 evidence.push(format!(
-                    "{room} unbooked minutes through {end} across all goals"
+                    "{room} unbooked minutes through {end}. Other work due by then needs at least {competing} minutes"
                 ));
-                if minutes > room && g.target_date.is_some_and(|d| d <= horizon) {
+                let demand = minutes + competing;
+                if demand > room && g.target_date.is_some_and(|d| d <= horizon) {
                     risk = true;
                     next = "Check reserved blocks and reduce scope or find more time".into()
-                } else if minutes > 0 && unknown == 0 && minutes <= room {
-                    if let Some(day) = (0..=6).map(|n| today + Duration::days(n)).find(|d| {
-                        capacity(
-                            &w.free,
-                            (*d + Duration::days(1)).and_time(chrono::NaiveTime::MIN),
-                            w.pause.into(),
-                        ) >= minutes
-                    }) {
-                        evidence.push(format!(
-                            "Enough unbooked time by {day} if dedicated to this goal"
-                        ));
+                } else if minutes > 0 && unknown == 0 && demand <= room {
+                    if let Some(day) = w.enough_by(today, end, demand) {
+                        evidence.push(format!("Enough free time for the unscheduled work by {day} after allowing for competing deadlines"));
                     }
                 }
             } else {
@@ -372,7 +420,7 @@ pub async fn linked(
  urgency:if risk{InsightUrgency::Attention}else{InsightUrgency::Info},title:format!("Plan for {}",g.title),
  observation:if risk{"Review the deadline or available resources before adding more work.".into()}else{"Check the linked work before choosing a next step.".into()},
  supporting_data:evidence.join(". "),reason:format!("{next}. A smaller checkpoint can make the remaining work easier to track."),
- assumptions:"Capacity excludes bookings and breaks. Linked bookings count toward estimates. This estimate assumes flexible tasks without competing priorities or prerequisites. Missing estimates prevent a finish prediction.".into(),
+ assumptions:"Capacity excludes bookings and breaks. Linked bookings count toward estimates. This estimate assumes flexible tasks with dated work through the target or next 365 days counted first. Undated competing work and dependency delays are excluded. Missing estimates prevent a date projection.".into(),
  suggested_action_label:"Create next-step task".into(),action:RecommendationAction::CreateTask{title:next,due_date:Some(today)},module_href:format!("/Goals/{}",g.id)});
     }
     Ok(out)
@@ -394,4 +442,29 @@ fn conflicts_and_overnight() {
     assert_eq!(capacity(&free, t(240), 10), 130);
     assert_eq!(slots(&free, 60, t(240)), ["2027-01-02T00:10"]);
     assert!(slots(&free, 60, t(120)).is_empty());
+}
+#[test]
+fn competing_work_crosses_week_and_overnight_bookings_are_clipped() {
+    let day = NaiveDate::from_ymd_opt(2028, 2, 20).unwrap();
+    let now = day.and_hms_opt(23, 0, 0).unwrap();
+    let later = now + Duration::days(9);
+    let task = Uuid::nil();
+    let w = Availability {
+        zone: "UTC".into(),
+        pause: 10,
+        now,
+        conflict: false,
+        free: vec![
+            (now, now + Duration::minutes(60)),
+            (later, later + Duration::minutes(60)),
+        ],
+        events: vec![
+            (task, now, now + Duration::hours(2), Some(task)),
+            (task, now, now + Duration::minutes(20), Some(task)),
+        ],
+    };
+    assert_eq!(w.booked(task, day), 60);
+    assert_eq!(w.enough_by(day, later.date(), 60), Some(day));
+    assert_eq!(w.enough_by(day, later.date(), 61), Some(later.date()));
+    assert_eq!(w.enough_by(day, later.date(), 121), None);
 }
