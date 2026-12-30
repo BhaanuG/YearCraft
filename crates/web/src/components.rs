@@ -373,6 +373,7 @@ pub fn AuthModal() -> impl IntoView {
 pub fn WellnessCompanion() -> impl IntoView {
     let auth = expect_context::<AuthState>();
     let (visible, set_visible) = signal(false);
+    #[allow(unused_variables)]
     let (prompt_idx, set_prompt_idx) = signal(0usize);
 
     let prompts = [
