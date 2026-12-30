@@ -840,7 +840,7 @@ pub fn resolve_environment(
 
     let dawn_start = (sr - 60.0).max(0.0);
     let morning_start = sr + 20.0;
-    let midday_start = (sr + noon) * 0.5 + 30.0;
+    let midday_start = 720.0_f32.max(morning_start + 60.0);
     let afternoon_start = noon + 90.0;
     let sunset_start = (ss - 45.0).max(afternoon_start);
     let night_start = (ss + 40.0).min(1439.0);
@@ -938,6 +938,8 @@ mod tests {
             (60.0, EnvironmentPhase::Night, "Quiet Night"),
             (360.0, EnvironmentPhase::Dawn, "Early Light"),
             (510.0, EnvironmentPhase::Morning, "Good Morning"),
+            (630.0, EnvironmentPhase::Morning, "Good Morning"), // 10:30 AM
+            (719.0, EnvironmentPhase::Morning, "Good Morning"), // 11:59 AM
             (750.0, EnvironmentPhase::Midday, "Good Afternoon"),
             (990.0, EnvironmentPhase::Afternoon, "Good Afternoon"),
             (1110.0, EnvironmentPhase::Sunset, "Good Evening"),
