@@ -45,6 +45,20 @@ const assert = require('node:assert/strict');
       await page.getByRole('combobox',{name:'Area'}).selectOption({label:'Habits'});
       await page.getByText('No current suggestions match this view.').waitFor();
       await page.getByRole('combobox',{name:'Area'}).selectOption({label:'Goals'});
+      const get = async path => {
+        const res = await page.request.get(path);
+        assert.equal(res.status(),200,path);
+        return res.json();
+      };
+      await page.getByText('Create next-step task',{exact:true}).click();
+      await page.getByLabel('Next step',{exact:true}).fill('Finish first chapter');
+      await decide('Add as goal milestone instead');
+      assert.equal((await get('/api/goals'))[0].milestones[0].title,'Finish first chapter');
+      await page.locator('summary').filter({hasText:/modified.*Study/}).click();
+      await page.getByText('Undo change',{exact:true}).click();
+      await decide('Confirm undo');
+      assert.deepEqual((await get('/api/goals'))[0].milestones,[]);
+      await page.getByText('Create next-step task',{exact:true}).waitFor();
       await decide('Dismiss');
       await page.getByText(/dismissed.*Study/).waitFor();
       const prefs=await (await page.request.get('/api/intelligence/preferences')).json();
@@ -52,6 +66,34 @@ const assert = require('node:assert/strict');
       assert.equal(revoke.status(),200);
       const history=await (await page.request.get('/api/intelligence/history')).json();
       assert.deepEqual(history.history,[]);
+
+      await post('/api/tasks',{title:'Overdue',due_date:'2020-01-01'});
+      for (const name of ['Walk','Stretch','Read']) await post('/api/habits',{name});
+      const plan=await page.request.put('/api/finances/savings-goals',{
+        headers:{Origin:origin},data:{title:'Laptop',target_amount:'80000',current_amount:'32000',target_date:deadline}
+      });
+      assert.equal(plan.status(),200);
+      await page.reload({waitUntil:'domcontentloaded'});
+      const action=async (area,prompt,value,confirm) => {
+        await page.getByRole('combobox',{name:'Area'}).selectOption({label:area});
+        const summary=page.locator('summary').filter({hasText:prompt});
+        await summary.click();
+        await summary.locator('..').locator('input').fill(value);
+        await decide(confirm);
+        await page.locator('summary').filter({hasText:/modified/}).first().waitFor();
+      };
+      await action('Schedule','Add an all-day reminder',deadline,'Confirm reminder');
+      assert.equal((await get('/api/calendar/events'))[0].event_date,deadline);
+      await action('Habits','Reduce the weekly target','3','Confirm weekly target');
+      assert.equal((await get('/api/habits')).filter(h=>h.target_per_week===3).length,1);
+      const later=new Date(Date.now()+40*86400000).toISOString().slice(0,10);
+      await action('Finances','Choose a later savings deadline',later,'Confirm new deadline');
+      assert.equal((await get('/api/finances/savings-goals'))[0].target_date,later);
+      const exported=await get('/api/account/export');
+      assert.deepEqual(exported.intelligence.history.filter(r=>r.operation).map(r=>r.operation).sort(),['deadline','event','routine']);
+      const removed=await page.request.delete('/api/account',{headers:{Origin:origin}});
+      assert.equal(removed.status(),200);
+      assert.equal((await page.request.get('/api/intelligence/history')).status(),401);
     } catch (error) {
       console.error((await page.locator('body').innerText()).slice(-1400));
       throw error;

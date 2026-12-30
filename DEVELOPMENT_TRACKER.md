@@ -1,4 +1,6 @@
-# YearCraft — Persistent Development Tracker
+# YearCraft historical development notes
+
+For current status, acceptance checks and open work use the [production tracker](docs/PRODUCTION_TRACKER.md). The entries below are archived reports from earlier revisions.
 
 Last updated: 2026-12-30  
 Repository: `https://github.com/BhaanuG/YearCraft.git` (`main`)
@@ -26,7 +28,7 @@ Repository: `https://github.com/BhaanuG/YearCraft.git` (`main`)
 | AUTH-03 | Email Verification & Password Recovery | Blocked (External) | Transactional email provider (SMTP/Resend) | Tokenized verification & reset emails. | Documented blocker |
 | HOME-01 | Public Editorial Home (`/Home`) | Verified (Core) | `PublicHeader`, `AtmosphericBackdrop` | Calm public landing page, zero sidebar leakage, live digital clock with seconds, peaceful 3D CSS accents. | Verified live WASM hydration (`d4bae92`, `6968a26`) |
 | HOME-02 | Signed-In Personal Dashboard | Verified (Core) | `GET /api/dashboard`, `GET /api/intelligence/recommendations` | Live tasks, habits, exact balance, goal ascent, upcoming events, wellness, journal excerpt, circadian greeting & actionable Insights panel from Neon. | Committed `a5e1b02` + live Insights wired |
-| INT-01 | Personal Intelligence & Recommendation Engine | Verified (Core) | `intelligence.rs`, `intelligence_prefs`, `recommendation_feedback` | Pure-Rust, zero-paid-AI engine covering scheduling, goals, exact-Decimal savings feasibility & interactive Finances simulator, gentle habit nudges, and live PostgreSQL sleep stats (`get_recent_sleep_stats`, 14-day window, consent-gated, `>= 5` samples). Per-category consent controls (`GET/PUT /api/intelligence/preferences`) & reset dismissed insights (`DELETE /api/intelligence/feedback`) in Settings. | `2/2` intelligence unit tests + `wasm32` + `clippy -D warnings` + live Neon DB test |
+| INT-01 | Intelligence | Superseded | See the [production tracker](docs/PRODUCTION_TRACKER.md) | See current P0 acceptance criteria | See CI |
 | TODAY-01 | Today Workspace | Verified (Core) | `tasks`, `habits`, `daily_moods`, `health_logs`, `journal_entries`, `nlp` | Tasks CRUD with natural-language due dates (`tomorrow morning`, `every Monday`, `next Friday`, `last day of each month`, `in N days`), habits & streaks, mood logging, non-destructive water (`PUT /api/health-logs/water`), journal save status (`Saved`/`Unsaved changes`/`Saving...`), synchronized circadian greeting, live weather pill & clock. | `6/6` NLP tests + `wasm32` + `clippy -D warnings` |
 | FOCUS-01 | Focus Studio | Verified (Core) | `focus_sessions`, `tasks` | Timestamp-based Pomodoro (25m), Deep Work (50m), Short Break (5m), and Stopwatch; `localStorage` session recovery across reloads/inactive tabs; task linking; Neon persistence (`GET/POST/DELETE /api/focus-sessions`); today total & history. | `wasm32` + `clippy -D warnings` + live Neon DB test |
 | CAL-01 | Calendar & Cross-Module Overlay | Verified (Core) | `calendar_events`, `tasks`, `goals` | Month navigation, leap-year support, event CRUD, task deadline overlay with live completion toggle, goal deadline links. | Updated in this commit |
@@ -40,7 +42,7 @@ Repository: `https://github.com/BhaanuG/YearCraft.git` (`main`)
 | SET-01 | Settings, Environment & Account | Verified (Core) | `user_preferences`, `user_environment_prefs` | Profile, currency, appearance modes, fixed 6-phase preview, artwork opacity slider, weather effects, reduced motion, location controls, active sessions, JSON export, account deletion. | Committed `99e7b27` |
 | SEC-01 | Security Hardening & Isolation | Verified (Core) | `crates/server/src/security.rs` | Argon2id, HttpOnly cookies, CSRF origin check, rate limiting, security headers, `user_id` scoping on all queries. | `6/6` server tests + live Neon cross-user isolation test |
 | PERF-01 | WASM Bundle & Static Assets | Verified (Release) | `profile.wasm-release` | Release WASM `1.52 MB` (`opt-level = 'z'`, LTO, `panic = "abort"`), 40x smaller than `61.7 MB` debug WASM. | Verified `cargo leptos build --release` |
-| QA-01 | Automated Unit & Integration Tests | Verified | `cargo test` | All unit + live Neon persistence tests pass; `clippy -D warnings` & `wasm32` clean. | `24/24` passed (`yearcraft-shared`: 23, live Neon `yearcraft-db`: 1); `yearcraft-server`: `6/6` verified on `99e7b27` |
+| QA-01 | Tests | Superseded | [Testing guide](TESTING.md) | See current workflow | See CI |
 | QA-02 | Live Browser E2E Screenshot Matrix | Blocked (Local) | Chrome remote debugging | Needs Chrome started with remote debugging enabled for automated multi-phase/viewport screenshots. | Documented blocker |
 | OPS-01 | Docker & Production Hosting | Blocked (External) | Docker CLI, hosting approval, least-privilege DB role rotation | `Dockerfile`, CI workflow, `docs/sql/least_privilege_role.sql` prepared. Do not deploy without user approval. | Documented blocker |
 
