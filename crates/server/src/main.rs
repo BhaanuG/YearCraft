@@ -64,6 +64,107 @@ async fn landscape_bg() -> impl IntoResponse {
     )
 }
 
+async fn web_manifest() -> impl IntoResponse {
+    let manifest = r##"{
+  "name": "Year Craft — Personal Life Planner",
+  "short_name": "Year Craft",
+  "description": "Calm personal life planner, wellness companion, and goal tracker.",
+  "start_url": "/Home",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f7f6f2",
+  "theme_color": "#2d5a43",
+  "icons": [
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}"##;
+    (
+        axum::http::StatusCode::OK,
+        [
+            (
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("application/manifest+json; charset=utf-8"),
+            ),
+            (
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("public, max-age=3600"),
+            ),
+        ],
+        manifest,
+    )
+}
+
+async fn service_worker() -> impl IntoResponse {
+    // Safe static-shell Service Worker: NEVER caches private /api/* responses.
+    let sw = r##"const SHELL_CACHE = "yearcraft-shell-v1";
+const STATIC_ASSETS = ["/favicon.svg", "/pkg/yearcraft-web.css", "/assets/landscape-bg.webp", "/manifest.webmanifest"];
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(caches.open(SHELL_CACHE).then((c) => c.addAll(STATIC_ASSETS)).catch(() => {}));
+  self.skipWaiting();
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(keys.filter((k) => k !== SHELL_CACHE).map((k) => caches.delete(k)))
+    )
+  );
+  self.clients.claim();
+});
+
+self.addEventListener("fetch", (event) => {
+  const req = event.request;
+  const url = new URL(req.url);
+  if (req.method !== "GET" || url.origin !== self.location.origin || url.pathname.startsWith("/api/")) {
+    return;
+  }
+  if (STATIC_ASSETS.includes(url.pathname)) {
+    event.respondWith(
+      caches.match(req).then((cached) => cached || fetch(req).then((res) => {
+        if (res.ok) {
+          const copy = res.clone();
+          caches.open(SHELL_CACHE).then((c) => c.put(req, copy));
+        }
+        return res;
+      }))
+    );
+  }
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const target = (event.notification.data && event.notification.data.url) || "/Health";
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+      for (const client of list) {
+        if ("focus" in client) {
+          client.focus();
+          if ("navigate" in client) client.navigate(target);
+          return;
+        }
+      }
+      return self.clients.openWindow(target);
+    })
+  );
+});
+"##;
+    (
+        axum::http::StatusCode::OK,
+        [
+            (
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("application/javascript; charset=utf-8"),
+            ),
+            (
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("no-cache"),
+            ),
+        ],
+        sw,
+    )
+}
+
 async fn favicon() -> impl IntoResponse {
     let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#2d5a43"/><path d="M5 23l6.5-11 4.5 6.5 3.5-5.5L27 23" fill="none" stroke="#f7f6f2" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>"##;
     (
@@ -355,6 +456,8 @@ async fn main() {
 
     let app = Router::new()
         .route("/assets/landscape-bg.webp", get(landscape_bg))
+        .route("/manifest.webmanifest", get(web_manifest))
+        .route("/sw.js", get(service_worker))
         .route("/favicon.svg", get(favicon))
         .route("/favicon.ico", get(favicon))
         .route("/pkg/yearcraft-web.css", get(stylesheet))

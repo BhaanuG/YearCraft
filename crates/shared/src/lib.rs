@@ -6,6 +6,7 @@ pub mod environment;
 pub mod intelligence;
 pub mod nlp;
 pub mod validation;
+pub mod wellness;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Hours {
