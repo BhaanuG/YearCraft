@@ -64,6 +64,62 @@ fn set_click_through(window: tauri::WebviewWindow, enabled: bool) -> Result<(), 
 }
 
 #[tauri::command]
+fn list_custom_poses() -> Vec<String> {
+    let dir = std::path::Path::new("desktop/src/animations/custom");
+    let alt = std::path::Path::new("src/animations/custom");
+    let target = if dir.is_dir() { dir } else { alt };
+    let mut poses = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(target) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let ext = path
+                .extension()
+                .and_then(|s| s.to_str())
+                .map(|s| s.to_ascii_lowercase());
+            if matches!(ext.as_deref(), Some("png") | Some("svg")) {
+                if let Some(name) = path.file_name().and_then(|s| s.to_str()) {
+                    poses.push(name.to_string());
+                }
+            }
+        }
+    }
+    poses.sort();
+    poses
+}
+
+#[tauri::command]
+fn resolve_custom_pose(state: String) -> Option<String> {
+    let poses = list_custom_poses();
+    if poses.is_empty() {
+        return None;
+    }
+    let want = match state.as_str() {
+        "idle" | "sitting" | "sleeping" | "breathing" | "eye_rest" => "idle",
+        "walking" | "stretching" => "running",
+        "waving" | "waking_up" => "waving",
+        "entering" | "leaving" => "flying",
+        "drinking_water" => "eating",
+        "gentle_reminder" => "playful",
+        "mood_check" | "thinking" => "thinking",
+        "celebrating" | "encouragement" => "celebrating",
+        _ => "idle",
+    };
+    let find_stem = |stem: &str| {
+        poses.iter().find(|f| {
+            std::path::Path::new(f)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .map(|s| s.eq_ignore_ascii_case(stem))
+                .unwrap_or(false)
+        })
+    };
+    find_stem(want)
+        .or_else(|| find_stem("idle"))
+        .or_else(|| poses.first())
+        .map(|f| format!("./animations/custom/{f}"))
+}
+
+#[tauri::command]
 fn get_monitor_bounds(window: tauri::WebviewWindow) -> Result<(f64, f64, f64, f64), String> {
     let scale = window.scale_factor().unwrap_or(1.0);
     if let Ok(Some(mon)) = window.current_monitor() {
@@ -132,6 +188,8 @@ fn main() {
             set_expanded,
             set_always_on_top,
             set_click_through,
+            list_custom_poses,
+            resolve_custom_pose,
             get_monitor_bounds,
             get_position,
             set_position,
