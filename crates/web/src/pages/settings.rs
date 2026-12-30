@@ -176,6 +176,7 @@ pub fn SettingsPage() -> impl IntoView {
 
     let active_section = RwSignal::new("profile");
     let section_btn = move |id: &'static str, label: &'static str| {
+        #[cfg(feature = "hydrate")]
         let slug = label.replace(' ', "-").replace('&', "And");
         let href = format!("#{id}");
         view! {

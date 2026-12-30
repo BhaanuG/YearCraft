@@ -266,8 +266,11 @@ const assert = require('node:assert/strict');
       assert(!reviewData.includes('private example'));
       assert((await consent({...currentPrefs,wellness_enabled:false})).ok());
       assert(!JSON.stringify((await get('/api/day-plan')).reviews).includes('Mood ·'));
+      // Full reloads share the disposable server's 20 auth requests per minute.
+      // Let that window close before the remaining reload and timer recovery checks.
+      await new Promise(resolve=>setTimeout(resolve,61000));
       await page.goto('/Settings.rs',{waitUntil:'domcontentloaded'});
-      await page.getByRole('button',{name:'Environment',exact:true}).click();
+      await page.getByRole('link',{name:'Environment',exact:true}).click();
       for(const name of ['Fern','Always Dark']){
         const saved=page.waitForResponse(r=>r.url().endsWith('/api/preferences/environment')&&r.request().method()==='PUT');
         await page.getByRole('button',{name,exact:true}).click();
