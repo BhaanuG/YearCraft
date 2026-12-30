@@ -152,7 +152,21 @@ pub fn Sidebar() -> impl IntoView {
         });
     };
 
-    let make_href = move |base: &'static str| base.to_string();
+    let make_href = move |base: &'static str| {
+        let page = base.trim_end_matches(".rs");
+        if auth.user_id.get().is_some() {
+            let now = chrono::Local::now();
+            format!(
+                "{page}/{}/{}/{}/{}.rs",
+                auth.username_slug(),
+                now.format("%Y"),
+                now.format("%B"),
+                now.format("%d")
+            )
+        } else {
+            base.to_string()
+        }
+    };
 
     view! {
         <aside class="yc-sidebar" aria-label="Primary navigation">
@@ -197,7 +211,7 @@ pub fn Sidebar() -> impl IntoView {
             </div>
 
             <div class="yc-sidebar-bottom">
-                <A href="/Settings.rs" attr:class="yc-nav-link">
+                <A href=move || make_href("/Settings.rs") attr:class="yc-nav-link">
                     {nav_icon("settings")}
                     <span>"Settings"</span>
                 </A>
