@@ -5,7 +5,9 @@ pub mod components;
 pub mod environment;
 pub mod pages;
 
-use components::{AtmosphericBackdrop, AuthGate, AuthModal, Card, PublicHeader, Sidebar};
+use components::{
+    AtmosphericBackdrop, AuthGate, AuthModal, Card, PublicHeader, Sidebar, WellnessCompanion,
+};
 use leptos::prelude::*;
 use leptos_meta::{provide_meta_context, MetaTags, Stylesheet, Title};
 use leptos_router::{
@@ -336,6 +338,7 @@ pub fn App() -> impl IntoView {
                 </Show>
             </div>
             <AuthModal/>
+            <WellnessCompanion/>
         </Router>
     }
 }

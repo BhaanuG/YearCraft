@@ -2101,6 +2101,61 @@ h3 {
 }
 
 /* Reduced Motion */
+/* ─── Animated Wellness Companion (Original Botanical Sprout) ─── */
+.yc-companion {
+  position: fixed;
+  right: 22px;
+  bottom: 24px;
+  z-index: 130;
+  max-width: 340px;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--yc-radius-card);
+  background: var(--yc-surface);
+  border: 1px solid var(--yc-border-strong);
+  box-shadow: var(--yc-shadow-md);
+  animation: ycCompanionIn 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.yc-companion-avatar {
+  flex-shrink: 0;
+  animation: ycSproutFloat 2.8s ease-in-out infinite;
+}
+
+.yc-companion-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.yc-companion-text {
+  font-size: 0.92rem;
+  font-weight: 500;
+  color: var(--yc-ink);
+  margin-top: 2px;
+  line-height: 1.4;
+}
+
+@keyframes ycCompanionIn {
+  from { opacity: 0; transform: translateY(16px) scale(0.96); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes ycSproutFloat {
+  0%, 100% { transform: translateY(0) rotate(-2deg); }
+  50%      { transform: translateY(-5px) rotate(2deg); }
+}
+
+@media (max-width: 720px) {
+  .yc-companion {
+    left: 14px;
+    right: 14px;
+    bottom: 74px;
+    max-width: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation: none !important;

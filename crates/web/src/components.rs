@@ -366,3 +366,145 @@ pub fn AuthModal() -> impl IntoView {
         </Show>
     }
 }
+
+/// Calm, original animated botanical Wellness Companion that pops up on a schedule
+/// inside YearCraft to gently check in on water, stretching, eyes, and mood.
+#[component]
+pub fn WellnessCompanion() -> impl IntoView {
+    let auth = expect_context::<AuthState>();
+    let (visible, set_visible) = signal(false);
+    let (prompt_idx, set_prompt_idx) = signal(0usize);
+
+    let prompts = [
+        ("Hydration", "Did you drink a glass of water?", true),
+        ("Stretch", "Take 30 seconds to stand up and stretch.", false),
+        ("Mood Check", "How are you feeling right now?", false),
+        ("Eye Rest", "Look 20 feet away for 20 seconds.", false),
+    ];
+
+    #[cfg(feature = "hydrate")]
+    Effect::new(move |_| {
+        set_interval(
+            move || {
+                if auth.user_id.get_untracked().is_none() {
+                    return;
+                }
+                let storage =
+                    web_sys::window().and_then(|w| w.local_storage().ok().flatten());
+                let enabled = storage
+                    .as_ref()
+                    .and_then(|s| s.get_item("yc_wellness_enabled").ok().flatten())
+                    .map(|v| v != "false")
+                    .unwrap_or(true);
+                if !enabled {
+                    return;
+                }
+                let interval_mins = storage
+                    .as_ref()
+                    .and_then(|s| s.get_item("yc_wellness_interval").ok().flatten())
+                    .and_then(|v| v.parse::<u64>().ok())
+                    .unwrap_or(30)
+                    .clamp(1, 240);
+                let last_ms = storage
+                    .as_ref()
+                    .and_then(|s| s.get_item("yc_wellness_last_ms").ok().flatten())
+                    .and_then(|v| v.parse::<f64>().ok())
+                    .unwrap_or(0.0);
+                let now = js_sys::Date::now();
+                if last_ms == 0.0 || (now - last_ms) >= (interval_mins as f64 * 60_000.0) {
+                    if let Some(s) = storage {
+                        let _ = s.set_item("yc_wellness_last_ms", &format!("{now:.0}"));
+                    }
+                    set_prompt_idx.update(|i| *i = (*i + 1) % 4);
+                    set_visible.set(true);
+                }
+            },
+            std::time::Duration::from_secs(30),
+        );
+    });
+
+    // Also allow instant manual preview from the Health page via a lightweight pollable flag.
+    #[cfg(feature = "hydrate")]
+    Effect::new(move |_| {
+        set_interval(
+            move || {
+                if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                    if s.get_item("yc_wellness_preview").ok().flatten().as_deref() == Some("1") {
+                        let _ = s.remove_item("yc_wellness_preview");
+                        set_prompt_idx.update(|i| *i = (*i + 1) % 4);
+                        set_visible.set(true);
+                    }
+                }
+            },
+            std::time::Duration::from_secs(1),
+        );
+    });
+
+    let add_water = move |_| {
+        let today = chrono::Local::now().date_naive();
+        api::spawn(async move {
+            let cur = api::get_json::<Option<yearcraft_shared::HealthLog>>(&format!(
+                "/api/health-logs?date={today}"
+            ))
+            .await
+            .ok()
+            .flatten()
+            .map(|h| h.water_glasses)
+            .unwrap_or(0);
+            let max_g = auth.targets.get_untracked().water_target_glasses.clamp(1, 30);
+            let next = (cur + 1).min(max_g);
+            #[derive(serde::Serialize)]
+            struct WaterBody {
+                logged_on: chrono::NaiveDate,
+                water_glasses: i16,
+            }
+            if api::send_json::<_, yearcraft_shared::HealthLog>(
+                "PUT",
+                "/api/health-logs/water",
+                &WaterBody {
+                    logged_on: today,
+                    water_glasses: next,
+                },
+            )
+            .await
+            .is_ok()
+            {
+                auth.show_toast(format!("Logged water: {next}/{max_g} glasses."));
+            }
+        });
+        set_visible.set(false);
+    };
+
+    view! {
+        <Show when=move || visible.get() && auth.user_id.get().is_some()>
+            <aside class="yc-companion" role="status" aria-live="polite">
+                <div class="yc-companion-avatar" aria-hidden="true">
+                    <svg viewBox="0 0 64 64" width="52" height="52">
+                        <circle cx="32" cy="36" r="19" fill="#2d5a43"/>
+                        <path d="M32 17 C24 8, 12 12, 16 22 C22 21, 28 20, 32 17 Z" fill="#6da588"/>
+                        <path d="M32 17 C40 8, 52 12, 48 22 C42 21, 36 20, 32 17 Z" fill="#528c6e"/>
+                        <circle cx="25" cy="35" r="2.6" fill="#f7f6f2"/>
+                        <circle cx="39" cy="35" r="2.6" fill="#f7f6f2"/>
+                        <path d="M27 42 Q32 46 37 42" fill="none" stroke="#f7f6f2" stroke-width="2.4" stroke-linecap="round"/>
+                    </svg>
+                </div>
+                <div class="yc-companion-body">
+                    <div class="yc-eyebrow">{move || prompts[prompt_idx.get()].0}</div>
+                    <p class="yc-companion-text">{move || prompts[prompt_idx.get()].1}</p>
+                    <div class="yc-row yc-mt-1">
+                        <Show
+                            when=move || prompts[prompt_idx.get()].2
+                            fallback=move || view! {
+                                <a href="/Today" class="yc-btn yc-btn-sm yc-btn-primary" on:click=move |_| set_visible.set(false)>"Check in"</a>
+                            }
+                        >
+                            <button type="button" class="yc-btn yc-btn-sm yc-btn-primary" on:click=add_water>"+1 Glass"</button>
+                        </Show>
+                        <button type="button" class="yc-btn yc-btn-sm yc-btn-ghost" on:click=move |_| set_visible.set(false)>"Later"</button>
+                    </div>
+                </div>
+                <button type="button" class="yc-icon-btn" aria-label="Dismiss reminder" on:click=move |_| set_visible.set(false)>"×"</button>
+            </aside>
+        </Show>
+    }
+}

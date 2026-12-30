@@ -167,12 +167,16 @@ pub fn HealthPage() -> impl IntoView {
 
         <div class="yc-rings-grid">
             <Card class="yc-ring-card">
-                <ActivityRing percent=water_pct color="#3b82a6" label=Signal::derive(move || format!("{}/8", water.get()))/>
+                <ActivityRing
+                    percent=water_pct
+                    color="#3b82a6"
+                    label=Signal::derive(move || format!("{}/{}", water.get(), auth.targets.get().water_target_glasses))
+                />
                 <div>
                     <h3>"Hydration"</h3>
-                    <p class="yc-subtle">"Daily goal: 8 glasses"</p>
+                    <p class="yc-subtle">{move || format!("Daily goal: {} glasses", auth.targets.get().water_target_glasses)}</p>
                     <div class="yc-row yc-mt-1">
-                        <button type="button" class="yc-btn yc-btn-sm yc-btn-primary" on:click=move |_| { let v = (water.get() + 1).min(8); set_water.set(v); persist(v, steps.get(), sleep_hrs.get(), sleep_quality.get()); }>"+1"</button>
+                        <button type="button" class="yc-btn yc-btn-sm yc-btn-primary" on:click=move |_| { let max_g = auth.targets.get_untracked().water_target_glasses.max(1); let v = (water.get() + 1).min(max_g); set_water.set(v); persist(v, steps.get(), sleep_hrs.get(), sleep_quality.get()); }>"+1"</button>
                         <button type="button" class="yc-btn yc-btn-sm" on:click=move |_| { set_water.set(0); persist(0, steps.get(), sleep_hrs.get(), sleep_quality.get()); }>"Reset"</button>
                     </div>
                 </div>
@@ -182,7 +186,7 @@ pub fn HealthPage() -> impl IntoView {
                 <ActivityRing percent=steps_pct color="#2d6a4f" label=Signal::derive(move || format!("{}k", steps.get() / 1000))/>
                 <div>
                     <h3>"Movement"</h3>
-                    <p class="yc-subtle yc-num">{move || format!("{} / 10,000 steps", steps.get())}</p>
+                    <p class="yc-subtle yc-num">{move || format!("{} / {} steps", steps.get(), auth.targets.get().steps_target)}</p>
                     <div class="yc-row yc-mt-1">
                         <button type="button" class="yc-btn yc-btn-sm yc-btn-primary" on:click=move |_| { let s = steps.get() + 1000; set_steps.set(s); persist(water.get(), s, sleep_hrs.get(), sleep_quality.get()); }>"+1k"</button>
                         <button type="button" class="yc-btn yc-btn-sm" on:click=move |_| { set_steps.set(0); persist(water.get(), 0, sleep_hrs.get(), sleep_quality.get()); }>"Reset"</button>
@@ -288,5 +292,58 @@ pub fn HealthPage() -> impl IntoView {
                 </ul>
             </Card>
         </div>
+
+        <Card>
+            <div class="yc-card-head">
+                <div>
+                    <div class="yc-eyebrow">"Animated Companion"</div>
+                    <h2>"Wellness Check-In Reminders"</h2>
+                </div>
+                <button
+                    type="button"
+                    class="yc-btn yc-btn-sm yc-btn-primary"
+                    on:click=move |_| {
+                        #[cfg(feature = "hydrate")]
+                        if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                            let _ = s.set_item("yc_wellness_preview", "1");
+                        }
+                    }
+                >"Preview reminder now"</button>
+            </div>
+            <p class="yc-subtle">
+                "Our animated Sprout companion gently pops up inside YearCraft to remind you about water, stretching, eyes, and mood."
+            </p>
+            <div class="yc-row yc-mt-2" style="gap:10px;flex-wrap:wrap">
+                <span class="yc-eyebrow">"Every"</span>
+                {[15, 30, 45, 60].into_iter().map(|mins| view! {
+                    <button
+                        type="button"
+                        class="yc-btn yc-btn-sm"
+                        on:click=move |_| {
+                            #[cfg(feature = "hydrate")]
+                            if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                let _ = s.set_item("yc_wellness_enabled", "true");
+                                let _ = s.set_item("yc_wellness_interval", &mins.to_string());
+                            }
+                            auth.show_toast(format!("Companion reminder set to every {mins} min."));
+                        }
+                    >{format!("{mins}m")}</button>
+                }).collect_view()}
+                <button
+                    type="button"
+                    class="yc-btn yc-btn-sm yc-btn-ghost"
+                    on:click=move |_| {
+                        #[cfg(feature = "hydrate")]
+                        if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                            let _ = s.set_item("yc_wellness_enabled", "false");
+                        }
+                        auth.show_toast("Companion reminders paused.");
+                    }
+                >"Pause"</button>
+            </div>
+            <p class="yc-subtle yc-mt-2">
+                "Note: Web browsers cannot draw floating animations over other native apps when closed. For overlays on top of any app, a future Tauri desktop or Android companion app is required."
+            </p>
+        </Card>
     }
 }
