@@ -17,6 +17,7 @@ pub fn Study(goals: ReadSignal<Vec<GoalItem>>, refresh: RwSignal<u32>) -> impl I
     let minutes = RwSignal::new(String::new());
     let goal = RwSignal::new(String::new());
     let request = RwSignal::new(None::<uuid::Uuid>);
+    let saved = RwSignal::new(0u32);
     let fetch = move || {
         api::spawn(async move {
             match api::get_json::<StudyQueue>("/api/study").await {
@@ -42,6 +43,9 @@ pub fn Study(goals: ReadSignal<Vec<GoalItem>>, refresh: RwSignal<u32>) -> impl I
         api::spawn(async move {
             match api::send_json::<_, serde_json::Value>("PUT", "/api/study", &action).await {
                 Ok(_) => {
+                    if matches!(action, StudyChange::Log(_)) {
+                        saved.update(|n| *n += 1)
+                    }
                     if matches!(action, StudyChange::Start { .. }) {
                         title.set(String::new());
                         request.set(None)
@@ -73,7 +77,7 @@ pub fn Study(goals: ReadSignal<Vec<GoalItem>>, refresh: RwSignal<u32>) -> impl I
             until: until.get().parse().ok(),
         })
     };
-    view! {<Card><details><summary>"Study and revision"</summary>
+    view! {<Records queue goals busy submit message saved/><Card><details><summary>"Study and revision"</summary>
     <p>"Plan a topic as a task. Complete it in Today, then choose when to review. Focus Studio records time against each task."</p>
     <form on:submit=add><fieldset disabled=move ||busy.get()||queue.with(Option::is_none)>
     <legend>"New study task"</legend>
@@ -106,6 +110,104 @@ pub fn Study(goals: ReadSignal<Vec<GoalItem>>, refresh: RwSignal<u32>) -> impl I
     <button class="yc-btn" disabled=busy on:click=move |_|submit(StudyChange::Finish{id})>"Finish reviews"</button></div>}.into_any()}
     else{view!{<p>{t.due_date.filter(|d|*d<today).map(|_|"If the plan slipped, choose a new date in Today. ")}<a href="/Today.rs">"Open Today"</a></p>}.into_any()}}
     </article>}
+    }).collect_view().into_any()
+    })}
+    </details></Card>}
+}
+
+#[component]
+fn Records(
+    queue: RwSignal<Option<StudyQueue>>,
+    goals: ReadSignal<Vec<GoalItem>>,
+    busy: RwSignal<bool>,
+    submit: impl Fn(StudyChange) + Copy + Send + Sync + 'static,
+    message: RwSignal<String>,
+    saved: RwSignal<u32>,
+) -> impl IntoView {
+    use yearcraft_shared::study::{stages, Entry, Record, KINDS};
+    let active = RwSignal::new(None::<Record>);
+    let kind = RwSignal::new("Course".to_string());
+    let title = RwSignal::new(String::new());
+    let stage = RwSignal::new(String::new());
+    let note = RwSignal::new(String::new());
+    let date = RwSignal::new(String::new());
+    let time = RwSignal::new(String::new());
+    let project = RwSignal::new(String::new());
+    let goal = RwSignal::new(String::new());
+    let token = RwSignal::new(None);
+    let reset = move || {
+        active.set(None);
+        title.set(String::new());
+        kind.set("Course".into());
+        note.set(String::new());
+        stage.set(String::new());
+        date.set(String::new());
+        time.set(String::new());
+        goal.set(String::new());
+        project.set(String::new());
+        token.set(None);
+    };
+    Effect::new(move |_| {
+        if saved.get() > 0 {
+            reset()
+        }
+    });
+    let save = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let id = token.get_untracked().unwrap_or_else(uuid::Uuid::new_v4);
+        token.set(Some(id));
+        let entry = Entry {
+            id,
+            kind: kind.get(),
+            title: title.get(),
+            stage: stage.get(),
+            note: note.get(),
+            due: date.get().parse().ok(),
+            time: time.get().parse().ok(),
+            project_id: project.get().parse().ok(),
+            goal_id: goal.get().parse().ok(),
+            revision: active.with(|a| a.as_ref().map_or(0, |r| r.revision)),
+        };
+        if !entry.valid() {
+            message.set("Choose a stage and add a date for scheduled steps.".into());
+            return;
+        }
+        submit(StudyChange::Log(entry));
+    };
+    view! {<Card><details><summary>"Learning and career"</summary>
+    <p>"Track a course, qualification or application. Add a date to create a task in Today and Calendar. Add a local time for a separate calendar reminder. Earlier tasks stay unchanged."</p>
+    <form on:submit=save><fieldset disabled=move ||busy.get()||queue.with(Option::is_none)>
+    <legend>{move ||if active.with(Option::is_some){"Add a step"}else{"New record"}}</legend>
+    <label>"Record type"<select aria-label="Record type" class="yc-select" disabled=move ||active.with(Option::is_some) prop:value=kind on:change=move |e|{kind.set(event_target_value(&e));stage.set(String::new())}>
+    {KINDS.into_iter().map(|k|view!{<option value=k>{k}</option>}).collect_view()}</select></label>
+    <label>"Course, credential or role and employer"<input required class="yc-input" maxlength="140" disabled=move ||active.with(Option::is_some) bind:value=title/></label>
+    <Show when=move ||active.with(Option::is_none)>
+    <label>"Related goal"<select aria-label="Related goal" class="yc-select" bind:value=goal><option value="">"None"</option>
+    {move || goals.get().into_iter().map(|g|view!{<option value=g.id.to_string()>{g.title}</option>}).collect_view()}</select></label>
+    <label>"Related project"<select aria-label="Related project" class="yc-select" bind:value=project><option value="">"None"</option>
+    {move ||queue.get().into_iter().flat_map(|q|q.projects).map(|(id,name)|view!{<option value=id.to_string()>{name}</option>}).collect_view()}</select></label>
+    </Show>
+    <label>"Stage"<select required class="yc-select" aria-label="Stage" bind:value=stage><option value="">"Choose stage"</option>
+    {move ||stages(&kind.get()).iter().copied().map(|s|view!{<option value=s>{s}</option>}).collect_view()}</select></label>
+    <label>"Step notes"<textarea class="yc-input" maxlength="500" bind:value=note/></label>
+    <label>"Task date"<input type="date" class="yc-input" bind:value=date/></label>
+    <label>"Reminder time"<input type="time" class="yc-input" bind:value=time/></label>
+    <button class="yc-btn" type="submit">{move ||if date.get().is_empty(){"Save step"}else if time.get().is_empty(){"Save step and task"}else{"Save step, task and reminder"}}</button>
+    <button type="button" class="yc-btn" on:click=move |_|reset()>"Clear form"</button></fieldset></form>
+    <p role="status">{message}</p>
+    {move ||queue.get().map(|q|{let today=q.today;
+    if q.records.is_empty(){return view!{<p>"No records yet. Start with a course or an application."</p>}.into_any()}
+    q.records.into_iter().map(|r|{
+    let label=format!("{} · {}",r.kind,r.title);
+    let add=format!("Update {}",r.title);
+    let history=r.steps.iter().map(|s|{
+    let due=s.due_date.map(|d|format!(" · {d} · {}",if s.completed==Some(true){"Done"}else if d<today{"Past due — review in Today"}else{"Open"})).unwrap_or_default();
+    let reminder=s.event_date.zip(s.start_time).map(|(d,t)|format!(" · Reminder {d} {t}")).unwrap_or_default();
+    view!{<li>{format!("{} · {}{due}{reminder} · {} min focused",s.recorded_on,s.stage,s.focused)}<p>{s.note.clone()}</p></li>}
+    }).collect_view();
+    view!{<article><h3>{label}</h3><button class="yc-btn" disabled=busy on:click=move |_|{
+    reset();kind.set(r.kind.clone());title.set(r.title.clone());token.set(Some(r.id));goal.set(r.goal_id.map(|v|v.to_string()).unwrap_or_default());project.set(r.project_id.map(|v|v.to_string()).unwrap_or_default());active.set(Some(r.clone()));message.set("Choose the next stage in the form above.".into());
+    }>{add}</button><ol>{history}</ol></article>}
     }).collect_view().into_any()
     })}
     </details></Card>}

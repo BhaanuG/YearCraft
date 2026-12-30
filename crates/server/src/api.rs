@@ -1903,6 +1903,8 @@ pub async fn export_account_data(State(state): State<AppState>, headers: HeaderM
         'appearance',(SELECT to_jsonb(p) FROM user_environment_prefs p WHERE user_id=$1),
         'journal_entries',(SELECT jsonb_agg(j) FROM journal_entries j WHERE user_id=$1),
         'journal_versions',(SELECT jsonb_agg(j) FROM journal_versions j WHERE user_id=$1),
+        'learning_records',(SELECT jsonb_agg(r) FROM learning_records r WHERE user_id=$1),
+        'learning_steps',(SELECT jsonb_agg(s) FROM learning_steps s WHERE user_id=$1),
         'study',(SELECT jsonb_agg(jsonb_build_object('task',id,'stage',study_stage,'until',study_until,'closed',study_closed,'previous',follows_task,'recall',recall)) FROM tasks WHERE user_id=$1 AND study_stage IS NOT NULL),
         'habit_history',(SELECT jsonb_agg(l) FROM habit_logs l WHERE user_id=$1),
         'task_templates',(SELECT jsonb_agg(t) FROM task_templates t WHERE user_id=$1),
@@ -3338,7 +3340,7 @@ pub async fn change_study(
         Ok(()) => Json(json!({"ok":true})).into_response(),
         Err(sqlx::Error::RowNotFound) => json_error(
             StatusCode::CONFLICT,
-            "Check topic, dates and completion. Reload if this review changed.",
+            "Check the stage, dates, links and task completion. Reload if this record changed.",
         ),
         Err(_) => json_error(
             StatusCode::SERVICE_UNAVAILABLE,

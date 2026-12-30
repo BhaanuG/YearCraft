@@ -9,12 +9,62 @@ pub async fn queue(pool: &PgPool, owner: Uuid) -> Result<StudyQueue, Error> {
  AND f.ended_at BETWEEN f.started_at AND now() AND f.actual_minutes>0 AND f.mode<>'break'))
  FROM tasks t WHERE user_id=$1 AND study_stage IS NOT NULL AND NOT study_closed ORDER BY due_date,title")
  .bind(owner).fetch_all(pool).await?.into_iter().map(|row|row.0).collect();
-    Ok(StudyQueue { today, topics })
+    let projects = sqlx::query_as(
+        "SELECT id,name FROM projects WHERE user_id=$1 AND NOT archived ORDER BY name",
+    )
+    .bind(owner)
+    .fetch_all(pool)
+    .await?;
+    let records=sqlx::query_scalar::<_,Json<yearcraft_shared::study::Record>>("SELECT to_jsonb(r)||jsonb_build_object('steps',(
+ SELECT jsonb_agg(to_jsonb(s)||jsonb_build_object('due_date',t.due_date,'completed',t.completed,'start_time',e.start_time,'event_date',e.event_date,'focused',(
+ SELECT coalesce(sum(actual_minutes),0) FROM focus_sessions WHERE user_id=$1 AND task_id=t.id AND mode<>'break' AND ended_at BETWEEN started_at AND now() AND actual_minutes>0
+ )) ORDER BY s.revision DESC) FROM learning_steps s
+ LEFT JOIN tasks t ON t.user_id=$1 AND t.id=s.task_id LEFT JOIN calendar_events e ON e.user_id=$1 AND e.id=s.event_id
+ WHERE s.user_id=$1 AND s.record_id=r.id))
+ FROM learning_records r WHERE r.user_id=$1 ORDER BY r.title,r.id").bind(owner).fetch_all(pool).await?.into_iter().map(|row|row.0).collect();
+    Ok(StudyQueue {
+        today,
+        topics,
+        records,
+        projects,
+    })
 }
 
 pub async fn change(pool: &PgPool, owner: Uuid, input: StudyChange) -> Result<(), Error> {
     let mut tx = pool.begin().await?;
     match input {
+        StudyChange::Log(entry) => {
+            if !entry.valid() {
+                return Err(Error::RowNotFound);
+            }
+            let rev: i32 = if entry.revision == 0 {
+                sqlx::query_scalar("INSERT INTO learning_records(user_id,id,kind,title,goal_id,project_id)
+ SELECT $1,$2,$3,$4,$5,$6 WHERE ($5::uuid IS NULL OR EXISTS(SELECT FROM goals WHERE user_id=$1 AND id=$5))
+ AND ($6::uuid IS NULL OR EXISTS(SELECT FROM projects WHERE user_id=$1 AND id=$6 AND NOT archived))
+ ON CONFLICT DO NOTHING RETURNING revision")
+ .bind(owner).bind(entry.id).bind(&entry.kind).bind(entry.title.trim()).bind(entry.goal_id).bind(entry.project_id).fetch_one(&mut *tx).await?
+            } else {
+                sqlx::query_scalar("UPDATE learning_records SET revision=revision+1 WHERE user_id=$1 AND id=$2 AND revision=$3 AND kind=$4 AND title=$5
+ AND goal_id IS NOT DISTINCT FROM $6 AND project_id IS NOT DISTINCT FROM $7 RETURNING revision")
+ .bind(owner).bind(entry.id).bind(entry.revision).bind(&entry.kind).bind(&entry.title).bind(entry.goal_id).bind(entry.project_id).fetch_one(&mut *tx).await?
+            };
+            let mut task = None::<Uuid>;
+            let mut event = None::<Uuid>;
+            if let Some(date) = entry.due {
+                let title = format!("{} · {}", entry.stage, entry.title.trim());
+                let id:Uuid=sqlx::query_scalar("INSERT INTO tasks(user_id,title,category,due_date,goal_id,project_id)
+ SELECT $1,$2,kind,$3,goal_id,project_id FROM learning_records WHERE user_id=$1 AND id=$4 RETURNING id")
+ .bind(owner).bind(&title).bind(date).bind(entry.id).fetch_one(&mut *tx).await?;
+                task = Some(id);
+                if let Some(time) = entry.time {
+                    event=Some(sqlx::query_scalar("INSERT INTO calendar_events(user_id,title,event_date,start_time,all_day,category,task_id) VALUES($1,$2,$3,$4,false,'reminder',$5) RETURNING id")
+ .bind(owner).bind(title).bind(date).bind(time).bind(id).fetch_one(&mut *tx).await?);
+                }
+            }
+            sqlx::query("INSERT INTO learning_steps(user_id,record_id,revision,stage,note,recorded_on,task_id,event_id)
+ SELECT $1,$2,$3,$4,$5,(now() AT TIME ZONE coalesce(e.timezone,p.timezone))::date,$6,$7 FROM user_preferences p LEFT JOIN user_environment_prefs e USING(user_id) WHERE p.user_id=$1 RETURNING revision")
+.bind(owner).bind(entry.id).bind(rev).bind(entry.stage).bind(entry.note.trim()).bind(task).bind(event).fetch_one(&mut *tx).await?;
+        }
         StudyChange::Start {
             id,
             title,

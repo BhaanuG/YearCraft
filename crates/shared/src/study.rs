@@ -6,6 +6,8 @@ use uuid::Uuid;
 pub struct StudyQueue {
     pub today: NaiveDate,
     pub topics: Vec<Topic>,
+    pub records: Vec<Record>,
+    pub projects: Vec<(Uuid, String)>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -59,6 +61,7 @@ impl Topic {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StudyChange {
+    Log(Entry),
     Start {
         id: Uuid,
         title: String,
@@ -115,4 +118,103 @@ mod tests {
         topic.completed = false;
         assert!(topic.next(d, Recall::Again).is_none());
     }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Record {
+    pub id: Uuid,
+    pub title: String,
+    pub kind: String,
+    pub revision: i32,
+    pub steps: Vec<Step>,
+    pub project_id: Option<Uuid>,
+    pub goal_id: Option<Uuid>,
+}
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Step {
+    pub stage: String,
+    pub note: String,
+    pub recorded_on: NaiveDate,
+    pub task_id: Option<Uuid>,
+    pub due_date: Option<NaiveDate>,
+    pub completed: Option<bool>,
+    pub start_time: Option<chrono::NaiveTime>,
+    pub event_date: Option<NaiveDate>,
+    pub focused: i64,
+}
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Entry {
+    pub id: Uuid,
+    pub title: String,
+    pub kind: String,
+    pub revision: i32,
+    pub stage: String,
+    pub note: String,
+    pub project_id: Option<Uuid>,
+    pub goal_id: Option<Uuid>,
+    pub due: Option<NaiveDate>,
+    pub time: Option<chrono::NaiveTime>,
+}
+pub const KINDS: [&str; 5] = ["Course", "Exam", "Certification", "Internship", "Job"];
+pub fn stages(kind: &str) -> &'static [&'static str] {
+    match kind {
+        "Job" | "Internship" => &[
+            "Interested",
+            "Application deadline",
+            "Applied",
+            "Interview",
+            "Follow-up",
+            "Offer",
+            "Accepted",
+            "Declined",
+            "Rejected",
+            "Withdrawn",
+        ],
+        "Course" => &[
+            "Planned",
+            "Enrolled",
+            "Studying",
+            "Assignment",
+            "Exam",
+            "Completed",
+            "Paused",
+            "Withdrawn",
+        ],
+        "Exam" => &[
+            "Preparing",
+            "Registered",
+            "Exam",
+            "Passed",
+            "Retake",
+            "Cancelled",
+        ],
+        "Certification" => &["Preparing", "Exam", "Earned", "Renewal", "Expired"],
+        _ => &[],
+    }
+}
+impl Entry {
+    pub fn valid(&self) -> bool {
+        self.revision >= 0
+            && !self.title.trim().is_empty()
+            && self.title.chars().count() <= 140
+            && self.note.chars().count() <= 500
+            && stages(&self.kind).contains(&self.stage.as_str())
+            && (self.due.is_some()
+                || self.time.is_none()
+                    && !matches!(
+                        self.stage.as_str(),
+                        "Interview"
+                            | "Exam"
+                            | "Application deadline"
+                            | "Renewal"
+                            | "Follow-up"
+                            | "Assignment"
+                    ))
+    }
+}
+#[test]
+fn stages_match_the_record() {
+    assert!(!stages("Course").contains(&"Offer"));
+    assert!(stages("Internship").contains(&"Interview"));
+    assert!(stages("Unknown").is_empty());
 }
