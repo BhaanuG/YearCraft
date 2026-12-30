@@ -81,7 +81,6 @@ pub fn HomePage() -> impl IntoView {
     }
 
     let (snapshot, set_snapshot) = signal(Option::<DashboardSnapshot>::None);
-    let (recommendations, set_recommendations) = signal(Vec::<Recommendation>::new());
     Effect::new(move |_| {
         if auth.user_id.get().is_some() {
             api::spawn(async move {
@@ -91,50 +90,11 @@ pub fn HomePage() -> impl IntoView {
                 {
                     set_snapshot.set(Some(snap));
                 }
-                if let Ok(recs) =
-                    api::get_json::<Vec<Recommendation>>("/api/intelligence/recommendations").await
-                {
-                    set_recommendations.set(recs);
-                }
             });
         } else {
             set_snapshot.set(None);
-            set_recommendations.set(Vec::new());
         }
     });
-
-    let send_rec_feedback = move |key: String, status: &'static str, title: Option<String>| {
-        #[derive(serde::Serialize)]
-        struct FeedbackBody {
-            rec_key: String,
-            title: Option<String>,
-            status: &'static str,
-        }
-        let owner = auth.user_id.get_untracked();
-        api::spawn(async move {
-            let result = api::send_json::<_, serde_json::Value>(
-                "PUT",
-                "/api/intelligence/feedback",
-                &FeedbackBody {
-                    rec_key: key.clone(),
-                    status,
-                    title,
-                },
-            )
-            .await;
-            if auth.user_id.get_untracked() != owner {
-                return;
-            }
-            if result.is_ok() {
-                set_recommendations.update(|l| l.retain(|r| r.key != key));
-                if status == "accepted" {
-                    auth.show_toast("Task added to Today.")
-                }
-            } else {
-                auth.show_toast("Could not save this action. Refresh and try again.")
-            }
-        });
-    };
 
     let route_for = move |base: &'static str| {
         if auth.user_id.get().is_some() {
@@ -322,72 +282,195 @@ pub fn HomePage() -> impl IntoView {
                             </div>
                         </div>
 
-                        <Show when=move || !recommendations.get().is_empty()>
-                            <Card>
-                                <div class="yc-card-head">
-                                    <div>
-                                        <div class="yc-eyebrow">"Personal Intelligence"</div>
-                                        <h2>"Insights & Next Steps"</h2>
-                                    </div>
-                                    <span class="yc-subtle yc-num">{move || format!("{} active", recommendations.get().len())}</span>
-                                </div>
-                                <div class="yc-stack" style="gap:12px">
-                                    <For each=move || recommendations.get() key=|r| r.key.clone() let:rec>
-                                        <div class="yc-home-step">
-                                            <div class="yc-row-between">
-                                                <div class="yc-row">
-                                                    <span class="yc-badge yc-badge-accent">{rec.category.label()}</span>
-                                                    <span class="yc-badge">{rec.urgency.label()}</span>
-                                                </div>
-                                                <button
-                                                    type="button"
-                                                    class="yc-btn yc-btn-sm yc-btn-ghost"
-                                                    on:click={
-                                                        let key = rec.key.clone();
-                                                        move |_| send_rec_feedback(key.clone(), "dismissed",None)
-                                                    }
-                                                >"Dismiss"</button>
-                                                <button type="button" class="yc-btn yc-btn-sm yc-btn-ghost" on:click={
-                                                    let key=rec.key.clone();
-                                                    move |_|send_rec_feedback(key.clone(),"snoozed",None)
-                                                }>"Snooze 24h"</button>
-                                            </div>
-                                            <h3 class="yc-mt-1">{rec.title.clone()}</h3>
-                                            <p class="yc-muted yc-mt-1">{rec.observation.clone()}</p>
-                                            <p class="yc-subtle yc-mt-1">{format!("{} · {}", rec.supporting_data, rec.assumptions)}</p>
-                                            <div class="yc-row yc-mt-2">
-                                                {match rec.action.clone() {
-                                                    RecommendationAction::CreateTask { title, due_date } => {
-                                                        let key = rec.key.clone();
-                                                        let (draft,set_draft)=signal(title);
-                                                        view! {
-                                                            <details>
-                                                                <summary>{rec.suggested_action_label.clone()}</summary>
-                                                                <label>"Task title"
-                                                                    <input maxlength="280" prop:value=move ||draft.get() on:input=move |ev|set_draft.set(event_target_value(&ev))/>
-                                                                </label>
-                                                                <p>{due_date.map(|d|format!("Due {d}"))}</p>
-                                                                <button type="button" class="yc-btn yc-btn-sm yc-btn-primary"
-                                                                    disabled=move ||draft.get().trim().is_empty()
-                                                                    on:click=move |_|send_rec_feedback(key.clone(),"accepted",Some(draft.get_untracked()))>
-                                                                    "Confirm task"
-                                                                </button>
-                                                            </details>
-                                                        }.into_any()
-                                                    }
-                                                    RecommendationAction::OpenModule { href, label } => view! {
-                                                        <a href=href class="yc-btn yc-btn-sm">{label}</a>
-                                                    }.into_any(),
-                                                }}
-                                            </div>
-                                        </div>
-                                    </For>
-                                </div>
-                            </Card>
-                        </Show>
+                        <Insights full=false/>
                     }.into_any()
                 }
             }}
         </Show>
+    }
+}
+
+#[derive(Clone, serde::Deserialize)]
+struct PastInsight {
+    status: String,
+    generated_at: chrono::DateTime<chrono::Utc>,
+    payload: Recommendation,
+}
+
+#[component]
+pub fn Insights(full: bool) -> impl IntoView {
+    let auth = expect_context::<AuthState>();
+    let (recommendations, set_recommendations) = signal(Vec::<Recommendation>::new());
+    let history = RwSignal::new(Vec::<PastInsight>::new());
+    let reload = RwSignal::new(0u64);
+    let state = RwSignal::new("Loading insights…");
+    let category = RwSignal::new(String::new());
+    let priority = RwSignal::new(String::new());
+    let matches = move |r: &Recommendation| {
+        (category.get().is_empty() || category.get() == r.category.label())
+            && (priority.get().is_empty() || priority.get() == r.urgency.label())
+    };
+    let filtered = move || {
+        recommendations
+            .get()
+            .into_iter()
+            .filter(matches)
+            .take(if full { usize::MAX } else { 3 })
+            .collect::<Vec<_>>()
+    };
+    Effect::new(move |_| {
+        let generation = reload.get();
+        let owner = auth.user_id.get();
+        set_recommendations.set(vec![]);
+        history.set(vec![]);
+        state.set("Loading insights…");
+        if owner.is_none() {
+            return;
+        }
+        api::spawn(async move {
+            let active =
+                api::get_json::<Vec<Recommendation>>("/api/intelligence/recommendations").await;
+            let past = if full {
+                api::get_json::<Vec<PastInsight>>("/api/intelligence/history").await
+            } else {
+                Ok(vec![])
+            };
+            if auth.user_id.get_untracked() != owner
+                || reload.try_get_untracked() != Some(generation)
+            {
+                return;
+            }
+            match (active, past) {
+                (Ok(items), Ok(records)) => {
+                    set_recommendations.set(items);
+                    history.set(records);
+                    state.set("")
+                }
+                _ => state.set("Insights are temporarily unavailable."),
+            }
+        });
+    });
+    let send_rec_feedback = move |key: String, status: &'static str, title: Option<String>| {
+        #[derive(serde::Serialize)]
+        struct FeedbackBody {
+            rec_key: String,
+            title: Option<String>,
+            status: &'static str,
+        }
+        let owner = auth.user_id.get_untracked();
+        api::spawn(async move {
+            let result = api::send_json::<_, serde_json::Value>(
+                "PUT",
+                "/api/intelligence/feedback",
+                &FeedbackBody {
+                    rec_key: key.clone(),
+                    status,
+                    title,
+                },
+            )
+            .await;
+            if auth.user_id.get_untracked() != owner {
+                return;
+            }
+            if result.is_ok() {
+                set_recommendations.update(|l| l.retain(|r| r.key != key));
+                if full {
+                    reload.update(|n| *n += 1)
+                }
+                if status == "accepted" {
+                    auth.show_toast("Task added to Today.")
+                }
+            } else {
+                auth.show_toast("Could not save this action. Refresh and try again.")
+            }
+        });
+    };
+
+    view! {
+        <Card>
+            <div class="yc-card-head">
+                <h2><a href="/Insights">"Insights & next steps"</a></h2>
+                <button class="yc-btn yc-btn-sm" on:click=move |_|reload.update(|n|*n+=1)>"Refresh"</button>
+            </div>
+            <Show when=move ||full>
+                <div class="yc-row" style="flex-wrap:wrap">
+                    <label>"Area "
+                        <select on:change=move |ev|category.set(event_target_value(&ev))>
+                            <option value="">"All areas"</option>
+                            <option>"Goals"</option><option>"Schedule"</option><option>"Finances"</option>
+                            <option>"Habits"</option><option>"Wellness"</option>
+                        </select>
+                    </label>
+                    <label>"Priority "
+                        <select on:change=move |ev|priority.set(event_target_value(&ev))>
+                            <option value="">"All priorities"</option>
+                            <option>"Action suggested"</option><option>"Heads up"</option><option>"Insight"</option>
+                        </select>
+                    </label>
+                </div>
+            </Show>
+            <p role="status" class="yc-muted">{move ||if state.get().is_empty() && filtered().is_empty() {"No current suggestions match this view."}else{state.get()}}</p>
+            <div class="yc-stack yc-mt-2" style="gap:12px;overflow-wrap:anywhere">
+    <For each=move || filtered() key=|r| r.key.clone() let:rec>
+        <div class="yc-home-step">
+            <div class="yc-row-between" style="flex-wrap:wrap;gap:8px">
+                <div class="yc-row">
+                    <span class="yc-badge yc-badge-accent">{rec.category.label()}</span>
+                    <span class="yc-badge">{rec.urgency.label()}</span>
+                </div>
+                <button
+                    type="button"
+                    class="yc-btn yc-btn-sm yc-btn-ghost"
+                    on:click={
+                        let key = rec.key.clone();
+                        move |_| send_rec_feedback(key.clone(), "dismissed",None)
+                    }
+                >"Dismiss"</button>
+                <button type="button" class="yc-btn yc-btn-sm yc-btn-ghost" on:click={
+                    let key=rec.key.clone();
+                    move |_|send_rec_feedback(key.clone(),"snoozed",None)
+                }>"Snooze 24h"</button>
+            </div>
+            <h3 class="yc-mt-1"><a href=rec.module_href.clone()>{rec.title.clone()}</a></h3>
+            <p class="yc-muted yc-mt-1">{rec.observation.clone()}</p>
+            <p>{rec.reason.clone()}</p><p class="yc-subtle yc-mt-1">{format!("{} · {}", rec.supporting_data, rec.assumptions)}</p>
+            <div class="yc-row yc-mt-2">
+                {match rec.action.clone() {
+                    RecommendationAction::CreateTask { title, due_date } => {
+                        let key = rec.key.clone();
+                        let (draft,set_draft)=signal(title);
+                        view! {
+                            <details>
+                                <summary>{rec.suggested_action_label.clone()}</summary>
+                                <label>"Task title"
+                                    <input maxlength="280" prop:value=move ||draft.get() on:input=move |ev|set_draft.set(event_target_value(&ev))/>
+                                </label>
+                                <p>{due_date.map(|d|format!("Due {d}"))}</p>
+                                <button type="button" class="yc-btn yc-btn-sm yc-btn-primary"
+                                    disabled=move ||draft.get().trim().is_empty()
+                                    on:click=move |_|send_rec_feedback(key.clone(),"accepted",Some(draft.get_untracked()))>
+                                    "Confirm task"
+                                </button>
+                            </details>
+                        }.into_any()
+                    }
+                    RecommendationAction::OpenModule { href, label } => view! {
+                        <a href=href class="yc-btn yc-btn-sm">{label}</a>
+                    }.into_any(),
+                }}
+            </div>
+        </div>
+    </For>
+            </div>
+            <Show when=move ||full>
+                <h3 class="yc-mt-2">"Recent history"</h3>
+                {move ||history.get().into_iter().filter(|h|matches(&h.payload)).map(|h|view!{
+                    <details class="yc-mt-1">
+                        <summary>{format!("{} · {} · {}",h.generated_at.date_naive(),h.status,h.payload.title)}</summary>
+                        <p>{h.payload.observation}</p><p>{h.payload.supporting_data}</p><p>{h.payload.assumptions}</p>
+                    </details>
+                }).collect_view()}
+            </Show>
+        </Card>
     }
 }

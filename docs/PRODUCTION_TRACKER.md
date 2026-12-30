@@ -43,3 +43,4 @@ reports and have not been independently reverified for this milestone.
 | P1 finance | Partial, requires a savings balance and prior calendar month with income and spending | Decimal tests cover laptop gap and cent rounding. Four-month illustration for one goal only. Actual deadlines, bills and affordability checks remain open. |
 | P1 scheduling and P2 focus | Partial | Focus insert verifies task owner. Calendar and focus writes invalidate snapshots but duration learning and availability planning remain open. |
 | P3 and P4 | Pending | Browser journeys, accessibility, offline recovery and load testing required before release. |
+| Insights workspace | Implemented, browser checks pending | Authenticated /Insights shows category and urgency filters, active decisions and up to 100 recent history entries. Home shows three. Verify refresh, empty states, keyboard controls and account changes in a browser. |

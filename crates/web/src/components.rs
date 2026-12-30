@@ -120,6 +120,7 @@ pub fn Sidebar() -> impl IntoView {
         ("/Health", "Health", "health"),
     ];
     let growth = [
+        ("/Insights", "Insights", "dots"),
         ("/Goals", "Goals", "goals"),
         ("/Year-In-Dots", "Year in Dots", "dots"),
         ("/Monthly-Reset", "Reset", "reset"),
@@ -140,8 +141,8 @@ pub fn Sidebar() -> impl IntoView {
     };
 
     let make_href = move |base: &'static str| {
-        if base == "/Home" {
-            "/Home".to_string()
+        if matches!(base, "/Home" | "/Insights") {
+            base.to_string()
         } else if auth.user_id.get().is_some() {
             format!(
                 "{base}/{}/{}",

@@ -2144,3 +2144,19 @@ pub async fn delete_focus_session(
         ),
     }
 }
+pub async fn get_history(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match sqlx::query_scalar::<_,serde_json::Value>("SELECT jsonb_build_object('generated_at',generated_at,'status',status,'payload',payload)
+        FROM insights WHERE user_id=$1 AND (NOT current_version OR status NOT IN ('new','active','viewed'))
+        ORDER BY generated_at DESC,version DESC LIMIT 100").bind(id).fetch_all(pool).await{
+        Ok(rows)=>Json(rows).into_response(),
+        Err(_)=>json_error(StatusCode::SERVICE_UNAVAILABLE,"History unavailable.")
+    }
+}

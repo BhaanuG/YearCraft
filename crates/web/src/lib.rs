@@ -260,6 +260,7 @@ pub fn App() -> impl IntoView {
                             // Private routes (guarded by session — signed-out users see AuthGate)
                             <Route path=StaticSegment("Today") view=move || if auth.user_id.get().is_some() { view! { <TodayPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
                             <Route path=StaticSegment("Focus") view=move || if auth.user_id.get().is_some() { view! { <FocusPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
+                            <Route path=StaticSegment("Insights") view=move || if auth.user_id.get().is_some() { view! { <pages::home::Insights full=true/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
                             <Route path=StaticSegment("Calendar") view=move || if auth.user_id.get().is_some() { view! { <CalendarPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
                             <Route path=(StaticSegment("Calendar"), StaticSegment("Events"), StaticSegment("New")) view=move || if auth.user_id.get().is_some() { view! { <CalendarPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
                             <Route path=StaticSegment("Health") view=move || if auth.user_id.get().is_some() { view! { <HealthPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
