@@ -471,19 +471,19 @@ pub fn SettingsPage() -> impl IntoView {
                             <input
                                 type="range"
                                 min="0"
-                                max="20"
-                                step="0.5"
+                                max="100"
+                                step="1"
                                 class="yc-range"
-                                prop:value=move || format!("{:.1}", env_ctx.prefs.get().backdrop_opacity_pct)
+                                prop:value=move || format!("{:.0}", env_ctx.prefs.get().backdrop_opacity_pct)
                                 on:input=move |ev| {
                                     if let Ok(val) = event_target_value(&ev).parse::<f32>() {
                                         let mut p = env_ctx.prefs.get_untracked();
-                                        p.backdrop_opacity_pct = val.clamp(0.0, 20.0);
+                                        p.backdrop_opacity_pct = val.clamp(0.0, 100.0);
                                         env_ctx.apply_preferences(p);
                                     }
                                 }
                             />
-                            <span class="yc-muted yc-num">{move || format!("{:.1}%", env_ctx.prefs.get().backdrop_opacity_pct)}</span>
+                            <span class="yc-muted yc-num">{move || format!("{:.0}%", env_ctx.prefs.get().backdrop_opacity_pct)}</span>
                         </div>
 
                         <div class="yc-eyebrow yc-mt-3">"Accent color"</div>

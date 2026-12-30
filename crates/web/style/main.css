@@ -314,8 +314,8 @@ h3 {
 }
 
 .yc-backdrop-img {
-  opacity: max(var(--yc-backdrop-opacity, 0.16), 0.14);
-  transition: opacity 1.4s ease, filter 1.4s ease;
+  opacity: var(--yc-backdrop-opacity, 0.16);
+  transition: opacity 0.08s linear, filter 1.4s ease;
 }
 
 /* ---- Time-of-day artwork toning ---- */
@@ -325,7 +325,7 @@ h3 {
 [data-env-phase="afternoon"] .yc-backdrop-img { filter: saturate(0.85) sepia(0.10) contrast(0.97); }
 [data-env-phase="sunset"] .yc-backdrop-img    { filter: saturate(0.94) sepia(0.18) contrast(0.99); }
 [data-env-phase="night"] .yc-backdrop-img,
-[data-theme="dark"] .yc-backdrop-img          { opacity: 0.14; filter: saturate(0.55) brightness(0.56) contrast(1.06); }
+[data-theme="dark"] .yc-backdrop-img          { filter: saturate(0.55) brightness(0.56) contrast(1.06); }
 
 /* ---- All Weather x Time-of-Day Google-Weather-inspired sky & background combinations ---- */
 /* Clear / Sunny */

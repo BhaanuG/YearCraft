@@ -426,7 +426,7 @@ pub fn apply_environment_to_dom(env: &EnvironmentState, prefs: &EnvironmentPrefe
         let _ = s.set_property("--yc-sun-color", &p.sun_color);
         let _ = s.set_property("--yc-star-opacity", &format!("{:.2}", p.star_opacity));
         let _ = s.set_property("--yc-mist-opacity", &format!("{:.2}", p.mist_opacity));
-        let op = (prefs.backdrop_opacity_pct.clamp(0.0, 20.0)) / 100.0;
+        let op = (prefs.backdrop_opacity_pct.clamp(0.0, 100.0)) / 100.0;
         let _ = s.set_property("--yc-backdrop-opacity", &format!("{op:.3}"));
     }
 }
