@@ -1851,6 +1851,8 @@ pub async fn export_account_data(State(state): State<AppState>, headers: HeaderM
         'contributions',(SELECT jsonb_agg(c) FROM savings_entries c WHERE user_id=$1),
         'hours',(SELECT to_jsonb(h) FROM work_hours h WHERE user_id=$1),
         'plans',(SELECT jsonb_agg(jsonb_build_object('id',id,'estimate',estimate_minutes,'dependency',prerequisite,'goal_id',goal_id)) FROM tasks WHERE user_id=$1),
+        'projects',(SELECT jsonb_agg(p) FROM projects p WHERE user_id=$1),
+        'project_tasks',(SELECT jsonb_agg(jsonb_build_object('task',id,'project',project_id)) FROM tasks WHERE user_id=$1 AND project_id IS NOT NULL),
         'goal_links',(SELECT jsonb_agg(jsonb_build_object('goal',id,'habit',habit_id,'savings',savings_id,'project',project)) FROM goals WHERE user_id=$1),
         'calendar_links',(SELECT jsonb_agg(jsonb_build_object('id',id,'task_id',task_id)) FROM calendar_events WHERE user_id=$1 AND task_id IS NOT NULL),
         'job',(SELECT to_jsonb(j)-'lease' FROM intelligence_jobs j WHERE user_id=$1),
@@ -2627,10 +2629,13 @@ pub async fn save_links(
     let result:Result<(),sqlx::Error>=async{
  if plan.tasks.len()>500||plan.project.chars().count()>80||plan.project.chars().any(char::is_control){return Err(sqlx::Error::RowNotFound)}
  let mut tx=pool.begin().await?;
+ if !plan.project.trim().is_empty(){
+ sqlx::query("INSERT INTO projects(user_id,name) VALUES($1,$2) ON CONFLICT(user_id,name) DO NOTHING").bind(id).bind(plan.project.trim()).execute(&mut *tx).await?;
+ }
  sqlx::query("UPDATE goals SET habit_id=$3,savings_id=$4,project=nullif(trim($5),'') WHERE user_id=$1 AND id=$2
  AND ($3 IS NULL OR EXISTS(SELECT FROM habits WHERE user_id=$1 AND id=$3))
  AND ($4 IS NULL OR EXISTS(SELECT FROM savings_goals WHERE user_id=$1 AND id=$4)) RETURNING id")
- .bind(id).bind(plan.goal).bind(plan.habit).bind(plan.savings).bind(plan.project).fetch_one(&mut *tx).await?;
+ .bind(id).bind(plan.goal).bind(plan.habit).bind(plan.savings).bind(plan.project.trim()).fetch_one(&mut *tx).await?;
  sqlx::query("UPDATE tasks SET goal_id=NULL WHERE user_id=$1 AND goal_id=$2 AND NOT(id=ANY($3))").bind(id).bind(plan.goal).bind(&plan.tasks).execute(&mut *tx).await?;
  let count=sqlx::query("UPDATE tasks SET goal_id=$2 WHERE user_id=$1 AND id=ANY($3) AND (goal_id IS NULL OR goal_id=$2)").bind(id).bind(plan.goal).bind(&plan.tasks).execute(&mut *tx).await?.rows_affected();
  if count!=plan.tasks.len() as u64{return Err(sqlx::Error::RowNotFound)}
@@ -2684,5 +2689,94 @@ pub async fn change_cash(
             StatusCode::SERVICE_UNAVAILABLE,
             "Unable to confirm this entry. Refresh to check the saved record.",
         ),
+    }
+}
+pub async fn projects(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, user) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let result: Result<yearcraft_shared::Portfolio, sqlx::Error> = async {
+        let projects = sqlx::query_scalar::<_, sqlx::types::Json<yearcraft_shared::Project>>(
+            "SELECT jsonb_build_object(
+ 'id',p.id,'name',p.name,'revision',p.revision,'archived',p.archived,
+ 'goals',ARRAY(SELECT title FROM goals WHERE user_id=$1 AND project=p.name ORDER BY title),
+ 'tasks',ARRAY(SELECT id FROM tasks WHERE user_id=$1 AND project_id=p.id),
+ 'completed',counts.done,'total',counts.total)
+ FROM projects p CROSS JOIN LATERAL (SELECT count(*) total,count(*) FILTER(WHERE t.completed) done
+ FROM tasks t LEFT JOIN goals g ON g.id=t.goal_id AND g.user_id=$1
+ WHERE t.user_id=$1 AND (t.project_id=p.id OR g.project=p.name)) counts
+ WHERE p.user_id=$1 ORDER BY p.archived,p.name",
+        )
+        .bind(user)
+        .fetch_all(pool)
+        .await?
+        .into_iter()
+        .map(|j| j.0)
+        .collect();
+        let tasks =
+            sqlx::query_as("SELECT id,title FROM tasks WHERE user_id=$1 ORDER BY completed,title")
+                .bind(user)
+                .fetch_all(pool)
+                .await?;
+        Ok(yearcraft_shared::Portfolio { projects, tasks })
+    }
+    .await;
+    match result {
+        Ok(data) => Json(data).into_response(),
+        Err(_) => json_error(StatusCode::SERVICE_UNAVAILABLE, "Unable to load projects."),
+    }
+}
+pub async fn save_project(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(edit): Json<yearcraft_shared::ProjectEdit>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, user) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let Ok(name) = yearcraft_shared::validation::validate_title(&edit.name, 80) else {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "Enter a project name up to 80 characters.",
+        );
+    };
+    if edit.tasks.len() > 500 {
+        return json_error(StatusCode::BAD_REQUEST, "Select up to 500 tasks.");
+    }
+    let result:Result<(),sqlx::Error>=async{
+ let mut tx=pool.begin().await?;
+ let id:Uuid=if let Some(id)=edit.id{
+ sqlx::query_scalar("UPDATE projects SET name=$3,archived=$4,revision=revision+1 WHERE user_id=$1 AND id=$2 AND revision=$5 RETURNING id").bind(user).bind(id).bind(name).bind(edit.archived).bind(edit.revision).fetch_one(&mut *tx).await?
+ }else{
+ sqlx::query_scalar("INSERT INTO projects(user_id,name) VALUES($1,$2) RETURNING id").bind(user).bind(name).fetch_one(&mut *tx).await?
+ };
+ sqlx::query("UPDATE tasks SET project_id=NULL WHERE user_id=$1 AND project_id=$2 AND NOT(id=ANY($3))").bind(user).bind(id).bind(&edit.tasks).execute(&mut *tx).await?;
+ let n=sqlx::query("UPDATE tasks SET project_id=$2 WHERE user_id=$1 AND id=ANY($3) AND (project_id IS NULL OR project_id=$2)").bind(user).bind(id).bind(&edit.tasks).execute(&mut *tx).await?.rows_affected();
+ if n!=edit.tasks.len() as u64{return Err(sqlx::Error::RowNotFound)}
+ tx.commit().await
+ }.await;
+    match result {
+        Ok(()) => Json(json!({"ok":true})).into_response(),
+        Err(e)
+            if matches!(e, sqlx::Error::RowNotFound)
+                || e.as_database_error()
+                    .is_some_and(|d| d.is_unique_violation()) =>
+        {
+            json_error(
+                StatusCode::CONFLICT,
+                "Check the project name and task assignments. Reload for the latest version.",
+            )
+        }
+        Err(_) => json_error(StatusCode::SERVICE_UNAVAILABLE, "Cannot save this project."),
     }
 }

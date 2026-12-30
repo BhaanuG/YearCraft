@@ -238,42 +238,96 @@ pub async fn suggestions(
     Ok(vec![rec])
 }
 
-impl Availability {
-    fn booked(&self, task: Uuid, date: NaiveDate) -> i64 {
-        let end = (date + Duration::days(1)).and_time(chrono::NaiveTime::MIN);
-        let mut cursor = self.now;
-        let mut total = 0;
-        for e in self.events.iter().filter(|e| e.3 == Some(task)) {
-            let stop = e.2.min(end);
-            total += (stop - e.1.max(cursor)).num_minutes().max(0);
-            cursor = cursor.max(stop);
+type Effort = (
+    Option<Uuid>,
+    Uuid,
+    Option<NaiveDate>,
+    bool,
+    Option<i32>,
+    i64,
+    Option<Uuid>,
+);
+
+// Pull each prerequisite ahead of its earliest dependent. Shared ancestors consume time once.
+fn sequence(tasks: &[Effort], goal: Uuid, end: NaiveDate) -> Option<Vec<&Effort>> {
+    use std::collections::{HashMap, HashSet};
+    let by_id = tasks.iter().map(|t| (t.1, t)).collect::<HashMap<_, _>>();
+    let mut roots = tasks
+        .iter()
+        .filter(|t| !t.3 && (t.0 == Some(goal) || t.2.is_some_and(|d| d <= end)))
+        .collect::<Vec<_>>();
+    roots.sort_by_key(|t| (t.2.unwrap_or(end).min(end), t.0 == Some(goal)));
+    let mut seen = HashSet::new();
+    let mut order = vec![];
+    for mut t in roots {
+        let mut chain = vec![];
+        while !t.3 && !seen.contains(&t.1) {
+            if chain.len() >= tasks.len() {
+                return None;
+            }
+            chain.push(t);
+            let Some(id) = t.6 else { break };
+            t = *by_id.get(&id)?;
         }
-        total
+        for step in chain.into_iter().rev() {
+            seen.insert(step.1);
+            order.push(step)
+        }
     }
-    fn enough_by(&self, today: NaiveDate, end: NaiveDate, demand: i64) -> Option<NaiveDate> {
-        let mut low = today;
-        let mut high = end;
-        while low < high {
-            let mid = low + Duration::days((high - low).num_days() / 2);
-            let next = mid + Duration::days(1);
-            if capacity(
-                &self.free,
-                next.and_time(chrono::NaiveTime::MIN),
-                self.pause.into(),
-            ) >= demand
-            {
-                high = mid
+    Some(order)
+}
+
+impl Availability {
+    fn finish(
+        &self,
+        from: NaiveDateTime,
+        until: NaiveDateTime,
+        minutes: i64,
+    ) -> Option<NaiveDateTime> {
+        if minutes == 0 {
+            return Some(from);
+        }
+        let available = |at| capacity(&self.free, at, self.pause.into());
+        let target = available(from) + minutes;
+        if available(until) < target {
+            return None;
+        }
+        let mut lo = from;
+        let mut hi = until;
+        while (hi - lo).num_minutes() > 1 {
+            let mid = lo + Duration::minutes((hi - lo).num_minutes() / 2);
+            if available(mid) >= target {
+                hi = mid
             } else {
-                low = next
+                lo = mid
             }
         }
-        (low <= end
-            && capacity(
-                &self.free,
-                (low + Duration::days(1)).and_time(chrono::NaiveTime::MIN),
-                self.pause.into(),
-            ) >= demand)
-            .then_some(low)
+        Some(hi)
+    }
+    fn reservation(
+        &self,
+        task: Uuid,
+        from: NaiveDateTime,
+        end: NaiveDateTime,
+        limit: i64,
+    ) -> (i64, NaiveDateTime) {
+        let mut cursor = from;
+        let mut total = 0;
+        for e in self.events.iter().filter(|e| e.3 == Some(task)) {
+            let start = cursor.max(e.1);
+            let used = (end.min(e.2) - start)
+                .num_minutes()
+                .max(0)
+                .min(limit - total);
+            if used > 0 {
+                total += used;
+                cursor = start + Duration::minutes(used)
+            }
+            if total == limit {
+                break;
+            }
+        }
+        (total, cursor)
     }
 }
 
@@ -293,9 +347,9 @@ pub async fn linked(
     .await?;
     let mut windows = None;
     let tasks = if prefs.scheduling_enabled {
-        sqlx::query_as::<_,(Option<Uuid>,Uuid,Option<NaiveDate>,bool,Option<i32>,i64)>("SELECT t.goal_id,t.id,least(t.due_date,g.target_date),t.completed,t.estimate_minutes,coalesce(sum(f.actual_minutes),0)
+        sqlx::query_as::<_,Effort>("SELECT t.goal_id,t.id,least(t.due_date,g.target_date),t.completed,t.estimate_minutes,coalesce(sum(f.actual_minutes),0),t.prerequisite
  FROM tasks t LEFT JOIN goals g ON g.id=t.goal_id AND g.user_id=$1 LEFT JOIN focus_sessions f ON f.user_id=$1 AND f.task_id=t.id AND f.mode<>'break' AND f.actual_minutes>0 AND f.ended_at BETWEEN f.started_at AND now()
- WHERE t.user_id=$1 AND (t.goal_id IS NOT NULL OR (NOT t.completed AND t.due_date IS NOT NULL)) GROUP BY t.id,g.target_date ORDER BY t.due_date,t.priority DESC,t.id").bind(id).fetch_all(pool).await?
+ WHERE t.user_id=$1 GROUP BY t.id,g.target_date ORDER BY t.priority DESC,t.id").bind(id).fetch_all(pool).await?
     } else {
         vec![]
     };
@@ -341,10 +395,19 @@ pub async fn linked(
             let mut minutes = 0i64;
             let mut reserved = 0i64;
             let mut unknown = 0;
-            for t in tasks
-                .iter()
-                .filter(|t| !t.3 && (t.0 == Some(g.id) || t.2.is_some_and(|d| d <= end)))
-            {
+            let Some(order) = sequence(&tasks, g.id, end) else {
+                return Err(Error::Protocol("Invalid task dependency".into()));
+            };
+            let mut finishes = std::collections::HashMap::new();
+            let mut cursor = windows.as_ref().map(|w| w.now);
+            let mut last = cursor;
+            let mut missed = false;
+            let mut dependencies = 0;
+            for t in order {
+                let predecessor = t.6.and_then(|id| finishes.get(&id).copied());
+                if predecessor.is_some() {
+                    dependencies += 1
+                }
                 let own = t.0 == Some(g.id);
                 if !own {
                     sources.push(t.1)
@@ -353,9 +416,30 @@ pub async fn linked(
                 match t.4 {
                     Some(n) if i64::from(n) > t.5 => {
                         let left = i64::from(n) - t.5;
-                        let booked = windows
-                            .as_ref()
-                            .map_or(0, |w| w.booked(t.1, cutoff).min(left));
+                        let mut booked = 0;
+                        if let (Some(w), Some(start)) = (&windows, cursor) {
+                            let release = predecessor.unwrap_or(w.now);
+                            let until = (end + Duration::days(1)).and_time(chrono::NaiveTime::MIN);
+                            let due = (cutoff + Duration::days(1)).and_time(chrono::NaiveTime::MIN);
+                            let (credit, reserved_until) = w.reservation(t.1, release, due, left);
+                            booked = credit;
+                            let free_start = if left == credit {
+                                start
+                            } else {
+                                start.max(release)
+                            };
+                            cursor = w.finish(free_start, until, left - credit);
+                            if let Some(done) = cursor {
+                                let finish = if left == credit {
+                                    reserved_until
+                                } else {
+                                    done.max(reserved_until)
+                                };
+                                finishes.insert(t.1, finish);
+                                last = last.max(Some(finish));
+                                missed |= finish > due && t.2.is_some_and(|d| d <= end);
+                            }
+                        }
                         if own {
                             minutes += left - booked;
                             reserved += booked;
@@ -379,13 +463,22 @@ pub async fn linked(
                 evidence.push(format!(
                     "{room} unbooked minutes through {end}. Other work due by then needs at least {competing} minutes"
                 ));
-                let demand = minutes + competing;
-                if demand > room && g.target_date.is_some_and(|d| d <= horizon) {
+                evidence.push(format!("{dependencies} unfinished prerequisite links. Each prerequisite is counted once before dependent work."));
+                if missed || (cursor.is_none() && g.target_date.is_some_and(|d| d <= horizon)) {
                     risk = true;
-                    next = "Check reserved blocks and reduce scope or find more time".into()
-                } else if minutes > 0 && unknown == 0 && demand <= room {
-                    if let Some(day) = w.enough_by(today, end, demand) {
-                        evidence.push(format!("Enough free time for the unscheduled work by {day} after allowing for competing deadlines"));
+                    next = "Review the earliest deadline and clear prerequisites first".into();
+                    evidence.push(
+                        "This order misses a deadline. Review task dates or reduce scope.".into(),
+                    );
+                }
+                if unknown == 0 && minutes + reserved > 0 {
+                    if let Some(finish) = last.filter(|_| cursor.is_some()) {
+                        evidence.push(format!(
+                            "Estimated completion by {} in this order",
+                            (finish - Duration::seconds(1)).date()
+                        ));
+                    } else {
+                        evidence.push(format!("This order needs more availability beyond {end}"))
                     }
                 }
             } else {
@@ -420,7 +513,7 @@ pub async fn linked(
  urgency:if risk{InsightUrgency::Attention}else{InsightUrgency::Info},title:format!("Plan for {}",g.title),
  observation:if risk{"Review the deadline or available resources before adding more work.".into()}else{"Check the linked work before choosing a next step.".into()},
  supporting_data:evidence.join(". "),reason:format!("{next}. A smaller checkpoint can make the remaining work easier to track."),
- assumptions:"Capacity excludes bookings and breaks. Linked bookings count toward estimates. This estimate assumes flexible tasks with dated work through the target or next 365 days counted first. Undated competing work and dependency delays are excluded. Missing estimates prevent a date projection.".into(),
+ assumptions:"Capacity excludes bookings and breaks. Linked bookings count toward estimates. This estimate assumes flexible tasks with dated work through the target or next 365 days counted first. Prerequisites run first. Only bookings after their completion count. Independent undated work is excluded. This is one possible order. Missing estimates prevent a date projection.".into(),
  suggested_action_label:"Create next-step task".into(),action:RecommendationAction::CreateTask{title:next,due_date:Some(today)},module_href:format!("/Goals/{}",g.id)});
     }
     Ok(out)
@@ -463,8 +556,43 @@ fn competing_work_crosses_week_and_overnight_bookings_are_clipped() {
             (task, now, now + Duration::minutes(20), Some(task)),
         ],
     };
-    assert_eq!(w.booked(task, day), 60);
-    assert_eq!(w.enough_by(day, later.date(), 60), Some(day));
-    assert_eq!(w.enough_by(day, later.date(), 61), Some(later.date()));
-    assert_eq!(w.enough_by(day, later.date(), 121), None);
+    let midnight = now + Duration::hours(1);
+    assert_eq!(w.reservation(task, now, midnight, 120).0, 60);
+    assert_eq!(w.reservation(task, midnight, midnight, 120).0, 0);
+    let end = later + Duration::hours(1);
+    assert_eq!(w.finish(now, end, 60), Some(midnight));
+    assert_eq!(w.finish(now, end, 61), Some(later + Duration::minutes(1)));
+    assert_eq!(w.finish(now, end, 121), None);
+    assert_eq!(w.finish(midnight, end, 60), Some(end));
+}
+#[test]
+fn dependency_order_includes_undated_ancestors_once() {
+    let id = Uuid::from_u128;
+    let date = NaiveDate::from_ymd_opt(2027, 1, 1).unwrap();
+    let mut tasks = vec![
+        (
+            Some(id(1)),
+            id(2),
+            Some(date),
+            false,
+            Some(20),
+            0,
+            Some(id(4)),
+        ),
+        (Some(id(1)), id(3), None, false, None, 0, Some(id(4))),
+        (None, id(4), None, false, Some(45), 0, Some(id(5))),
+        (None, id(5), None, false, Some(5), 0, None),
+    ];
+    assert_eq!(
+        sequence(&tasks, id(1), date)
+            .unwrap()
+            .iter()
+            .map(|t| t.1)
+            .collect::<Vec<_>>(),
+        [id(5), id(4), id(2), id(3)]
+    );
+    tasks[3].6 = Some(id(2));
+    assert!(sequence(&tasks, id(1), date).is_none());
+    tasks[2].3 = true;
+    assert_eq!(sequence(&tasks, id(1), date).unwrap().len(), 2);
 }

@@ -2,6 +2,30 @@
 
 pub mod calc;
 pub mod cash;
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Project {
+    pub id: uuid::Uuid,
+    pub name: String,
+    pub revision: i64,
+    pub archived: bool,
+    pub goals: Vec<String>,
+    pub tasks: Vec<uuid::Uuid>,
+    pub completed: i64,
+    pub total: i64,
+}
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Portfolio {
+    pub projects: Vec<Project>,
+    pub tasks: Vec<(uuid::Uuid, String)>,
+}
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct ProjectEdit {
+    pub id: Option<uuid::Uuid>,
+    pub revision: i64,
+    pub name: String,
+    pub archived: bool,
+    pub tasks: Vec<uuid::Uuid>,
+}
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct GoalLinks {

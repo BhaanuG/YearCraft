@@ -71,6 +71,7 @@ pub fn GoalsPage() -> impl IntoView {
         });
     };
 
+    let refresh = RwSignal::new(0u32);
     view! {
         <header class="yc-page-head">
             <div>
@@ -78,7 +79,7 @@ pub fn GoalsPage() -> impl IntoView {
                 <h1>"Goals & Milestones"</h1>
             </div>
             <span class="yc-badge yc-badge-accent yc-num">{move || format!("{}% overall", overall.get())}</span>
-        </header>
+        </header><Projects refresh/>
 
         <Card>
             <MountainJourney progress=overall/>
@@ -138,7 +139,7 @@ pub fn GoalsPage() -> impl IntoView {
                             <div class="yc-progress-fill" style=format!("width:{}%", goal.progress)></div>
                         </div>
                         {(!goal.milestones.is_empty()).then(||view!{<p>{format!("Milestone progress · {} of {}",goal.milestones.iter().filter(|m|m.completed).count(),goal.milestones.len())}</p>})}
-                        <GoalConnections goal=goal.id/>
+                        <GoalConnections goal=goal.id refresh/>
                         <div class="yc-row yc-mt-2">
                             <button type="button" class="yc-btn yc-btn-sm" on:click=move |_| {
                                 let gid = goal.id;
@@ -167,7 +168,7 @@ pub fn GoalsPage() -> impl IntoView {
 }
 
 #[component]
-fn GoalConnections(goal: uuid::Uuid) -> impl IntoView {
+fn GoalConnections(goal: uuid::Uuid, refresh: RwSignal<u32>) -> impl IntoView {
     use yearcraft_shared::{GoalLinks, LinkChoices};
     let choices = RwSignal::new(None::<LinkChoices>);
     let tasks = RwSignal::new(Vec::<uuid::Uuid>::new());
@@ -176,6 +177,10 @@ fn GoalConnections(goal: uuid::Uuid) -> impl IntoView {
     let savings = RwSignal::new(String::new());
     let status = RwSignal::new(String::new());
     let busy = RwSignal::new(false);
+    Effect::new(move |_| {
+        refresh.track();
+        choices.set(None)
+    });
     let open = move |_| {
         if choices.get_untracked().is_some() || busy.get_untracked() {
             return;
@@ -211,6 +216,7 @@ fn GoalConnections(goal: uuid::Uuid) -> impl IntoView {
         api::spawn(async move {
             match api::send_json::<_, serde_json::Value>("PUT", "/api/goal-links", &plan).await {
                 Ok(_) => {
+                    refresh.update(|n| *n += 1);
                     status.set("Connections saved. Review the updated plan in Insights.".into())
                 }
                 Err(e) => status.set(e.to_string()),
@@ -232,4 +238,84 @@ fn GoalConnections(goal: uuid::Uuid) -> impl IntoView {
     <button class="yc-btn" disabled=move ||busy.get() on:click=save>"Save connections"</button>
     })}
     <p role="status">{status}</p></details>}
+}
+#[component]
+fn Projects(refresh: RwSignal<u32>) -> impl IntoView {
+    use yearcraft_shared::{Portfolio, ProjectEdit};
+    let data = RwSignal::new(None::<Portfolio>);
+    let name = RwSignal::new(String::new());
+    let active = RwSignal::new(None::<uuid::Uuid>);
+    let revision = RwSignal::new(0i64);
+    let tasks = RwSignal::new(Vec::new());
+    let archived = RwSignal::new(false);
+    let status = RwSignal::new(String::new());
+    let busy = RwSignal::new(false);
+    let reset = move || {
+        active.set(None);
+        name.set(String::new());
+        tasks.set(vec![]);
+        revision.set(0);
+        archived.set(false)
+    };
+    Effect::new(move |_| {
+        let generation = refresh.get();
+        api::spawn(async move {
+            let response = api::get_json::<Portfolio>("/api/projects").await;
+            if refresh.try_get_untracked() != Some(generation) {
+                return;
+            }
+            match response {
+                Ok(p) => data.set(Some(p)),
+                Err(_) => status.set("Unable to load projects. Reload to retry.".into()),
+            }
+        });
+    });
+    let save = move |_| {
+        if busy.get_untracked() {
+            return;
+        }
+        busy.set(true);
+        let edit = ProjectEdit {
+            id: active.get_untracked(),
+            revision: revision.get_untracked(),
+            name: name.get_untracked(),
+            tasks: tasks.get_untracked(),
+            archived: archived.get_untracked(),
+        };
+        api::spawn(async move {
+            match api::send_json::<_, serde_json::Value>("PUT", "/api/projects", &edit).await {
+                Ok(_) => {
+                    reset();
+                    refresh.update(|n| *n += 1);
+                    status.set("Project saved.".into())
+                }
+                Err(e) => status.set(e.to_string()),
+            }
+            busy.set(false)
+        });
+    };
+    view! {<Card><details><summary>"Projects"</summary>
+    <p class="yc-subtle">"Link a goal by entering its project name in Plan connections. Counts include linked goal tasks and direct assignments once each. Archiving keeps tasks and deadlines active."</p>
+    {move ||data.get().map(|p|view!{
+    {p.projects.into_iter().map(|item|{
+    let label=format!("{}{} · {} of {} tasks complete",if item.archived{"Archived · "}else{""},item.name,item.completed,item.total);
+    let title=format!("Edit project {}",item.name);
+    let goals=item.goals.join(", ");
+    view!{<div class="yc-row-between yc-mt-2"><div>{label}<p class="yc-subtle">{goals}</p></div>
+    <button class="yc-btn yc-btn-sm" aria-label=title disabled=move ||busy.get() on:click=move |_|{
+    active.set(Some(item.id));name.set(item.name.clone());tasks.set(item.tasks.clone());revision.set(item.revision);archived.set(item.archived);status.set(String::new())
+    }>"Edit"</button></div>}
+    }).collect_view()}
+    })}
+    <fieldset disabled=move ||busy.get()><legend>{move ||if active.get().is_some(){"Edit project"}else{"New project"}}</legend>
+    <label>"Project title"<input class="yc-input" maxlength="80" bind:value=name/></label>
+    <details><summary>"Direct task assignments"</summary>
+    {move ||data.get().map(|p|p.tasks.into_iter().filter(|(id,_)|!p.projects.iter().any(|pr|Some(pr.id)!=active.get()&&pr.tasks.contains(id))).map(|(id,title)|view!{
+    <label><input type="checkbox" prop:checked=move ||tasks.with(|v|v.contains(&id)) on:change=move |ev|tasks.update(|v|{v.retain(|t|*t!=id);if event_target_checked(&ev){v.push(id)}})/>{title}</label>
+    }).collect_view())}
+    </details>
+    <Show when=move ||active.get().is_some()><label><input type="checkbox" bind:checked=archived/>"Archived"</label>
+    <button class="yc-btn" on:click=move |_|reset()>"Cancel edit"</button></Show>
+    <button class="yc-btn yc-btn-primary" on:click=save>"Save project"</button></fieldset>
+    <p role="status">{status}</p></details></Card>}
 }
