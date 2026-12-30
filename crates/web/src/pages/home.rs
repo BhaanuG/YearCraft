@@ -49,8 +49,8 @@ pub fn HomePage() -> impl IntoView {
     let auth = expect_context::<AuthState>();
     let env_ctx = expect_context::<EnvironmentContext>();
     let today = today_naive();
-    let date_label = today.format("%A, %d %B %Y").to_string();
-    let date_label_dash = date_label.clone();
+    let date_label = StoredValue::new(today.format("%A, %d %B %Y").to_string());
+    let date_label_dash = date_label.get_value();
 
     #[allow(unused_variables)]
     let (clock_time, set_clock_time) =
@@ -133,11 +133,19 @@ pub fn HomePage() -> impl IntoView {
         <Show
             when=move || auth.user_id.get().is_some()
             fallback=move || view! {
+                <Show
+                    when=move || auth.auth_checked.get()
+                    fallback=|| view! {
+                        <div class="yc-auth-gate">
+                            <div class="yc-empty">"Opening your workspace..."</div>
+                        </div>
+                    }
+                >
                 <AmbientScene3D/>
                 <div class="yc-editorial-home">
                     <section class="yc-ed-hero">
                         <div class="yc-ed-meta">
-                            <span>{date_label.clone()}</span>
+                            <span>{date_label.get_value()}</span>
                             <span class="yc-ed-sep">"·"</span>
                             <span class="yc-ed-clock yc-num" aria-live="off" aria-label="Current time">{clock_time}</span>
                         </div>
@@ -174,6 +182,7 @@ pub fn HomePage() -> impl IntoView {
                         </blockquote>
                     </section>
                 </div>
+                </Show>
             }
         >
             <header class="yc-page-head">
@@ -495,6 +504,13 @@ pub fn Insights(full: bool) -> impl IntoView {
                                 </button>
                             </details>
                         }.into_any()
+                    }
+                    RecommendationAction::CashReview{date}=>{
+                        let key=rec.key.clone();let when=RwSignal::new(date.to_string());
+                        view!{<details><summary>"Add a calendar reminder"</summary>
+                            <label>"Review financial plan"<input type="date" class="yc-input" prop:value=when on:input=move|e|when.set(event_target_value(&e))/></label>
+                            <button class="yc-btn" on:click=move |_|send_rec_feedback(key.clone(),"event",Some(when.get_untracked()))>"Confirm review date"</button>
+                        </details>}.into_any()
                     }
                     RecommendationAction::Schedule{starts,minutes}=>{
                         let chosen=RwSignal::new(starts[0].clone());

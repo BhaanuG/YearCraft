@@ -65,23 +65,34 @@ pub fn PublicHeader() -> impl IntoView {
 }
 
 /// Gate shown when a signed-out visitor attempts to open a private planner route.
+/// Waits for `auth.auth_checked` so signed-in users never see a Sign-In flash on refresh.
 #[component]
 pub fn AuthGate() -> impl IntoView {
+    let auth = expect_context::<AuthState>();
     view! {
-        <div class="yc-auth-gate">
-            <Card>
-                <div class="yc-eyebrow">"Private Workspace"</div>
-                <h1 class="yc-mt-1">"Sign in to access YearCraft"</h1>
-                <p class="yc-muted yc-mt-2" style="line-height:1.65">
-                    "Your tasks, habits, health logs, goals, finances, journal, and vision board are private. Sign in or create an account to open your personal workspace."
-                </p>
-                <div class="yc-row yc-mt-3">
-                    <a href="/Sign-In" class="yc-btn yc-btn-primary">"Sign in"</a>
-                    <a href="/Sign-Up" class="yc-btn">"Create account"</a>
-                    <a href="/Home" class="yc-btn yc-btn-ghost">"← Back to Home"</a>
+        <Show
+            when=move || auth.auth_checked.get()
+            fallback=|| view! {
+                <div class="yc-auth-gate">
+                    <div class="yc-empty">"Opening your workspace..."</div>
                 </div>
-            </Card>
-        </div>
+            }
+        >
+            <div class="yc-auth-gate">
+                <Card>
+                    <div class="yc-eyebrow">"Private Workspace"</div>
+                    <h1 class="yc-mt-1">"Sign in to access YearCraft"</h1>
+                    <p class="yc-muted yc-mt-2" style="line-height:1.65">
+                        "Your tasks, habits, health logs, goals, finances, journal, and vision board are private. Sign in or create an account to open your personal workspace."
+                    </p>
+                    <div class="yc-row yc-mt-3">
+                        <a href="/Sign-In" class="yc-btn yc-btn-primary">"Sign in"</a>
+                        <a href="/Sign-Up" class="yc-btn">"Create account"</a>
+                        <a href="/Home" class="yc-btn yc-btn-ghost">"← Back to Home"</a>
+                    </div>
+                </Card>
+            </div>
+        </Show>
     }
 }
 
