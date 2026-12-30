@@ -69,6 +69,19 @@ pub fn FinancesPage() -> impl IntoView {
     let (category, set_category) = signal(String::new());
     let (amount_str, set_amount_str) = signal(String::new());
     let (is_income, set_is_income) = signal(true);
+    let saved = RwSignal::new("0".to_string());
+    let deadline = RwSignal::new(String::new());
+    let name = RwSignal::new("Savings".to_string());
+    let ready = RwSignal::new(false);
+    let recorded = move || {
+        Decimal::from_str_exact(saved.get().trim())
+            .ok()
+            .filter(|d| {
+                *d >= Decimal::ZERO
+                    && *d < Decimal::from(1_000_000_000_000i64)
+                    && d.round_dp(2) == *d
+            })
+    };
     let (target_str, set_target_str) = signal("50000.00".to_string());
     let (sim_monthly, set_sim_monthly) = signal("10000".to_string());
     let (sim_months, set_sim_months) = signal("4".to_string());
@@ -85,7 +98,11 @@ pub fn FinancesPage() -> impl IntoView {
                 if let Ok(sgs) =
                     api::get_json::<Vec<SavingsGoal>>("/api/finances/savings-goals").await
                 {
+                    ready.set(true);
                     if let Some(first) = sgs.into_iter().next() {
+                        name.set(first.title);
+                        saved.set(first.current_amount.to_string());
+                        deadline.set(first.target_date.map(|d| d.to_string()).unwrap_or_default());
                         set_target_str.set(first.target_amount.round_dp(2).to_string());
                     }
                 }
@@ -114,8 +131,10 @@ pub fn FinancesPage() -> impl IntoView {
 
     let fill_pct = Signal::derive(move || {
         let target = Decimal::from_str_exact(target_str.get().trim()).unwrap_or(Decimal::ZERO);
-        let (_, _, net) = totals();
-        savings_fill_percent(net, target)
+        if target < Decimal::new(1, 2) {
+            return Decimal::ZERO;
+        }
+        savings_fill_percent(recorded().unwrap_or_default(), target)
     });
 
     let add_tx = move |ev: leptos::ev::SubmitEvent| {
@@ -281,11 +300,10 @@ pub fn FinancesPage() -> impl IntoView {
                             auth.show_toast("Please enter a valid savings target.");
                             return;
                         };
+                        let Some(current_amount)=recorded() else{auth.show_toast("Check the saved amount.");return};
+                        let target_date=deadline.get_untracked().parse().ok();
+                        let body=UpsertSavingsBody{title:Some(name.get_untracked()),target_amount:target,current_amount,target_date,clear_deadline:deadline.get_untracked().is_empty()};
                         api::spawn(async move {
-                            let body = UpsertSavingsBody {
-                                title: Some("2027 Savings".into()),
-                                target_amount: target.round_dp(2),
-                            };
                             match api::send_json::<_, SavingsGoal>("PUT", "/api/finances/savings-goals", &body).await {
                                 Ok(_) => auth.show_toast("Savings target updated."),
                                 Err(e) => auth.show_toast(e),
@@ -293,8 +311,11 @@ pub fn FinancesPage() -> impl IntoView {
                         });
                     }
                 >
-                    <input type="text" class="yc-input" placeholder="Target amount" prop:value=target_str on:input=move |ev| set_target_str.set(event_target_value(&ev))/>
-                    <button type="submit" class="yc-btn yc-btn-sm yc-btn-primary">"Set goal"</button>
+                    <label>"Goal"<input required maxlength="160" class="yc-input" prop:value=name on:input=move |ev|name.set(event_target_value(&ev))/></label>
+                    <label>"Already saved"<input type="number" required min="0" step="0.01" class="yc-input" prop:value=saved on:input=move |ev|saved.set(event_target_value(&ev))/></label>
+                    <label>"Deadline (optional)"<input type="date" class="yc-input" prop:value=deadline on:input=move |ev|deadline.set(event_target_value(&ev))/></label>
+                    <label>"Target amount"<input type="number" min="0.01" step="0.01" required aria-label="Target amount" class="yc-input" placeholder="Target amount" prop:value=target_str on:input=move |ev| set_target_str.set(event_target_value(&ev))/></label>
+                    <button type="submit" disabled=move || !ready.get() class="yc-btn yc-btn-sm yc-btn-primary">"Save goal"</button>
                 </form>
             </Card>
         </div>
@@ -322,12 +343,15 @@ pub fn FinancesPage() -> impl IntoView {
             </div>
             {move || {
                 let target = Decimal::from_str_exact(target_str.get().trim()).unwrap_or(Decimal::ZERO);
-                let monthly = Decimal::from_str_exact(sim_monthly.get().trim()).unwrap_or(Decimal::ZERO);
-                let months = sim_months.get().trim().parse::<u32>().unwrap_or(1).clamp(1, 120);
-                let (_, _, net) = totals();
+                let Ok(monthly)=Decimal::from_str_exact(sim_monthly.get().trim()) else{return view!{<p>"Enter a monthly contribution."</p>}.into_any()};
+                let Some(months)=sim_months.get().trim().parse::<u32>().ok().filter(|n|(1..=120).contains(n)) else{return view!{<p>"Choose 1 to 120 months."</p>}.into_any()};
+                let Some(current_saved)=recorded() else{return view!{<p>"Enter a valid saved amount."</p>}.into_any()};
+                if monthly<Decimal::ZERO || monthly>=Decimal::from(1_000_000_000_000i64)||target.round_dp(2)!=target||target<=Decimal::ZERO||target>=Decimal::from(1_000_000_000_000i64)||monthly.round_dp(2)!=monthly {
+                    return view!{<p>"Check the target and monthly contribution."</p>}.into_any()
+                }
                 let res = simulate_savings(&SavingsSimulationInput {
                     target_amount: target,
-                    current_saved: net.max(Decimal::ZERO),
+                    current_saved,
                     monthly_contribution: monthly,
                     months_remaining: months,
                 });
@@ -354,7 +378,7 @@ pub fn FinancesPage() -> impl IntoView {
                             <div class="yc-subtle yc-num">{format!("Remaining: {}", format_money(res.remaining_needed, &cur))}</div>
                         </div>
                     </div>
-                }
+                }.into_any()
             }}
         </Card>
     }

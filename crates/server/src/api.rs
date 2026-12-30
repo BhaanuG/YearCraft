@@ -971,6 +971,10 @@ pub async fn delete_transaction(
 
 #[derive(Deserialize)]
 pub struct UpsertSavingsTargetBody {
+    pub current_amount: Option<rust_decimal::Decimal>,
+    pub target_date: Option<NaiveDate>,
+    #[serde(default)]
+    pub clear_deadline: bool,
     pub title: Option<String>,
     pub target_amount: rust_decimal::Decimal,
 }
@@ -1006,6 +1010,20 @@ pub async fn upsert_savings_goal(
         Ok(u) => u,
         Err(r) => return r,
     };
+    let valid = |v: rust_decimal::Decimal| {
+        v >= rust_decimal::Decimal::ZERO
+            && v < rust_decimal::Decimal::from(1_000_000_000_000i64)
+            && v.round_dp(2) == v
+    };
+    if !valid(req.target_amount)
+        || req.current_amount.is_some_and(|v| !valid(v))
+        || req.clear_deadline && req.target_date.is_some()
+    {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "Check the savings amounts and deadline.",
+        );
+    }
     if req.target_amount <= rust_decimal::Decimal::ZERO {
         return json_error(
             StatusCode::BAD_REQUEST,
@@ -1016,7 +1034,19 @@ pub async fn upsert_savings_goal(
         .title
         .filter(|t| !t.trim().is_empty())
         .unwrap_or_else(|| "2027 Savings Goal".into());
-    match yearcraft_db::upsert_primary_savings_goal(pool, user_id, &title, req.target_amount).await
+    let Ok(title) = validate_title(&title, 160) else {
+        return json_error(StatusCode::BAD_REQUEST, "Invalid goal title.");
+    };
+    match yearcraft_db::upsert_primary_savings_goal(
+        pool,
+        user_id,
+        &title,
+        req.target_amount,
+        req.current_amount,
+        req.target_date,
+        req.clear_deadline,
+    )
+    .await
     {
         Ok(g) => (StatusCode::OK, Json(g)).into_response(),
         Err(_) => json_error(
@@ -1789,6 +1819,7 @@ pub async fn export_account_data(State(state): State<AppState>, headers: HeaderM
         "SELECT jsonb_build_object(
         'job',(SELECT to_jsonb(j)-'lease' FROM intelligence_jobs j WHERE user_id=$1),
         'preferences',(SELECT to_jsonb(p) FROM intelligence_prefs p WHERE user_id=$1),
+        'savings_goals',(SELECT jsonb_agg(g) FROM savings_goals g WHERE user_id=$1),
         'reviews',(SELECT jsonb_agg(r) FROM period_reviews r WHERE user_id=$1),
         'history',(SELECT jsonb_agg(i) FROM insights i WHERE user_id=$1),
         'feedback',(SELECT jsonb_agg(f) FROM recommendation_feedback f WHERE user_id=$1),
@@ -2012,6 +2043,21 @@ pub async fn submit_recommendation_feedback(
 pub async fn simulate_savings(
     Json(input): Json<yearcraft_shared::intelligence::SavingsSimulationInput>,
 ) -> Response {
+    if input.months_remaining > 1200
+        || [
+            input.target_amount,
+            input.current_saved,
+            input.monthly_contribution,
+        ]
+        .iter()
+        .any(|v| {
+            v.is_sign_negative()
+                || v.round_dp(2) != *v
+                || *v >= rust_decimal::Decimal::from(1_000_000_000_000i64)
+        })
+    {
+        return json_error(StatusCode::BAD_REQUEST, "Invalid savings scenario.");
+    }
     let res = yearcraft_shared::intelligence::simulate_savings(&input);
     (StatusCode::OK, Json(res)).into_response()
 }

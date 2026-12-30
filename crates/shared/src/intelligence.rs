@@ -4,7 +4,7 @@
 //! - Explicit explainability, minimum sample sizes, and consent enforcement.
 
 use crate::{format_money, GoalItem, HabitItem, TaskItem};
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
@@ -180,10 +180,8 @@ pub struct IntelligenceInput<'a> {
     pub tasks: &'a [TaskItem],
     pub habits: &'a [HabitItem],
     pub goals: &'a [GoalItem],
-    pub net_balance: Decimal,
-    pub savings_target: Option<(String, Decimal)>,
-    pub monthly_income: Decimal,
-    pub monthly_expenses: Decimal,
+    pub savings: &'a [crate::SavingsGoal],
+    pub previous_surplus: Option<Decimal>,
     pub sleep_sample_count: usize,
     pub avg_sleep_hours: Option<Decimal>,
 }
@@ -264,47 +262,59 @@ pub fn generate_recommendations(input: &IntelligenceInput<'_>) -> Vec<Recommenda
         }
     }
 
-    // 3. Finances: savings goal feasibility (exact Decimal math)
     if input.prefs.finance_enabled {
-        if let Some((goal_name, target)) = &input.savings_target {
-            if *target > Decimal::ZERO && input.net_balance < *target {
-                let monthly_net =
-                    (input.monthly_income - input.monthly_expenses).max(Decimal::ZERO);
-                let sim = simulate_savings(&SavingsSimulationInput {
-                    target_amount: *target,
-                    current_saved: input.net_balance.max(Decimal::ZERO),
-                    monthly_contribution: monthly_net,
-                    months_remaining: 4,
-                });
-                if !sim.is_on_track {
-                    recs.push(Recommendation {
-                        key: format!("fin:savings_gap:{}", goal_name.to_ascii_lowercase().replace(' ', "_")),
-                        category: InsightCategory::Finance,
-                        urgency: InsightUrgency::Attention,
-                        title: format!("Savings goal \"{goal_name}\" has a projected shortfall"),
-                        observation: format!(
-                            "Repeating the previous month's recorded surplus ({}/mo) for four months leaves a gap of {}.",
-                            format_money(monthly_net, input.currency),
-                            format_money(sim.shortfall, input.currency),
-                        ),
-                        supporting_data: format!(
-                            "Saved: {} / Target: {} (Remaining: {}). Required for 4 months: {}/mo.",
-                            format_money(input.net_balance.max(Decimal::ZERO), input.currency),
-                            format_money(*target, input.currency),
-                            format_money(sim.remaining_needed, input.currency),
-                            format_money(sim.required_monthly_contribution, input.currency),
-                        ),
-                        reason: "This scenario uses the amount recorded on this savings goal.".into(),
-                        suggested_action_label: "Open Finances".into(),
-                        action: RecommendationAction::OpenModule {
-                            href: "/Finances".into(),
-                            label: "Review Finances".into(),
-                        },
-                        assumptions: "Illustration only. Assumes four months of the same surplus, all allocated here. Missing expenses or other commitments reduce capacity.".into(),
-                        module_href: "/Finances".into(),
-                    });
-                }
-            }
+        let mut total = Decimal::ZERO;
+        let mut dated = Vec::new();
+        for goal in input
+            .savings
+            .iter()
+            .filter(|g| g.current_amount < g.target_amount)
+        {
+            let Some(date) = goal.target_date else {
+                continue;
+            };
+            // Contributions occur at month end, including today if it is a month end.
+            let months = (12 * (date.year() - input.today.year()) + date.month() as i32
+                - input.today.month() as i32
+                + i32::from(date.succ_opt().is_some_and(|d| d.day() == 1)))
+            .max(0) as u32;
+            let remaining = goal.target_amount - goal.current_amount;
+            let needed = if months == 0 {
+                Decimal::ZERO
+            } else {
+                (remaining / Decimal::from(months))
+                    .round_dp_with_strategy(2, rust_decimal::RoundingStrategy::ToPositiveInfinity)
+            };
+            total += needed;
+            dated.push((goal, date, months, remaining, needed));
+        }
+        for (goal, date, months, remaining, needed) in dated {
+            let money = |amount| format_money(amount, input.currency);
+            let comparison = match input.previous_surplus {
+                Some(net) if total > net => format!(
+                    "All dated goals require {} per month. Last month's recorded net flow was {}.",
+                    money(total),
+                    money(net)
+                ),
+                Some(_) => String::from("Recorded cash flow alone cannot establish affordability."),
+                None => String::from(
+                    "Last month lacks recorded income or expenses. Capacity is unknown.",
+                ),
+            };
+            recs.push(Recommendation{
+                key:format!("fin:deadline:{}:{date}:{}",goal.id,goal.target_amount),
+                category:InsightCategory::Finance,
+                urgency:if months==0||input.previous_surplus.is_some_and(|net|total>net){InsightUrgency::Attention}else{InsightUrgency::Info},
+                title:format!("Review the savings plan for {}",goal.title),
+                observation:if months==0 {format!("{} remains to reach the target dated {date}. No month-end deposits remain.",money(remaining))}
+                    else{format!("Reaching the target by {date} requires {} across each of {months} month-end deposits.",money(needed))},
+                supporting_data:format!("Recorded savings {} of {}. {comparison}",money(goal.current_amount),money(goal.target_amount)),
+                reason:"Check essential costs and competing goals before choosing a contribution or extending the timeline.".into(),
+                suggested_action_label:"Compare scenarios".into(),
+                action:RecommendationAction::OpenModule{href:"/Finances".into(),label:"Open Finances".into()},
+                assumptions:"Equal month-end deposits starting this month, no interest. Undated goals and unrecorded commitments are excluded. These amounts are requirements, not available funds.".into(),
+                module_href:"/Finances".into()
+            });
         }
     }
 
@@ -388,6 +398,41 @@ mod tests {
     }
 
     #[test]
+    fn dated_goals_share_one_cash_flow_comparison() {
+        let day = NaiveDate::from_ymd_opt(2028, 1, 1).unwrap();
+        let goal = crate::SavingsGoal {
+            id: uuid::Uuid::nil(),
+            user_id: uuid::Uuid::nil(),
+            title: "Study".into(),
+            current_amount: Decimal::from(100),
+            target_amount: Decimal::from(300),
+            target_date: NaiveDate::from_ymd_opt(2028, 2, 29),
+        };
+        let other = crate::SavingsGoal {
+            id: uuid::Uuid::from_u128(1),
+            ..goal.clone()
+        };
+        let rows = generate_recommendations(&IntelligenceInput {
+            today: day,
+            currency: "INR",
+            prefs: &Default::default(),
+            tasks: &[],
+            habits: &[],
+            goals: &[],
+            savings: &[goal, other],
+            previous_surplus: Some(Decimal::from(150)),
+            sleep_sample_count: 0,
+            avg_sleep_hours: None,
+        });
+        assert_eq!(rows.len(), 2);
+        assert_ne!(rows[0].key, rows[1].key);
+        assert!(rows.iter().all(|r| r.urgency == InsightUrgency::Attention
+            && r.observation.contains("2 month-end")
+            && r.supporting_data
+                .contains(&format_money(Decimal::from(200), "INR"))));
+    }
+
+    #[test]
     fn exact_laptop_savings_shortfall_example() {
         // ₹80,000 laptop, ₹32,000 saved, ₹10,000/month, 4 months left -> ₹8,000 shortfall, ₹12,000/month needed.
         let res = simulate_savings(&SavingsSimulationInput {
@@ -421,10 +466,8 @@ mod tests {
             tasks: &[],
             habits: &[],
             goals: &[],
-            net_balance: Decimal::ZERO,
-            savings_target: None,
-            monthly_income: Decimal::ZERO,
-            monthly_expenses: Decimal::ZERO,
+            savings: &[],
+            previous_surplus: None,
             sleep_sample_count: 3,
             avg_sleep_hours: Some(Decimal::from(5)),
         });
@@ -440,10 +483,8 @@ mod tests {
             tasks: &[],
             habits: &[],
             goals: &[],
-            net_balance: Decimal::ZERO,
-            savings_target: None,
-            monthly_income: Decimal::ZERO,
-            monthly_expenses: Decimal::ZERO,
+            savings: &[],
+            previous_surplus: None,
             sleep_sample_count: 6,
             avg_sleep_hours: Some(Decimal::from(5)),
         });
@@ -460,10 +501,8 @@ mod tests {
             tasks: &[],
             habits: &[],
             goals: &[],
-            net_balance: Decimal::ZERO,
-            savings_target: None,
-            monthly_income: Decimal::ZERO,
-            monthly_expenses: Decimal::ZERO,
+            savings: &[],
+            previous_surplus: None,
             sleep_sample_count: 6,
             avg_sleep_hours: Some(Decimal::from(5)),
         });

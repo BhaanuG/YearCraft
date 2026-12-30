@@ -128,29 +128,19 @@ async fn analyse(
         (0, None)
     };
     let mut currency = String::new();
-    let mut savings_target = None;
-    let mut net_balance = Decimal::ZERO;
-    let mut monthly_income = Decimal::ZERO;
-    let mut monthly_expenses = Decimal::ZERO;
+    let mut savings = vec![];
+    let mut previous_surplus = None;
     if prefs.finance_enabled {
         currency = db::get_user_locale_prefs(pool, user_id).await?.0;
-        if let Some(goal) = db::list_savings_goals(pool, user_id)
-            .await?
-            .into_iter()
-            .find(|g| g.current_amount < g.target_amount)
+        savings = db::list_savings_goals(pool, user_id).await?;
+        if savings
+            .iter()
+            .any(|g| g.target_date.is_some() && g.current_amount < g.target_amount)
         {
-            let flows=sqlx::query_as::<_,(Decimal,Decimal)>("SELECT
-                coalesce(sum(amount) FILTER(WHERE is_income),0),
-                coalesce(sum(amount) FILTER(WHERE NOT is_income),0)
+            previous_surplus=sqlx::query_scalar::<_,Decimal>("SELECT sum(CASE WHEN is_income THEN amount ELSE -amount END)
                 FROM transactions WHERE user_id=$1 AND occurred_on >= date_trunc('month',$2::date::timestamp)-interval '1 month'
-                AND occurred_on < date_trunc('month',$2::date::timestamp) HAVING count(*) FILTER(WHERE is_income)>0 AND count(*) FILTER(WHERE NOT is_income)>0")
+                AND occurred_on < date_trunc('month',$2::date::timestamp) HAVING bool_or(is_income) AND bool_or(NOT is_income)")
                 .bind(user_id).bind(today).fetch_optional(pool).await?;
-            if let Some((income, expenses)) = flows {
-                monthly_income = income;
-                monthly_expenses = expenses;
-                net_balance = goal.current_amount;
-                savings_target = Some((goal.title, goal.target_amount));
-            }
         }
     }
     Ok(generate_recommendations(&IntelligenceInput {
@@ -160,10 +150,8 @@ async fn analyse(
         tasks: &tasks,
         habits: &habits,
         goals: &goals,
-        net_balance,
-        savings_target,
-        monthly_income,
-        monthly_expenses,
+        savings: &savings,
+        previous_surplus,
         sleep_sample_count,
         avg_sleep_hours,
     }))
@@ -284,6 +272,32 @@ async fn queue_recovery() {
             .unwrap(),
         0
     );
+    let amount = Decimal::new(40125, 2);
+    let day = NaiveDate::from_ymd_opt(2028, 2, 29).unwrap();
+    let first = db::upsert_primary_savings_goal(
+        &pool,
+        id,
+        "Study",
+        Decimal::from(900),
+        Some(amount),
+        Some(day),
+        false,
+    )
+    .await
+    .unwrap();
+    assert_eq!(first.current_amount, amount);
+    assert_eq!(first.target_date, Some(day));
+    let revised =
+        db::upsert_primary_savings_goal(&pool, id, "Study", Decimal::from(950), None, None, true)
+            .await
+            .unwrap();
+    assert_eq!(first.id, revised.id);
+    assert_eq!(revised.target_date, None);
+    assert_eq!(revised.current_amount, amount);
+    assert!(db::list_savings_goals(&pool, ids[1])
+        .await
+        .unwrap()
+        .is_empty());
     for owner in ids {
         sqlx::query("DELETE FROM users WHERE id=$1")
             .bind(owner)

@@ -1479,19 +1479,27 @@ pub async fn upsert_primary_savings_goal(
     user_id: Uuid,
     title: &str,
     target_amount: Decimal,
+    current: Option<Decimal>,
+    deadline: Option<NaiveDate>,
+    clear_deadline: bool,
 ) -> Result<SavingsGoal, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SELECT id FROM users WHERE id=$1 FOR UPDATE")
+        .bind(user_id)
+        .fetch_one(&mut *tx)
+        .await?;
     let existing = sqlx::query(
         "SELECT id FROM savings_goals WHERE user_id = $1 ORDER BY created_at ASC LIMIT 1",
     )
     .bind(user_id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *tx)
     .await?;
     let r = if let Some(row) = existing {
         let id: Uuid = row.get("id");
         sqlx::query(
             r#"
             UPDATE savings_goals
-            SET title = $3, target_amount = $4, updated_at = NOW()
+            SET title = $3, target_amount = $4,current_amount=coalesce($5,current_amount),target_date=CASE WHEN $7 THEN NULL ELSE coalesce($6,target_date) END, updated_at = NOW()
             WHERE id = $1 AND user_id = $2
             RETURNING id, user_id, title, target_amount, current_amount, target_date
             "#,
@@ -1499,24 +1507,27 @@ pub async fn upsert_primary_savings_goal(
         .bind(id)
         .bind(user_id)
         .bind(title)
-        .bind(target_amount)
-        .fetch_one(pool)
+        .bind(target_amount).bind(current).bind(deadline).bind(clear_deadline)
+        .fetch_one(&mut *tx)
         .await?
     } else {
         sqlx::query(
             r#"
-            INSERT INTO savings_goals (user_id, title, target_amount, current_amount)
-            VALUES ($1, $2, $3, 0)
+            INSERT INTO savings_goals (user_id, title, target_amount, current_amount,target_date)
+            VALUES ($1, $2, $3, coalesce($4::numeric,0),$5)
             RETURNING id, user_id, title, target_amount, current_amount, target_date
             "#,
         )
         .bind(user_id)
         .bind(title)
         .bind(target_amount)
-        .fetch_one(pool)
+        .bind(current)
+        .bind(deadline)
+        .fetch_one(&mut *tx)
         .await?
     };
 
+    tx.commit().await?;
     Ok(SavingsGoal {
         id: r.get("id"),
         user_id: r.get("user_id"),

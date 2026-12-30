@@ -58,6 +58,9 @@ pub(crate) struct CheckedBody {
 #[derive(Serialize)]
 pub(crate) struct UpsertSavingsBody {
     pub(crate) title: Option<String>,
+    pub(crate) current_amount: Decimal,
+    pub(crate) target_date: Option<NaiveDate>,
+    pub(crate) clear_deadline: bool,
     pub(crate) target_amount: Decimal,
 }
 
