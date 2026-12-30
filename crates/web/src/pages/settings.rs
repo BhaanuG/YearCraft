@@ -128,7 +128,6 @@ pub fn SettingsPage() -> impl IntoView {
         ("Stretching", "10", "minutes"),
         ("Screen-free", "60", "minutes"),
     ];
-    let _ = save_all;
     let save_all = move |_| {
         if auth.user_id.get().is_none() {
             auth.auth_modal_open.set(true);
