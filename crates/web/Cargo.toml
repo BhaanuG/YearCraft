@@ -7,6 +7,7 @@ edition.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+aes-gcm = { version="0.11.1", default-features=false, features=["aes","alloc"], optional=true }
 yearcraft-shared.workspace = true
 leptos.workspace = true
 leptos_meta.workspace = true
@@ -22,7 +23,7 @@ gloo-net = { version = "0.6", optional = true, features = ["http", "json"] }
 js-sys = { version = "0.3", optional = true }
 wasm-bindgen-futures = { version = "0.4", optional = true }
 web-sys = { version = "0.3", optional = true, features = [
-    "Window","File","FileList","Blob","HtmlInputElement",
+    "Window","File","FileList","Crypto","Blob","HtmlInputElement",
     "Document",
     "Element",
     "HtmlElement",
@@ -45,6 +46,7 @@ hydrate = [
     "dep:console_error_panic_hook",
     "dep:gloo-net",
     "dep:js-sys",
+    "dep:aes-gcm",
     "dep:wasm-bindgen-futures",
     "dep:web-sys",
 ]

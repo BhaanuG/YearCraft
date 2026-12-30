@@ -182,6 +182,12 @@ fn Notes() -> impl IntoView {
     let archived = RwSignal::new(false);
     let filter = RwSignal::new("Active".to_string());
     let loaded = RwSignal::new(false);
+    #[cfg(feature = "hydrate")]
+    let key = RwSignal::new(None::<[u8; 32]>);
+    let discard = move || {
+        #[cfg(feature = "hydrate")]
+        super::draft::clear();
+    };
     let close = move || {
         editing.set(None);
         title.set(String::new());
@@ -197,6 +203,8 @@ fn Notes() -> impl IntoView {
         rows.set(Vec::new());
         query.set(String::new());
         loaded.set(false);
+        #[cfg(feature = "hydrate")]
+        key.set(None);
         busy.set(false);
         status.set(String::new())
     });
@@ -207,16 +215,33 @@ fn Notes() -> impl IntoView {
         busy.set(true);
         status.set("Loading notes…".into());
         api::spawn(async move {
-            let response = api::get_json::<Vec<Note>>("/api/notes").await;
+            let response = api::get_json::<yearcraft_shared::Notebook>("/api/notes").await;
             if auth.user_id.get_untracked() != Some(owner) || busy.try_get_untracked().is_none() {
                 return;
             }
             match response {
-                Ok(notes) => {
-                    rows.set(notes);
+                Ok(book) if book.owner == owner => {
+                    rows.set(book.notes);
                     loaded.set(true);
-                    status.set(String::new())
+                    status.set(String::new());
+                    #[cfg(feature = "hydrate")]
+                    {
+                        key.set(Some(book.key));
+                        if let Some(n) = super::draft::recover(&book.key) {
+                            title.set(n.title);
+                            body.set(n.body);
+                            collection.set(n.collection);
+                            favorite.set(n.favorite);
+                            pinned.set(n.pinned);
+                            archived.set(n.archived);
+                            editing.set(Some((n.id, n.revision)));
+                            status.set("Recovered an unconfirmed save. Review it and save again, or discard edits.".into())
+                        } else {
+                            discard()
+                        }
+                    }
                 }
+                Ok(_) => status.set("Your account changed. Reload the page.".into()),
                 Err(e) => status.set(e),
             }
             busy.set(false)
@@ -246,12 +271,20 @@ fn Notes() -> impl IntoView {
         busy.set(true);
         status.set("Saving…".into());
         api::spawn(async move {
-            let result = api::send_json::<_, i64>("PUT", "/api/notes", &n).await;
+            #[cfg(feature = "hydrate")]
+            let backed = key
+                .get_untracked()
+                .and_then(|k| super::draft::persist(&k, &n))
+                .is_some();
+            #[cfg(not(feature = "hydrate"))]
+            let backed = false;
+            let result = api::send_json::<_, i64>("PUT", "/api/notes", &(owner, &n)).await;
             if auth.user_id.get_untracked() != Some(owner) || busy.try_get_untracked().is_none() {
                 return;
             }
             match result {
                 Ok(rev) => {
+                    discard();
                     n.revision = rev;
                     filter.set(if n.archived { "Archive" } else { "Active" }.into());
                     query.set(String::new());
@@ -263,13 +296,13 @@ fn Notes() -> impl IntoView {
                     close();
                     status.set("Note saved.".into())
                 }
-                Err(e) => status.set(e),
+                Err(e) => status.set(format!("{e} {}",if backed{"Encrypted recovery available in this tab during this session. Retry when connected."}else{"Keep this tab open. Local recovery unavailable."})),
             }
             busy.set(false)
         })
     };
     view! {<Card><details><summary>"Private notes"</summary>
-    <p>"Search titles, collections and text here. Notes stay out of general search and recommendations. Save before leaving."</p>
+    <p>"Notes stay out of general search and recommendations. Press Save to keep a recovery copy during connection failures. Reopen notes in this tab with the same session to retry. Closing the tab or signing out loses unsynced edits."</p>
     <p role="status">{status}</p>
     <Show when=move ||editing.with(Option::is_none)>
     <button class="yc-btn" disabled=busy on:click=load>{move ||if loaded.get(){"Reload notes"}else{"Open notes"}}</button>
@@ -297,6 +330,8 @@ fn Notes() -> impl IntoView {
     <label><input type="checkbox" bind:checked=favorite/>"Favorite note"</label>
     <label><input type="checkbox" bind:checked=archived/>"Archive note"</label>
     <button class="yc-btn">"Save note"</button>
-    <button class="yc-btn" type="button" on:click=move |_|{close();status.set(String::new())}>"Discard edits"</button>
+    <Show when=move ||editing.get().is_some_and(|(_,v)|v>0)>
+    <button type="button" class="yc-btn" on:click=move |_|{editing.set(Some((uuid::Uuid::new_v4(),0)));status.set("Save to create a separate copy.".into())}>"Keep as a new note"</button></Show>
+    <button class="yc-btn" type="button" on:click=move |_|{discard();close();status.set(String::new())}>"Discard edits"</button>
     </fieldset></form></Show></details></Card>}
 }

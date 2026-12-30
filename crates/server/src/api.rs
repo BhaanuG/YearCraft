@@ -3418,14 +3418,20 @@ pub async fn notes(State(state): State<AppState>, headers: HeaderMap) -> Respons
         Err(r) => return r,
     };
     match sqlx::query_scalar::<_,sqlx::types::Json<yearcraft_shared::Note>>("SELECT to_jsonb(n)-'user_id' FROM private_notes n WHERE user_id=$1 ORDER BY pinned DESC,updated_at DESC").bind(owner).fetch_all(pool).await{
- Ok(rows)=>([("cache-control","private, no-store")],Json(rows)).into_response(),
+ Ok(rows)=>{
+ use sha2::{Digest,Sha256};
+ let Some(token)=headers.get(header::COOKIE).and_then(|h|h.to_str().ok()).and_then(extract_session_token) else{return json_error(StatusCode::UNAUTHORIZED,"Sign in again.")};
+ // Distinct from both the random session token and its database lookup hash.
+ let key:[u8;32]=Sha256::new().chain_update(b"yearcraft/note-draft/v1/").chain_update(token.as_bytes()).finalize().into();
+ ([("cache-control","private, no-store")],Json(yearcraft_shared::Notebook{owner,key,notes:rows.into_iter().map(|r|r.0).collect()})).into_response()
+},
  Err(_)=>json_error(StatusCode::SERVICE_UNAVAILABLE,"Unable to load notes.")
 }
 }
 pub async fn save_note(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Json(n): Json<yearcraft_shared::Note>,
+    Json((expected, n)): Json<(Uuid, yearcraft_shared::Note)>,
 ) -> Response {
     let pool = match require_pool(&state) {
         Ok(p) => p,
@@ -3435,6 +3441,12 @@ pub async fn save_note(
         Ok(u) => u,
         Err(r) => return r,
     };
+    if owner != expected {
+        return json_error(
+            StatusCode::CONFLICT,
+            "Your account changed. Sign back in before saving.",
+        );
+    }
     if n.title.trim().is_empty()
         || n.title.chars().count() > 160
         || n.collection.chars().count() > 60
@@ -3455,7 +3467,7 @@ pub async fn save_note(
         .bind(owner)
         .bind(n.id)
         .bind(n.title.trim())
-        .bind(n.body)
+        .bind(&n.body)
         .bind(n.collection.trim())
         .bind(n.pinned)
         .bind(n.favorite)
@@ -3465,10 +3477,36 @@ pub async fn save_note(
         .await
     {
         Ok(Some(revision)) => Json(revision).into_response(),
-        Ok(None) => json_error(
-            StatusCode::CONFLICT,
-            "The saved note changed. Copy your edits before reloading.",
-        ),
+        Ok(None) => {
+            let current = sqlx::query_scalar::<_, sqlx::types::Json<yearcraft_shared::Note>>(
+                "SELECT to_jsonb(n) FROM private_notes n WHERE user_id=$1 AND id=$2",
+            )
+            .bind(owner)
+            .bind(n.id)
+            .fetch_optional(pool)
+            .await;
+            match current {
+                Ok(Some(row))
+                    if n.revision.checked_add(1) == Some(row.revision)
+                        && row.title == n.title.trim()
+                        && row.body == n.body
+                        && row.collection == n.collection.trim()
+                        && row.pinned == n.pinned
+                        && row.favorite == n.favorite
+                        && row.archived == n.archived =>
+                {
+                    Json(row.revision).into_response()
+                }
+                Err(_) => json_error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "Unable to verify this save. Retry later.",
+                ),
+                _ => json_error(
+                    StatusCode::CONFLICT,
+                    "The saved note changed. Save as a separate copy or discard your edits.",
+                ),
+            }
+        }
         Err(_) => json_error(
             StatusCode::SERVICE_UNAVAILABLE,
             "Could not confirm save. Check the saved version before retrying.",

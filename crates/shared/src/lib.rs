@@ -850,7 +850,13 @@ pub struct ImportRequest {
     pub approved: Option<Vec<LedgerRow>>,
 }
 
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Notebook {
+    pub owner: uuid::Uuid,
+    pub key: [u8; 32],
+    pub notes: Vec<Note>,
+}
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq)]
 pub struct Note {
     pub id: uuid::Uuid,
     pub title: String,

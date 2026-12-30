@@ -139,4 +139,9 @@ Migration 31 adds optional daily whole-number targets and units. Existing habits
 
 
 ### Private notes
-Today opens notes on demand alongside the journal. Migration 32 scopes entries to their owner. Users can name collections, pin, favorite, archive, restore and search private text in memory. Notes are excluded from ordinary search and intelligence. Explicit save checks revisions and leaves conflicts in the editor. Account export includes notes and owner deletion cascades. Loading currently fetches the full note collection. Offline drafts, note version history and explicit project links remain open.
+Today opens notes on demand alongside the journal. Migration 32 scopes entries to their owner. Users can name collections, pin, favorite, archive, restore and search private text in memory. Notes are excluded from ordinary search and intelligence. Explicit save checks revisions and leaves conflicts in the editor. Account export includes notes and owner deletion cascades. Loading currently fetches the full note collection. Note version history and explicit project links remain open.
+
+### Interrupted private note saves
+Open notes while signed in and online. Save places one AES-GCM encrypted recovery copy in this tab's session storage before sending. A failed request leaves the editor open. After reconnecting, retry there or reload Today and open notes in the same session. An identical retry acknowledges the original revision. A conflicting edit requires a separate copy or discarding the draft. Confirmation, discard and in-app logout clear the copy. The session-specific key stays out of browser storage. Other tabs cannot recover the draft with a different session. Closing the tab, losing the session or blocking storage can lose unsynced edits. This does not provide offline startup, background delivery or a general mutation queue.
+
+[Learning](https://github.com/BhaanuG/YearCraft/actions/runs/52847567923), [quantities](https://github.com/BhaanuG/YearCraft/actions/runs/52848115791) and [notes](https://github.com/BhaanuG/YearCraft/actions/runs/52848788512) passed PR CI before recovery work. The current PR checks cover the integrated branch.

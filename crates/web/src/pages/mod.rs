@@ -2,6 +2,8 @@
 
 pub mod calendar;
 pub mod content;
+#[cfg(feature = "hydrate")]
+pub(crate) mod draft;
 pub mod finances;
 pub mod focus;
 pub mod goal_detail;

@@ -188,6 +188,8 @@ pub fn App() -> impl IntoView {
     Effect::new(move |previous: Option<Option<Uuid>>| {
         let current = auth.user_id.get();
         if previous.flatten().is_some() && previous.flatten() != current {
+            #[cfg(feature = "hydrate")]
+            pages::draft::clear();
             pages::focus::clear_timer()
         }
         current
