@@ -2663,11 +2663,14 @@ label:has(> input[type="checkbox"]) {
     top: 0;
     z-index: 60;
     width: 100%;
-    height: 56px;
-    padding: 0 14px;
+    height: 60px;
+    padding: 0 16px;
     box-sizing: border-box;
-    background: var(--yc-rail);
-    border-bottom: 1px solid var(--yc-border);
+    background: color-mix(in srgb, var(--yc-rail) 84%, transparent);
+    -webkit-backdrop-filter: blur(14px) saturate(130%);
+    backdrop-filter: blur(14px) saturate(130%);
+    border-bottom: 1px solid color-mix(in srgb, var(--yc-border) 82%, transparent);
+    box-shadow: 0 4px 18px rgba(16, 22, 18, 0.06);
   }
   .yc-mobile-topbar .yc-brand {
     display: flex;
@@ -2676,24 +2679,106 @@ label:has(> input[type="checkbox"]) {
   .yc-hamburger-btn {
     appearance: none;
     -webkit-appearance: none;
+    position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 40px;
-    height: 40px;
-    border: 1px solid var(--yc-border);
-    border-radius: 10px;
-    background: var(--yc-surface);
+    width: 42px;
+    height: 42px;
+    padding: 0;
+    border: 1px solid color-mix(in srgb, var(--yc-border) 88%, var(--yc-accent) 12%);
+    border-radius: 12px;
+    background-color: color-mix(in srgb, var(--yc-surface) 92%, transparent);
+    background-image: linear-gradient(currentColor, currentColor);
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: 16px 2px;
     color: var(--yc-ink);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.45),
+      0 2px 8px rgba(16, 22, 18, 0.08);
     cursor: pointer;
     flex-shrink: 0;
+    transition:
+      background-color 0.18s ease,
+      background-size 0.18s ease,
+      border-color 0.18s ease,
+      color 0.18s ease,
+      box-shadow 0.18s ease,
+      transform 0.14s ease;
+  }
+  .yc-hamburger-btn > svg {
+    display: none;
+  }
+  .yc-hamburger-btn::before,
+  .yc-hamburger-btn::after {
+    content: "";
+    position: absolute;
+    height: 2px;
+    border-radius: 999px;
+    background: currentColor;
+    transition:
+      transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+      width 0.2s ease,
+      top 0.2s ease,
+      right 0.2s ease,
+      opacity 0.18s ease;
+  }
+  .yc-hamburger-btn::before {
+    width: 18px;
+    top: 13px;
+    right: 11px;
+  }
+  .yc-hamburger-btn::after {
+    width: 12px;
+    top: 25px;
+    right: 11px;
+  }
+  .yc-hamburger-btn:hover {
+    border-color: color-mix(in srgb, var(--yc-accent) 45%, var(--yc-border));
+    background-color: var(--yc-accent-soft);
+    color: var(--yc-accent);
+  }
+  .yc-hamburger-btn:hover::after {
+    width: 18px;
+  }
+  .yc-hamburger-btn:focus-visible {
+    outline: none;
+    border-color: var(--yc-accent);
+    box-shadow: 0 0 0 3px var(--yc-accent-soft);
+  }
+  .yc-hamburger-btn:active {
+    transform: scale(0.94);
+  }
+  .yc-hamburger-btn[aria-expanded="true"] {
+    background-size: 0 2px;
+    background-color: var(--yc-accent-soft);
+    border-color: color-mix(in srgb, var(--yc-accent) 50%, var(--yc-border));
+    color: var(--yc-accent);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.35),
+      0 2px 10px rgba(16, 22, 18, 0.12);
+  }
+  .yc-hamburger-btn[aria-expanded="true"]::before {
+    width: 18px;
+    top: 19px;
+    right: 11px;
+    transform: rotate(45deg);
+  }
+  .yc-hamburger-btn[aria-expanded="true"]::after {
+    width: 18px;
+    top: 19px;
+    right: 11px;
+    transform: rotate(-45deg);
   }
   .yc-mobile-backdrop {
     display: block;
     position: fixed;
     inset: 0;
     z-index: 65;
-    background: rgba(16, 18, 16, 0.42);
+    background: rgba(16, 18, 16, 0.34);
+    -webkit-backdrop-filter: blur(4px);
+    backdrop-filter: blur(4px);
   }
   .yc-sidebar {
     position: fixed !important;
@@ -2702,7 +2787,7 @@ label:has(> input[type="checkbox"]) {
     left: 0 !important;
     right: auto !important;
     z-index: 70 !important;
-    width: min(280px, 82vw) !important;
+    width: min(284px, 82vw) !important;
     height: 100vh !important;
     height: 100dvh !important;
     display: flex !important;
@@ -2710,14 +2795,17 @@ label:has(> input[type="checkbox"]) {
     align-items: stretch !important;
     overflow-y: auto !important;
     overflow-x: hidden !important;
-    padding: 18px 14px 20px !important;
+    padding: 20px 14px 22px !important;
     box-sizing: border-box !important;
-    background: var(--yc-rail) !important;
+    background: color-mix(in srgb, var(--yc-rail) 94%, transparent) !important;
+    -webkit-backdrop-filter: blur(18px) saturate(125%) !important;
+    backdrop-filter: blur(18px) saturate(125%) !important;
     border-top: 0 !important;
-    border-right: 1px solid var(--yc-border) !important;
-    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.28) !important;
-    transform: translateX(-104%) !important;
-    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1) !important;
+    border-right: 1px solid color-mix(in srgb, var(--yc-border) 85%, transparent) !important;
+    border-radius: 0 20px 20px 0 !important;
+    box-shadow: 0 22px 48px rgba(0, 0, 0, 0.24) !important;
+    transform: translateX(-106%) !important;
+    transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1) !important;
   }
   .yc-sidebar.yc-mobile-open {
     transform: translateX(0) !important;
@@ -2741,7 +2829,8 @@ label:has(> input[type="checkbox"]) {
     display: flex !important;
     flex-direction: row !important;
     justify-content: flex-start !important;
-    padding: 9px 12px !important;
+    padding: 10px 12px !important;
+    border-radius: 10px !important;
     font-size: 0.9rem !important;
     gap: 10px !important;
     white-space: nowrap !important;
