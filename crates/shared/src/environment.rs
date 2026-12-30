@@ -356,10 +356,17 @@ pub enum WeatherCondition {
     PartlyCloudy,
     Cloudy,
     Fog,
+    Haze,
+    Windy,
     Drizzle,
     Rain,
+    HeavyRain,
+    Sleet,
+    Hail,
     Snow,
+    Blizzard,
     Thunderstorm,
+    SevereStorm,
 }
 
 impl WeatherCondition {
@@ -370,10 +377,14 @@ impl WeatherCondition {
             1 | 2 => Self::PartlyCloudy,
             3 => Self::Cloudy,
             45 | 48 => Self::Fog,
-            51..=57 => Self::Drizzle,
-            61..=67 | 80..=82 => Self::Rain,
-            71..=77 | 85 | 86 => Self::Snow,
-            95..=99 => Self::Thunderstorm,
+            51..=55 => Self::Drizzle,
+            56 | 57 | 66 | 67 => Self::Sleet,
+            61 | 63 | 80 | 81 => Self::Rain,
+            65 | 82 => Self::HeavyRain,
+            71 | 73 | 77 | 85 => Self::Snow,
+            75 | 86 => Self::Blizzard,
+            95 => Self::Thunderstorm,
+            96 | 99 => Self::Hail,
             _ => Self::Cloudy,
         }
     }
@@ -384,10 +395,17 @@ impl WeatherCondition {
             Self::PartlyCloudy => "partly_cloudy",
             Self::Cloudy => "cloudy",
             Self::Fog => "fog",
+            Self::Haze => "haze",
+            Self::Windy => "windy",
             Self::Drizzle => "drizzle",
             Self::Rain => "rain",
+            Self::HeavyRain => "heavy_rain",
+            Self::Sleet => "sleet",
+            Self::Hail => "hail",
             Self::Snow => "snow",
+            Self::Blizzard => "blizzard",
             Self::Thunderstorm => "thunderstorm",
+            Self::SevereStorm => "severe_storm",
         }
     }
 
@@ -397,17 +415,32 @@ impl WeatherCondition {
             Self::PartlyCloudy => "Partly cloudy",
             Self::Cloudy => "Cloudy",
             Self::Fog => "Misty fog",
+            Self::Haze => "Haze & dust",
+            Self::Windy => "Windy & breezy",
             Self::Drizzle => "Light drizzle",
             Self::Rain => "Rain",
+            Self::HeavyRain => "Heavy downpour",
+            Self::Sleet => "Sleet & wintry mix",
+            Self::Hail => "Hail & ice pellets",
             Self::Snow => "Snow",
+            Self::Blizzard => "Blizzard / heavy snow",
             Self::Thunderstorm => "Thunderstorm",
+            Self::SevereStorm => "Severe storm",
         }
     }
 
     pub fn is_precipitating(&self) -> bool {
         matches!(
             self,
-            Self::Drizzle | Self::Rain | Self::Snow | Self::Thunderstorm
+            Self::Drizzle
+                | Self::Rain
+                | Self::HeavyRain
+                | Self::Sleet
+                | Self::Hail
+                | Self::Snow
+                | Self::Blizzard
+                | Self::Thunderstorm
+                | Self::SevereStorm
         )
     }
 }
@@ -711,11 +744,35 @@ pub fn apply_weather_atmosphere(palette: &mut EnvironmentPalette, weather: &Weat
                 palette.sky_top = shift_hex(&palette.sky_top, Rgb(12, 16, 26), 0.5);
                 palette.mountain_near = shift_hex(&palette.mountain_near, Rgb(22, 34, 42), 0.45);
             }
-            WeatherCondition::Snow => {
-                palette.star_opacity *= 0.3;
-                palette.mist_opacity = 0.48;
-                palette.bg = shift_hex(&palette.bg, Rgb(20, 24, 32), 0.3);
-                palette.sky_bottom = shift_hex(&palette.sky_bottom, Rgb(58, 66, 78), 0.35);
+            WeatherCondition::HeavyRain | WeatherCondition::SevereStorm => {
+                palette.star_opacity = 0.0;
+                palette.mist_opacity = 0.64;
+                palette.bg = shift_hex(&palette.bg, Rgb(12, 18, 24), 0.62);
+                palette.rail = shift_hex(&palette.rail, Rgb(16, 24, 30), 0.6);
+                palette.sky_top = shift_hex(&palette.sky_top, Rgb(10, 18, 24), 0.72);
+                palette.sky_bottom = shift_hex(&palette.sky_bottom, Rgb(24, 38, 46), 0.6);
+            }
+            WeatherCondition::Sleet | WeatherCondition::Hail => {
+                palette.star_opacity *= 0.15;
+                palette.mist_opacity = 0.58;
+                palette.bg = shift_hex(&palette.bg, Rgb(20, 28, 36), 0.5);
+                palette.sky_top = shift_hex(&palette.sky_top, Rgb(30, 44, 58), 0.55);
+            }
+            WeatherCondition::Windy => {
+                palette.star_opacity *= 0.75;
+                palette.mist_opacity = 0.24;
+            }
+            WeatherCondition::Haze => {
+                palette.star_opacity *= 0.22;
+                palette.mist_opacity = 0.68;
+                palette.bg = shift_hex(&palette.bg, Rgb(42, 34, 24), 0.42);
+                palette.sky_bottom = shift_hex(&palette.sky_bottom, Rgb(84, 66, 44), 0.46);
+            }
+            WeatherCondition::Snow | WeatherCondition::Blizzard => {
+                palette.star_opacity *= 0.2;
+                palette.mist_opacity = 0.62;
+                palette.bg = shift_hex(&palette.bg, Rgb(24, 30, 38), 0.35);
+                palette.sky_bottom = shift_hex(&palette.sky_bottom, Rgb(76, 86, 98), 0.45);
             }
         }
     } else {
@@ -749,12 +806,34 @@ pub fn apply_weather_atmosphere(palette: &mut EnvironmentPalette, weather: &Weat
                 palette.mountain_mid = shift_hex(&palette.mountain_mid, Rgb(96, 114, 124), 0.36);
                 palette.mist_opacity = 0.56;
             }
-            WeatherCondition::Snow => {
-                palette.bg = shift_hex(&palette.bg, Rgb(238, 242, 246), 0.46);
-                palette.rail = shift_hex(&palette.rail, Rgb(230, 236, 242), 0.44);
-                palette.sky_top = shift_hex(&palette.sky_top, Rgb(212, 224, 234), 0.5);
-                palette.mountain_far = shift_hex(&palette.mountain_far, Rgb(212, 220, 228), 0.46);
-                palette.mist_opacity = 0.48;
+            WeatherCondition::HeavyRain | WeatherCondition::SevereStorm => {
+                palette.bg = shift_hex(&palette.bg, Rgb(198, 208, 214), 0.56);
+                palette.rail = shift_hex(&palette.rail, Rgb(186, 198, 206), 0.56);
+                palette.sky_top = shift_hex(&palette.sky_top, Rgb(86, 108, 122), 0.66);
+                palette.sky_bottom = shift_hex(&palette.sky_bottom, Rgb(148, 166, 176), 0.56);
+                palette.mist_opacity = 0.68;
+            }
+            WeatherCondition::Sleet | WeatherCondition::Hail => {
+                palette.bg = shift_hex(&palette.bg, Rgb(216, 228, 236), 0.52);
+                palette.sky_top = shift_hex(&palette.sky_top, Rgb(152, 176, 196), 0.56);
+                palette.mist_opacity = 0.6;
+            }
+            WeatherCondition::Windy => {
+                palette.sky_top = shift_hex(&palette.sky_top, Rgb(176, 212, 234), 0.34);
+                palette.mist_opacity = 0.22;
+            }
+            WeatherCondition::Haze => {
+                palette.bg = shift_hex(&palette.bg, Rgb(232, 218, 196), 0.46);
+                palette.sky_top = shift_hex(&palette.sky_top, Rgb(206, 186, 152), 0.54);
+                palette.sky_bottom = shift_hex(&palette.sky_bottom, Rgb(228, 212, 182), 0.48);
+                palette.mist_opacity = 0.72;
+            }
+            WeatherCondition::Snow | WeatherCondition::Blizzard => {
+                palette.bg = shift_hex(&palette.bg, Rgb(238, 242, 246), 0.58);
+                palette.rail = shift_hex(&palette.rail, Rgb(232, 236, 242), 0.54);
+                palette.sky_top = shift_hex(&palette.sky_top, Rgb(216, 224, 232), 0.64);
+                palette.mountain_far = shift_hex(&palette.mountain_far, Rgb(216, 222, 228), 0.58);
+                palette.mist_opacity = 0.7;
             }
         }
     }

@@ -407,10 +407,85 @@ h3 {
 /* Thunderstorm */
 [data-weather="thunderstorm"] .yc-backdrop-img { filter: saturate(0.35) brightness(0.76) contrast(1.08); }
 [data-weather="thunderstorm"] .yc-backdrop-veil {
-  background: linear-gradient(180deg, rgba(66, 74, 98, 0.64) 0%, rgba(102, 110, 130, 0.54) 58%, rgba(154, 158, 170, 0.46) 100%);
+  background: linear-gradient(180deg, rgba(66, 74, 98, 0.44) 0%, rgba(102, 110, 130, 0.34) 58%, rgba(154, 158, 170, 0.30) 100%);
 }
 [data-weather="thunderstorm"][data-env-phase="night"] .yc-backdrop-veil {
-  background: linear-gradient(180deg, rgba(16, 18, 30, 0.84) 0%, rgba(28, 32, 48, 0.76) 58%, rgba(14, 16, 24, 0.84) 100%);
+  background: linear-gradient(180deg, rgba(16, 18, 30, 0.78) 0%, rgba(28, 32, 48, 0.68) 58%, rgba(14, 16, 24, 0.78) 100%);
+}
+
+/* Heavy Rain / Downpour */
+[data-weather="heavy_rain"] .yc-backdrop-img { filter: saturate(0.34) brightness(0.8) contrast(1.06); }
+[data-weather="heavy_rain"] .yc-backdrop-veil {
+  background: linear-gradient(180deg, rgba(74, 92, 108, 0.48) 0%, rgba(108, 122, 134, 0.38) 58%, rgba(154, 164, 172, 0.34) 100%);
+}
+[data-weather="heavy_rain"][data-env-phase="night"] .yc-backdrop-veil {
+  background: linear-gradient(180deg, rgba(14, 20, 30, 0.82) 0%, rgba(24, 32, 44, 0.72) 58%, rgba(12, 16, 24, 0.82) 100%);
+}
+
+/* Sleet / Freezing Rain / Wintry Mix */
+[data-weather="sleet"] .yc-backdrop-img { filter: saturate(0.38) brightness(0.96) hue-rotate(8deg); }
+[data-weather="sleet"] .yc-backdrop-veil {
+  background: linear-gradient(180deg, rgba(156, 184, 206, 0.44) 0%, rgba(196, 214, 226, 0.36) 58%, rgba(226, 234, 240, 0.34) 100%);
+}
+[data-weather="sleet"][data-env-phase="night"] .yc-backdrop-veil {
+  background: linear-gradient(180deg, rgba(24, 38, 54, 0.76) 0%, rgba(38, 54, 70, 0.66) 58%, rgba(20, 28, 40, 0.76) 100%);
+}
+
+/* Hail / Ice Pellets */
+[data-weather="hail"] .yc-backdrop-img { filter: saturate(0.3) brightness(0.86) contrast(1.08); }
+[data-weather="hail"] .yc-backdrop-veil {
+  background: linear-gradient(180deg, rgba(108, 128, 148, 0.48) 0%, rgba(158, 176, 192, 0.38) 58%, rgba(208, 220, 228, 0.34) 100%);
+}
+[data-weather="hail"][data-env-phase="night"] .yc-backdrop-veil {
+  background: linear-gradient(180deg, rgba(18, 28, 42, 0.8) 0%, rgba(32, 46, 62, 0.7) 58%, rgba(16, 24, 34, 0.8) 100%);
+}
+
+/* Windy / Breezy / Squall */
+[data-weather="windy"] .yc-backdrop-img { filter: saturate(0.76) brightness(1.02); }
+[data-weather="windy"] .yc-backdrop-veil {
+  background: linear-gradient(180deg, rgba(162, 204, 228, 0.34) 0%, rgba(218, 234, 242, 0.28) 58%, rgba(244, 242, 236, 0.26) 100%);
+}
+[data-weather="windy"][data-env-phase="night"] .yc-backdrop-veil {
+  background: linear-gradient(180deg, rgba(20, 32, 54, 0.7) 0%, rgba(32, 46, 68, 0.58) 58%, rgba(18, 24, 36, 0.66) 100%);
+}
+
+/* Haze / Smoke / Dust / Sandstorm */
+[data-weather="haze"] .yc-backdrop-img { filter: saturate(0.68) sepia(0.32) contrast(0.92); }
+[data-weather="haze"] .yc-backdrop-veil {
+  background: linear-gradient(180deg, rgba(210, 186, 148, 0.48) 0%, rgba(230, 212, 180, 0.4) 58%, rgba(240, 228, 204, 0.36) 100%);
+}
+[data-weather="haze"][data-env-phase="night"] .yc-backdrop-veil {
+  background: linear-gradient(180deg, rgba(58, 46, 30, 0.74) 0%, rgba(78, 62, 40, 0.64) 58%, rgba(42, 34, 24, 0.74) 100%);
+}
+
+/* Blizzard / Heavy Snow */
+[data-weather="blizzard"] .yc-backdrop-img { filter: saturate(0.16) brightness(1.12) blur(0.6px) contrast(0.86); }
+[data-weather="blizzard"] .yc-backdrop-veil {
+  background: linear-gradient(180deg, rgba(216, 224, 232, 0.58) 0%, rgba(234, 238, 242, 0.52) 58%, rgba(246, 247, 249, 0.5) 100%);
+}
+[data-weather="blizzard"][data-env-phase="night"] .yc-backdrop-veil {
+  background: linear-gradient(180deg, rgba(44, 54, 68, 0.74) 0%, rgba(68, 80, 96, 0.64) 58%, rgba(36, 44, 56, 0.72) 100%);
+}
+
+/* Extreme / Severe: Tornado, Tropical Storm, Hurricane */
+[data-weather="severe_storm"] .yc-backdrop-img { filter: saturate(0.32) brightness(0.68) contrast(1.12); }
+[data-weather="severe_storm"] .yc-backdrop-veil {
+  background: linear-gradient(180deg, rgba(36, 62, 70, 0.54) 0%, rgba(56, 84, 92, 0.44) 58%, rgba(92, 114, 120, 0.38) 100%);
+}
+[data-weather="severe_storm"][data-env-phase="night"] .yc-backdrop-veil {
+  background: linear-gradient(180deg, rgba(10, 22, 26, 0.86) 0%, rgba(18, 34, 38, 0.78) 58%, rgba(10, 18, 22, 0.86) 100%);
+}
+
+/* Enable subtle rain/snow effects on extended weather conditions */
+[data-weather-effects="true"][data-weather="heavy_rain"] .yc-weather-rain,
+[data-weather-effects="true"][data-weather="sleet"] .yc-weather-rain,
+[data-weather-effects="true"][data-weather="hail"] .yc-weather-rain,
+[data-weather-effects="true"][data-weather="severe_storm"] .yc-weather-rain {
+  opacity: 0.48;
+}
+[data-weather-effects="true"][data-weather="blizzard"] .yc-weather-snow,
+[data-weather-effects="true"][data-weather="sleet"] .yc-weather-snow {
+  opacity: 0.52;
 }
 
 @media (max-width: 720px) {
