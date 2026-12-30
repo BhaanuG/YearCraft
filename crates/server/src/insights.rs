@@ -345,11 +345,40 @@ async fn queue_recovery() {
             .fetch_optional(&pool)
     };
     assert_eq!(median(other).await.unwrap(), Some(35));
+    sqlx::query(
+        "INSERT INTO focus_sessions(user_id,mode,actual_minutes,started_at,ended_at)
+     SELECT $1,CASE WHEN n=6 THEN 'break' ELSE 'pomodoro' END,20,
+     current_date-n+time '08:00',current_date-n+time '08:20' FROM generate_series(1,6) n",
+    )
+    .bind(other)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let patterns = crate::planning::patterns(&pool, other, plan.today)
+        .await
+        .unwrap();
+    assert_eq!(patterns.len(), 1);
+    assert!(patterns[0].sources.len() >= 5);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM focus_sessions WHERE user_id=$1 AND mode='break' AND id=ANY($2)"
+        )
+        .bind(other)
+        .bind(&patterns[0].sources)
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        0
+    );
     assert_eq!(median(id).await.unwrap(), None);
     crate::planning::change(&pool, other, PlanChange::Reset)
         .await
         .unwrap();
     assert_eq!(median(other).await.unwrap(), None);
+    assert!(crate::planning::patterns(&pool, other, plan.today)
+        .await
+        .unwrap()
+        .is_empty());
     assert_eq!(visible(&pool, id).await.unwrap().len(), 1);
     assert!(visible(&pool, ids[1]).await.unwrap().is_empty());
     let overdue = Uuid::parse_str(&visible(&pool, id).await.unwrap()[0].key).unwrap();

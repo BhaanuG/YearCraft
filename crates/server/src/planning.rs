@@ -68,10 +68,10 @@ pub async fn patterns(
         });
     }
     let sample=sqlx::query_as::<_,(i32,i64,i64,i64,Vec<Uuid>)>("WITH sample AS (
- SELECT f.id,actual_minutes,interruptions,started_at AT TIME ZONE coalesce(e.timezone,p.timezone) local_start
+ SELECT f.id,f.actual_minutes,f.interruptions,f.started_at AT TIME ZONE coalesce(e.timezone,p.timezone) local_start
  FROM focus_sessions f JOIN user_preferences p USING(user_id) LEFT JOIN user_environment_prefs e USING(user_id)
  LEFT JOIN planning_preferences a USING(user_id)
- WHERE f.user_id=$1 AND coalesce(a.adaptive,true) AND started_at>greatest(now()-interval '42 days',a.reset_at) AND ended_at<=now() AND mode<>'break' AND actual_minutes>0)
+ WHERE f.user_id=$1 AND coalesce(a.adaptive,true) AND f.started_at>greatest(now()-interval '42 days',a.reset_at) AND f.ended_at BETWEEN f.started_at AND now() AND f.mode<>'break' AND f.actual_minutes>0)
  SELECT (extract(hour FROM local_start)::int/4)*4,count(*),sum(interruptions),sum(actual_minutes),array_agg(id)
  FROM sample GROUP BY 1 HAVING count(*)>=5 AND count(DISTINCT local_start::date)>=3 ORDER BY sum(actual_minutes) DESC,1 LIMIT 1").bind(id).fetch_optional(pool).await?;
     if let Some((hour, n, pauses, minutes, sources)) = sample {
