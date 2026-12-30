@@ -4,74 +4,419 @@
     <meta charset="utf-8" />
     <title>Sprout Companion</title>
     <style>
+      :root {
+        --bg: #f7f6f2;
+        --surface: #ffffff;
+        --border: #d4cfc3;
+        --ink: #1f1f1c;
+        --muted: #69675f;
+        --accent: #2d5a43;
+        --accent-hover: #234735;
+        --scale: 1;
+      }
+      * { box-sizing: border-box; margin: 0; padding: 0; }
       html, body {
-        margin: 0;
-        padding: 0;
+        width: 100%; height: 100%;
         background: transparent;
         overflow: hidden;
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        color: var(--ink);
         user-select: none;
       }
-      .wrap {
-        width: 220px;
-        height: 220px;
+      .shell {
+        width: 100%; height: 100%;
         display: flex;
         flex-direction: column;
-        align-items: center;
+        align-items: flex-end;
         justify-content: flex-end;
-        padding-bottom: 12px;
-        cursor: grab;
+        padding: 8px;
+        gap: 8px;
       }
-      .bubble {
-        background: rgba(255, 255, 255, 0.96);
-        color: #1f1f1c;
-        border: 1px solid #d4cfc3;
-        border-radius: 10px;
-        padding: 7px 11px;
+      .panel {
+        display: none;
+        width: 100%;
+        background: var(--bg);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        box-shadow: 0 12px 30px rgba(24, 24, 21, 0.22);
+        padding: 12px;
+        flex-direction: column;
+        gap: 9px;
+        max-height: 330px;
+        overflow-y: auto;
+      }
+      .shell.expanded .panel { display: flex; }
+      .panel-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        border-bottom: 1px solid var(--border);
+        padding-bottom: 6px;
+      }
+      .eyebrow {
+        font-size: 10px; font-weight: 700; text-transform: uppercase;
+        letter-spacing: 0.08em; color: var(--accent);
+      }
+      .status { font-size: 11px; color: var(--muted); }
+      .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+      .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+      .btn {
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--ink);
+        border-radius: 8px;
+        padding: 7px 8px;
         font-size: 12px;
-        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.14);
-        margin-bottom: 8px;
+        font-weight: 600;
+        cursor: pointer;
         text-align: center;
-        max-width: 190px;
       }
-      @keyframes sproutFloat {
-        0%, 100% { transform: translateY(0) rotate(-2deg); }
-        50%      { transform: translateY(-6px) rotate(2deg); }
+      .btn:hover { background: #efede7; }
+      .btn-primary {
+        background: var(--accent); border-color: var(--accent); color: #fff;
+      }
+      .btn-primary:hover { background: var(--accent-hover); }
+      .btn-ghost { background: transparent; border-color: transparent; color: var(--muted); }
+      .btn-sm { padding: 4px 8px; font-size: 11px; }
+      .input {
+        width: 100%; border: 1px solid var(--border); border-radius: 7px;
+        padding: 6px 8px; font-size: 12px; background: var(--surface); color: var(--ink);
+      }
+      .timer {
+        text-align: center; font-size: 32px; font-weight: 700;
+        font-variant-numeric: tabular-nums; padding: 6px 0; color: var(--accent);
+      }
+      .hint { font-size: 12px; color: var(--muted); line-height: 1.4; text-align: center; }
+      .mascot-wrap {
+        display: flex; align-items: center; gap: 8px; cursor: pointer;
+      }
+      .badge {
+        background: var(--accent); color: #fff; font-size: 11px; font-weight: 600;
+        padding: 4px 9px; border-radius: 999px; box-shadow: 0 4px 12px rgba(0,0,0,0.18);
       }
       .mascot {
-        animation: sproutFloat 2.8s ease-in-out infinite;
-        filter: drop-shadow(0 6px 10px rgba(24, 24, 21, 0.18));
+        transform-origin: center;
+        filter: drop-shadow(0 6px 10px rgba(24, 24, 21, 0.22));
+        transition: transform 0.2s ease;
       }
-      @media (prefers-reduced-motion: reduce) {
-        .mascot { animation: none; }
-      }
+      /* 17 distinct animation states */
+      .mascot[data-state="idle"] { animation: float 3s ease-in-out infinite; }
+      .mascot[data-state="waving"] { animation: wave 0.9s ease-in-out infinite; }
+      .mascot[data-state="drinking_water"] { animation: sip 1.3s ease-in-out infinite; }
+      .mascot[data-state="stretching"] { animation: stretch 1.8s ease-in-out infinite; }
+      .mascot[data-state="breathing"] { animation: breath 5s ease-in-out infinite; }
+      .mascot[data-state="eye_rest"] { animation: blink 3.5s ease-in-out infinite; }
+      .mascot[data-state="mood_check"] { animation: tilt 2.4s ease-in-out infinite; }
+      .mascot[data-state="celebrating"] { animation: bounce 0.7s ease-in-out infinite; }
+      .mascot[data-state="sleeping"] { animation: sleep 4s ease-in-out infinite; opacity: 0.85; }
+      .mascot[data-state="walking"] { animation: walk 1s linear infinite; }
+      .mascot[data-state="thinking"] { animation: tilt 1.8s ease-in-out infinite; }
+      .mascot[data-state="encouragement"] { animation: bounce 1.1s ease-in-out infinite; }
+      .mascot[data-state="gentle_reminder"] { animation: pulse 1.8s ease-in-out infinite; }
+      .reduced .mascot { animation: none !important; }
+
+      @keyframes float { 0%,100%{transform:scale(var(--scale)) translateY(0)} 50%{transform:scale(var(--scale)) translateY(-6px)} }
+      @keyframes wave { 0%,100%{transform:scale(var(--scale)) rotate(-10deg)} 50%{transform:scale(var(--scale)) rotate(12deg)} }
+      @keyframes sip { 0%,100%{transform:scale(var(--scale)) rotate(0)} 50%{transform:scale(var(--scale)) rotate(-14deg) translateY(-3px)} }
+      @keyframes stretch { 0%,100%{transform:scale(var(--scale)) scaleY(1)} 50%{transform:scale(var(--scale)) scaleY(1.16) translateY(-6px)} }
+      @keyframes breath { 0%,100%{transform:scale(calc(var(--scale) * 0.92))} 40%{transform:scale(calc(var(--scale) * 1.15))} }
+      @keyframes blink { 0%,90%,100%{opacity:1;transform:scale(var(--scale))} 95%{opacity:0.55;transform:scale(var(--scale))} }
+      @keyframes tilt { 0%,100%{transform:scale(var(--scale)) rotate(-5deg)} 50%{transform:scale(var(--scale)) rotate(5deg)} }
+      @keyframes bounce { 0%,100%{transform:scale(var(--scale)) translateY(0)} 50%{transform:scale(var(--scale)) translateY(-10px)} }
+      @keyframes sleep { 0%,100%{transform:scale(var(--scale)) rotate(6deg) translateY(2px)} 50%{transform:scale(var(--scale)) rotate(6deg) translateY(5px)} }
+      @keyframes walk { 0%,100%{transform:scale(var(--scale)) translateX(-4px) rotate(-3deg)} 50%{transform:scale(var(--scale)) translateX(4px) rotate(3deg)} }
+      @keyframes pulse { 0%,100%{transform:scale(var(--scale))} 50%{transform:scale(calc(var(--scale) * 1.08))} }
+      @media (prefers-reduced-motion: reduce) { .mascot { animation: none !important; } }
     </style>
   </head>
   <body>
-    <div class="wrap" data-tauri-drag-region>
-      <div class="bubble" id="msg" data-tauri-drag-region>Did you drink a glass of water?</div>
-      <svg class="mascot" viewBox="0 0 64 64" width="76" height="76" data-tauri-drag-region>
-        <circle cx="32" cy="36" r="19" fill="#2d5a43" />
-        <path d="M32 17 C24 8, 12 12, 16 22 C22 21, 28 20, 32 17 Z" fill="#6da588" />
-        <path d="M32 17 C40 8, 52 12, 48 22 C42 21, 36 20, 32 17 Z" fill="#528c6e" />
-        <circle cx="25" cy="35" r="2.6" fill="#f7f6f2" />
-        <circle cx="39" cy="35" r="2.6" fill="#f7f6f2" />
-        <path d="M27 42 Q32 46 37 42" fill="none" stroke="#f7f6f2" stroke-width="2.4" stroke-linecap="round" />
-      </svg>
+    <div class="shell" id="shell">
+      <section class="panel" id="panel" aria-label="Sprout Wellness Panel">
+        <div class="panel-head">
+          <span class="eyebrow" id="panelTitle">Quick Actions</span>
+          <button class="btn btn-sm btn-ghost" id="btnBack" style="display:none">← Back</button>
+          <button class="btn btn-sm btn-ghost" id="btnCollapse" title="Collapse">×</button>
+        </div>
+
+        <div id="viewMenu" style="display:flex;flex-direction:column;gap:7px">
+          <div class="status" id="toast">Click any action below · drag Sprout to move</div>
+          <div class="grid-2">
+            <button class="btn btn-primary" data-go="water">💧 Log Water</button>
+            <button class="btn" data-go="stretch">Stretch (30s)</button>
+            <button class="btn" data-go="breath">Breathe (4-6)</button>
+            <button class="btn" data-go="eye">Eye Rest (20s)</button>
+            <button class="btn" data-go="mood">Mood Check</button>
+            <button class="btn" data-go="settings">Settings</button>
+          </div>
+          <button class="btn" id="btnOpenWeb">Open Year Craft Health ↗</button>
+        </div>
+
+        <div id="viewWater" style="display:none;flex-direction:column;gap:8px">
+          <div class="hint">Log water straight to your Year Craft Health page:</div>
+          <div class="grid-3">
+            <button class="btn btn-primary" data-water="1">+1 Glass</button>
+            <button class="btn" data-water="2">+2 Glasses</button>
+            <button class="btn" data-water="3">+3 Glasses</button>
+          </div>
+          <div class="status" id="waterStatus">Syncs with http://127.0.0.1:3000</div>
+        </div>
+
+        <div id="viewTimer" style="display:none;flex-direction:column;gap:8px">
+          <div class="timer" id="timerDisplay">00:30</div>
+          <div class="hint" id="timerHint">Follow Sprout gently.</div>
+          <div class="grid-2">
+            <button class="btn btn-primary" id="btnTimerToggle">Start</button>
+            <button class="btn" id="btnTimerDone">Complete</button>
+          </div>
+        </div>
+
+        <div id="viewMood" style="display:none;flex-direction:column;gap:7px">
+          <div class="hint">How are you feeling right now?</div>
+          <div class="grid-3">
+            <button class="btn" data-mood="radiant">Radiant</button>
+            <button class="btn" data-mood="good">Good</button>
+            <button class="btn" data-mood="okay">Okay</button>
+            <button class="btn" data-mood="low">Low</button>
+            <button class="btn" data-mood="rough">Rough</button>
+          </div>
+          <input class="input" id="moodNote" placeholder="Optional private note..." />
+        </div>
+
+        <div id="viewSettings" style="display:none;flex-direction:column;gap:7px">
+          <div class="eyebrow">Appearance & Window</div>
+          <div class="grid-3">
+            <button class="btn btn-sm" data-size="0.8">Small</button>
+            <button class="btn btn-sm" data-size="1">Normal</button>
+            <button class="btn btn-sm" data-size="1.2">Large</button>
+          </div>
+          <div class="grid-2">
+            <button class="btn btn-sm" id="btnTopToggle">Always on top: ON</button>
+            <button class="btn btn-sm" id="btnMotionToggle">Motion: ON</button>
+          </div>
+          <div class="eyebrow">Account Sync (Year Craft)</div>
+          <input class="input" id="loginEmail" type="email" placeholder="Email" />
+          <input class="input" id="loginPass" type="password" placeholder="Password" />
+          <button class="btn btn-primary btn-sm" id="btnLogin">Connect Account</button>
+          <div class="status" id="authStatus">Not connected</div>
+          <button class="btn btn-sm" id="btnQuit" style="color:#b43c32">Quit Companion</button>
+        </div>
+      </section>
+
+      <div class="mascot-wrap" id="mascotWrap" title="Click to open · Drag to move">
+        <span class="badge" id="bubble">Click me</span>
+        <svg class="mascot" id="sproutSvg" data-state="idle" viewBox="0 0 64 64" width="76" height="76">
+          <circle cx="32" cy="36" r="19" fill="#2d5a43" />
+          <path d="M32 17 C24 8, 12 12, 16 22 C22 21, 28 20, 32 17 Z" fill="#6da588" />
+          <path d="M32 17 C40 8, 52 12, 48 22 C42 21, 36 20, 32 17 Z" fill="#528c6e" />
+          <circle cx="25" cy="35" r="2.6" fill="#f7f6f2" />
+          <circle cx="39" cy="35" r="2.6" fill="#f7f6f2" />
+          <path d="M27 42 Q32 46 37 42" fill="none" stroke="#f7f6f2" stroke-width="2.4" stroke-linecap="round" />
+        </svg>
+      </div>
     </div>
+
     <script>
-      const prompts = [
-        "Did you drink a glass of water?",
-        "Time for a quick stretch!",
-        "Rest your eyes for 20 seconds.",
-        "Inhale 4s, exhale 6s.",
-        "Quick mood check-in!"
-      ];
-      let i = 0;
-      setInterval(() => {
-        i = (i + 1) % prompts.length;
-        document.getElementById("msg").textContent = prompts[i];
-      }, 30 * 60 * 1000);
+      const invoke = (cmd, args) => window.__TAURI__?.core?.invoke(cmd, args);
+      const API = "http://127.0.0.1:3000";
+      const shell = document.getElementById("shell");
+      const svg = document.getElementById("sproutSvg");
+      const bubble = document.getElementById("bubble");
+      const toast = document.getElementById("toast");
+      const views = ["Menu", "Water", "Timer", "Mood", "Settings"];
+      let expanded = false;
+      let alwaysOnTop = true;
+      let reduced = false;
+      let timerId = null;
+      let timerLeft = 30;
+      let activeKind = "stretch";
+
+      const setState = (s, msg) => {
+        svg.setAttribute("data-state", s);
+        if (msg) bubble.textContent = msg;
+      };
+
+      const showView = (name, title) => {
+        views.forEach((v) => {
+          document.getElementById("view" + v).style.display = v === name ? "flex" : "none";
+        });
+        document.getElementById("panelTitle").textContent = title || "Quick Actions";
+        document.getElementById("btnBack").style.display = name === "Menu" ? "none" : "inline-block";
+      };
+
+      const toggleExpand = async (next) => {
+        expanded = next;
+        shell.classList.toggle("expanded", expanded);
+        if (expanded) showView("Menu", "Quick Actions");
+        try { await invoke("set_expanded", { expanded }); } catch (_) {}
+      };
+
+      // Distinguish single-click vs drag so moving Sprout never accidentally toggles the menu
+      const wrap = document.getElementById("mascotWrap");
+      let downX = 0, downY = 0;
+      wrap.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0) return;
+        downX = e.screenX; downY = e.screenY;
+      });
+      wrap.addEventListener("pointermove", (e) => {
+        if (e.buttons !== 1) return;
+        if (Math.hypot(e.screenX - downX, e.screenY - downY) > 6) {
+          invoke("start_drag").catch(() => {});
+        }
+      });
+      wrap.addEventListener("click", (e) => {
+        if (Math.hypot(e.screenX - downX, e.screenY - downY) <= 6) {
+          toggleExpand(!expanded);
+        }
+      });
+
+      document.getElementById("btnCollapse").onclick = () => toggleExpand(false);
+      document.getElementById("btnBack").onclick = () => {
+        clearInterval(timerId); timerId = null;
+        setState("idle", "Click me");
+        showView("Menu", "Quick Actions");
+      };
+      document.getElementById("btnOpenWeb").onclick = () => invoke("open_yearcraft");
+      document.getElementById("btnQuit").onclick = () => invoke("quit_companion");
+
+      // Navigation buttons
+      document.querySelectorAll("[data-go]").forEach((btn) => {
+        btn.onclick = () => {
+          const dest = btn.getAttribute("data-go");
+          if (dest === "water") { setState("drinking_water", "Hydrate!"); showView("Water", "Hydration"); }
+          if (dest === "mood") { setState("mood_check", "Check in"); showView("Mood", "Mood Check-In"); }
+          if (dest === "settings") { setState("thinking", "Settings"); showView("Settings", "Settings"); }
+          if (dest === "stretch") startTimerView("stretch", 30, "Roll your shoulders & stand tall.");
+          if (dest === "eye") startTimerView("eye_rest", 20, "Look 20 feet away to rest your eyes.");
+          if (dest === "breath") startTimerView("breathing", 60, "Inhale 4 seconds, exhale 6 seconds.");
+        };
+      });
+
+      function startTimerView(kind, secs, hint) {
+        clearInterval(timerId); timerId = null;
+        activeKind = kind; timerLeft = secs;
+        document.getElementById("timerDisplay").textContent = "00:" + String(secs).padStart(2, "0");
+        document.getElementById("timerHint").textContent = hint;
+        document.getElementById("btnTimerToggle").textContent = "Start";
+        setState(kind === "stretch" ? "stretching" : kind, "Ready");
+        showView("Timer", kind === "stretch" ? "Stretching" : kind === "eye_rest" ? "Eye Rest" : "4-6 Breathing");
+      }
+
+      document.getElementById("btnTimerToggle").onclick = () => {
+        if (timerId) {
+          clearInterval(timerId); timerId = null;
+          document.getElementById("btnTimerToggle").textContent = "Resume";
+          return;
+        }
+        document.getElementById("btnTimerToggle").textContent = "Pause";
+        timerId = setInterval(() => {
+          timerLeft = Math.max(0, timerLeft - 1);
+          const m = String(Math.floor(timerLeft / 60)).padStart(2, "0");
+          const s = String(timerLeft % 60).padStart(2, "0");
+          document.getElementById("timerDisplay").textContent = `${m}:${s}`;
+          if (timerLeft === 0) {
+            clearInterval(timerId); timerId = null;
+            setState("celebrating", "Great job!");
+            logEvent(activeKind, "completed");
+          }
+        }, 1000);
+      };
+
+      document.getElementById("btnTimerDone").onclick = () => {
+        clearInterval(timerId); timerId = null;
+        setState("celebrating", "Completed!");
+        logEvent(activeKind, "completed");
+        setTimeout(() => showView("Menu", "Quick Actions"), 900);
+      };
+
+      async function logEvent(kind, action) {
+        try {
+          await fetch(`${API}/api/wellness/events`, {
+            method: "POST", credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ kind, action })
+          });
+        } catch (_) {}
+      }
+
+      // Log water directly to Year Craft backend
+      document.querySelectorAll("[data-water]").forEach((btn) => {
+        btn.onclick = async () => {
+          const add = Number(btn.getAttribute("data-water"));
+          const today = new Date().toISOString().slice(0, 10);
+          setState("drinking_water", "Nice sip!");
+          try {
+            const curRes = await fetch(`${API}/api/health-logs?date=${today}`, { credentials: "include" });
+            const curJson = curRes.ok ? await curRes.json() : null;
+            const cur = (curJson && curJson.water_glasses) || 0;
+            const next = Math.min(30, cur + add);
+            const save = await fetch(`${API}/api/health-logs/water`, {
+              method: "PUT", credentials: "include",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ logged_on: today, water_glasses: next })
+            });
+            document.getElementById("waterStatus").textContent = save.ok
+              ? `Saved! Today: ${next} glasses ✓`
+              : "Sign in under Settings to sync.";
+            if (save.ok) {
+              setState("celebrating", `${next} glasses!`);
+              logEvent("hydration", "completed");
+            }
+          } catch (_) {
+            document.getElementById("waterStatus").textContent = "Server offline — retry later.";
+          }
+        };
+      });
+
+      // Mood check-in
+      document.querySelectorAll("[data-mood]").forEach((btn) => {
+        btn.onclick = async () => {
+          const mood = btn.getAttribute("data-mood");
+          const note = document.getElementById("moodNote").value.trim() || null;
+          const today = new Date().toISOString().slice(0, 10);
+          try {
+            const res = await fetch(`${API}/api/mood`, {
+              method: "PUT", credentials: "include",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ logged_on: today, mood, note })
+            });
+            toast.textContent = res.ok ? `Mood saved: ${mood} ✓` : "Sign in under Settings first.";
+            setState(res.ok ? "celebrating" : "mood_check", mood);
+            if (res.ok) logEvent("mood_check", "completed");
+            showView("Menu", "Quick Actions");
+          } catch (_) {
+            toast.textContent = "Could not reach Year Craft server.";
+          }
+        };
+      });
+
+      // Settings controls
+      document.querySelectorAll("[data-size]").forEach((btn) => {
+        btn.onclick = () => document.documentElement.style.setProperty("--scale", btn.getAttribute("data-size"));
+      });
+      document.getElementById("btnTopToggle").onclick = async () => {
+        alwaysOnTop = !alwaysOnTop;
+        document.getElementById("btnTopToggle").textContent = "Always on top: " + (alwaysOnTop ? "ON" : "OFF");
+        try { await invoke("set_always_on_top", { enabled: alwaysOnTop }); } catch (_) {}
+      };
+      document.getElementById("btnMotionToggle").onclick = () => {
+        reduced = !reduced;
+        shell.classList.toggle("reduced", reduced);
+        document.getElementById("btnMotionToggle").textContent = "Motion: " + (reduced ? "OFF" : "ON");
+      };
+      document.getElementById("btnLogin").onclick = async () => {
+        const email = document.getElementById("loginEmail").value.trim();
+        const password = document.getElementById("loginPass").value;
+        try {
+          const res = await fetch(`${API}/api/auth/login`, {
+            method: "POST", credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email, password })
+          });
+          document.getElementById("authStatus").textContent = res.ok ? "Connected ✓" : "Invalid email or password.";
+        } catch (_) {
+          document.getElementById("authStatus").textContent = "Server offline.";
+        }
+      };
     </script>
   </body>
 </html>

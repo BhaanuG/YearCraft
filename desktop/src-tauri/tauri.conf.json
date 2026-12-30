@@ -11,8 +11,8 @@
       {
         "label": "sprout",
         "title": "Sprout",
-        "width": 220,
-        "height": 220,
+        "width": 150,
+        "height": 150,
         "resizable": false,
         "decorations": false,
         "transparent": true,
@@ -22,7 +22,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; style-src 'unsafe-inline'; connect-src http://127.0.0.1:3000"
+      "csp": "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src http://127.0.0.1:3000"
     }
   }
 }
