@@ -140,20 +140,22 @@ pub fn SettingsPage() -> impl IntoView {
 
         <div class="yc-settings-layout">
             <nav class="yc-settings-nav" aria-label="Settings sections">
+                <div class="yc-settings-nav-label">"Sections"</div>
                 <a href="#profile">"Profile"</a>
                 <a href="#appearance">"Environment"</a>
                 <a href="#location">"Location & Weather"</a>
+                <a href="#intelligence">"Intelligence"</a>
                 <a href="#security">"Security"</a>
+                <a href="#account">"Data & Account"</a>
             </nav>
 
-            <div class="yc-stack" style="gap:20px">
+            <div class="yc-settings-content">
                 <Card>
-                    <div id="profile">
+                    <div id="profile" class="yc-settings-section">
                         <h2>"Profile"</h2>
                         <p class="yc-subtle yc-mt-1">"How YearCraft greets you each day."</p>
                         <form
                             class="yc-stack yc-mt-2"
-                            style="max-width:420px"
                             on:submit=move |ev: leptos::ev::SubmitEvent| {
                                 ev.prevent_default();
                                 if auth.user_id.get().is_none() {
@@ -187,10 +189,16 @@ pub fn SettingsPage() -> impl IntoView {
                                 });
                             }
                         >
-                            <label class="yc-eyebrow">"Display name"</label>
-                            <input type="text" class="yc-input" placeholder="Your name" prop:value=move || auth.display_name.get() on:input=move |ev| auth.display_name.set(event_target_value(&ev))/>
-                            <label class="yc-eyebrow yc-mt-1">"Personal word for 2027"</label>
-                            <input type="text" class="yc-input" placeholder="e.g. Steady, Curious, Build" prop:value=move || auth.year_word.get() on:input=move |ev| auth.year_word.set(event_target_value(&ev))/>
+                            <div class="yc-form-grid-2">
+                                <div class="yc-field">
+                                    <label class="yc-eyebrow">"Display name"</label>
+                                    <input type="text" class="yc-input" placeholder="Your name" prop:value=move || auth.display_name.get() on:input=move |ev| auth.display_name.set(event_target_value(&ev))/>
+                                </div>
+                                <div class="yc-field">
+                                    <label class="yc-eyebrow">"Personal word for 2027"</label>
+                                    <input type="text" class="yc-input" placeholder="e.g. Steady, Curious, Build" prop:value=move || auth.year_word.get() on:input=move |ev| auth.year_word.set(event_target_value(&ev))/>
+                                </div>
+                            </div>
                             <div class="yc-row yc-mt-1">
                                 <button type="submit" class="yc-btn yc-btn-sm yc-btn-primary">"Save profile"</button>
                             </div>
@@ -199,7 +207,7 @@ pub fn SettingsPage() -> impl IntoView {
                 </Card>
 
                 <Card>
-                    <div id="appearance">
+                    <div id="appearance" class="yc-settings-section">
                         <h2>"Appearance & Living Environment"</h2>
                         <p class="yc-subtle yc-mt-1">"Time determines the primary lighting across YearCraft. Weather gently refines the atmosphere."</p>
                         <div class="yc-row yc-mt-2">
@@ -347,7 +355,7 @@ pub fn SettingsPage() -> impl IntoView {
                 </Card>
 
                 <Card>
-                    <div id="location">
+                    <div id="location" class="yc-settings-section">
                         <h2>"Location & Weather"</h2>
                         <p class="yc-subtle yc-mt-1">
                             "Optional. Used only to compute accurate local sunrise, sunset, and subtle weather tones. Coordinates are rounded to ~11 km and never stored as location history."
@@ -518,7 +526,7 @@ pub fn SettingsPage() -> impl IntoView {
                 </Card>
 
                 <Card>
-                    <div id="intelligence">
+                    <div id="intelligence" class="yc-settings-section">
                         <h2>"Personal Intelligence & Consent"</h2>
                         <p class="yc-subtle yc-mt-1">
                             "Choose which modules YearCraft may analyze locally on the server to generate explainable suggestions. Disabling a category immediately stops it from contributing."
@@ -579,7 +587,7 @@ pub fn SettingsPage() -> impl IntoView {
                 </Card>
 
                 <Card>
-                    <div id="security">
+                    <div id="security" class="yc-settings-section">
                         <h2>"Security & Active Sessions"</h2>
                         <p class="yc-subtle yc-mt-1">"Signed-in devices using your account."</p>
                         <div class="yc-mt-2">
@@ -612,7 +620,7 @@ pub fn SettingsPage() -> impl IntoView {
                 </Card>
 
                 <Card>
-                    <div id="account">
+                    <div id="account" class="yc-settings-section">
                         <h2>"Data & Account"</h2>
                         <p class="yc-subtle yc-mt-1">"Export a copy of your data or permanently delete your account."</p>
                         <div class="yc-row yc-mt-2">

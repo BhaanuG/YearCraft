@@ -1372,17 +1372,31 @@ h3 {
 /* ─── MODULE 10: SETTINGS (Sections & Swatches) ─── */
 .yc-settings-layout {
   display: grid;
-  grid-template-columns: 180px minmax(0, 1fr);
-  gap: 28px;
+  grid-template-columns: 204px minmax(0, 820px);
+  gap: 32px;
   align-items: start;
 }
 
 .yc-settings-nav {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
   position: sticky;
   top: 24px;
+  padding: 12px 10px;
+  border-radius: var(--yc-radius-card);
+  border: 1px solid var(--yc-border);
+  background: var(--yc-surface);
+  box-shadow: var(--yc-shadow-sm);
+}
+
+.yc-settings-nav-label {
+  font-size: 0.67rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--yc-ink-muted);
+  padding: 2px 10px 6px;
 }
 
 .yc-settings-nav a {
@@ -1392,11 +1406,43 @@ h3 {
   text-decoration: none;
   font-size: 0.85rem;
   font-weight: 500;
+  white-space: nowrap;
+  transition: background-color 0.12s ease, color 0.12s ease;
 }
 
 .yc-settings-nav a:hover {
   background: var(--yc-surface-hover);
   color: var(--yc-ink);
+}
+
+.yc-settings-content {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  min-width: 0;
+}
+
+.yc-settings-section {
+  scroll-margin-top: 28px;
+}
+
+.yc-form-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.yc-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+@media (max-width: 640px) {
+  .yc-form-grid-2 {
+    grid-template-columns: 1fr;
+  }
 }
 
 .yc-swatch-row {
@@ -2087,6 +2133,11 @@ h3 {
     flex-direction: row;
     position: static;
     overflow-x: auto;
+    padding: 6px 8px;
+    gap: 4px;
+  }
+  .yc-settings-nav-label {
+    display: none;
   }
   .yc-workspace {
     padding: 20px 20px 84px;
