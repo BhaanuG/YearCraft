@@ -139,6 +139,7 @@ pub fn Sidebar() -> impl IntoView {
     ];
     let studio = [
         ("/Finances.rs", "Finances", "finances"),
+        ("/Library.rs", "Library", "content"),
         ("/Content.rs", "Content", "content"),
         ("/Vision-Board.rs", "Vision", "vision"),
     ];
@@ -455,6 +456,26 @@ pub fn WellnessCompanion() -> impl IntoView {
             std::time::Duration::from_secs(30),
         );
     });
+
+    // Auto-dismiss every Sprout wellness notification after 7 seconds.
+    #[cfg(feature = "hydrate")]
+    {
+        let dismiss_seq = RwSignal::new(0u64);
+        Effect::new(move |_| {
+            if visible.get() {
+                let next = dismiss_seq.get_untracked().wrapping_add(1);
+                dismiss_seq.set(next);
+                set_timeout(
+                    move || {
+                        if dismiss_seq.get_untracked() == next && visible.get_untracked() {
+                            set_visible.set(false);
+                        }
+                    },
+                    std::time::Duration::from_secs(7),
+                );
+            }
+        });
+    }
 
     // Also allow instant manual preview from the Health page via a lightweight pollable flag.
     #[cfg(feature = "hydrate")]

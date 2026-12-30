@@ -2618,3 +2618,9 @@ body::-webkit-scrollbar,
 .yc-compass label {display:grid;align-items:center;grid-template-columns:1em 7rem 1fr 1.4rem;gap:.4rem;min-height:2.4rem;font-size:.9rem}
 .yc-compass input {accent-color:var(--yc-accent);cursor:pointer}
 .yc-balance button {margin-block:.8rem}
+
+/* Remove underline from link-styled primary button inside wellness companion */
+.yc-companion .yc-btn,
+.yc-companion a.yc-btn {
+  text-decoration: none;
+}
