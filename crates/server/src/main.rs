@@ -361,6 +361,7 @@ async fn main() {
         .route("/api/account/export", get(api::export_account_data))
         .route("/api/account", delete(api::delete_account))
         .route("/api/cash", get(api::cash_book).put(api::change_cash))
+        .route("/api/goal-links", get(api::goal_links).put(api::save_links))
         .route("/api/planning", get(api::planning).put(api::change_plan))
         .route("/api/tasks", get(api::list_tasks).post(api::create_task))
         .route(

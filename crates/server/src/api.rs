@@ -1850,7 +1850,8 @@ pub async fn export_account_data(State(state): State<AppState>, headers: HeaderM
         'budgets',(SELECT jsonb_agg(b) FROM budgets b WHERE user_id=$1),
         'contributions',(SELECT jsonb_agg(c) FROM savings_entries c WHERE user_id=$1),
         'hours',(SELECT to_jsonb(h) FROM work_hours h WHERE user_id=$1),
-        'plans',(SELECT jsonb_agg(jsonb_build_object('id',id,'estimate',estimate_minutes,'dependency',prerequisite)) FROM tasks WHERE user_id=$1),
+        'plans',(SELECT jsonb_agg(jsonb_build_object('id',id,'estimate',estimate_minutes,'dependency',prerequisite,'goal_id',goal_id)) FROM tasks WHERE user_id=$1),
+        'goal_links',(SELECT jsonb_agg(jsonb_build_object('goal',id,'habit',habit_id,'savings',savings_id,'project',project)) FROM goals WHERE user_id=$1),
         'calendar_links',(SELECT jsonb_agg(jsonb_build_object('id',id,'task_id',task_id)) FROM calendar_events WHERE user_id=$1 AND task_id IS NOT NULL),
         'job',(SELECT to_jsonb(j)-'lease' FROM intelligence_jobs j WHERE user_id=$1),
         'preferences',(SELECT to_jsonb(p) FROM intelligence_prefs p WHERE user_id=$1),
@@ -2522,7 +2523,7 @@ pub async fn get_history(State(state): State<AppState>, headers: HeaderMap) -> R
         Ok(u) => u,
         Err(r) => return r,
     };
-    match sqlx::query_scalar::<_,serde_json::Value>("SELECT jsonb_build_object('reviews',coalesce((SELECT jsonb_agg(r ORDER BY ends_before DESC) FROM (SELECT DISTINCT ON(period) period,starts_on,ends_before,completed_tasks,focus_minutes FROM period_reviews WHERE user_id=$1 ORDER BY period,starts_on DESC) r),'[]'), 'history',coalesce((SELECT jsonb_agg(h) FROM (SELECT id,version,valid_until,generated_at,status,payload,operation,undone_at IS NOT NULL AS undone,coalesce(undone_at IS NULL AND executed_at>now()-interval '7 days' AND operation IS NOT NULL,false) AS reversible,previous_value,coalesce(result_snapshot->>'title',result_snapshot->>'name') AS result_name
+    match sqlx::query_scalar::<_,serde_json::Value>("SELECT jsonb_build_object('reviews',coalesce((SELECT jsonb_agg(r ORDER BY ends_before DESC) FROM (SELECT DISTINCT ON(period) period,starts_on,ends_before,completed_tasks,focus_minutes,milestones FROM period_reviews WHERE user_id=$1 ORDER BY period,starts_on DESC) r),'[]'), 'history',coalesce((SELECT jsonb_agg(h) FROM (SELECT id,version,valid_until,generated_at,status,payload,operation,undone_at IS NOT NULL AS undone,coalesce(undone_at IS NULL AND executed_at>now()-interval '7 days' AND operation IS NOT NULL,false) AS reversible,previous_value,coalesce(result_snapshot->>'title',result_snapshot->>'name') AS result_name
         FROM insights WHERE user_id=$1 AND (NOT current_version OR status NOT IN ('new','active','viewed') OR executed_at IS NOT NULL)
         ORDER BY generated_at DESC,version DESC LIMIT 100) h),'[]'))").bind(id).fetch_one(pool).await{
         Ok(rows)=>Json(rows).into_response(),
@@ -2585,6 +2586,63 @@ pub async fn change_plan(
             "Check availability, duration and dependencies. Circular dependencies are not allowed.",
         ),
         Err(_) => json_error(StatusCode::SERVICE_UNAVAILABLE, "Could not save this plan."),
+    }
+}
+
+pub async fn goal_links(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let result:Result<yearcraft_shared::LinkChoices,sqlx::Error>=async{
+ let plans=sqlx::query_as::<_,(Uuid,Vec<Uuid>,Option<Uuid>,Option<Uuid>,String)>("SELECT g.id,ARRAY(SELECT id FROM tasks WHERE user_id=$1 AND goal_id=g.id ORDER BY id),habit_id,savings_id,coalesce(project,'') FROM goals g WHERE user_id=$1").bind(id).fetch_all(pool).await?.into_iter().map(|(goal,tasks,habit,savings,project)|yearcraft_shared::GoalLinks{goal,tasks,habit,savings,project}).collect();
+ Ok(yearcraft_shared::LinkChoices{plans,
+ tasks:sqlx::query_as("SELECT id,title FROM tasks WHERE user_id=$1 ORDER BY completed,title").bind(id).fetch_all(pool).await?,
+ habits:sqlx::query_as("SELECT id,name FROM habits WHERE user_id=$1 ORDER BY name").bind(id).fetch_all(pool).await?,
+ savings:sqlx::query_as("SELECT id,title FROM savings_goals WHERE user_id=$1 ORDER BY title").bind(id).fetch_all(pool).await?})
+ }.await;
+    match result {
+        Ok(data) => Json(data).into_response(),
+        Err(_) => json_error(StatusCode::SERVICE_UNAVAILABLE, "Could not load links."),
+    }
+}
+
+pub async fn save_links(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(plan): Json<yearcraft_shared::GoalLinks>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let result:Result<(),sqlx::Error>=async{
+ if plan.tasks.len()>500||plan.project.chars().count()>80||plan.project.chars().any(char::is_control){return Err(sqlx::Error::RowNotFound)}
+ let mut tx=pool.begin().await?;
+ sqlx::query("UPDATE goals SET habit_id=$3,savings_id=$4,project=nullif(trim($5),'') WHERE user_id=$1 AND id=$2
+ AND ($3 IS NULL OR EXISTS(SELECT FROM habits WHERE user_id=$1 AND id=$3))
+ AND ($4 IS NULL OR EXISTS(SELECT FROM savings_goals WHERE user_id=$1 AND id=$4)) RETURNING id")
+ .bind(id).bind(plan.goal).bind(plan.habit).bind(plan.savings).bind(plan.project).fetch_one(&mut *tx).await?;
+ sqlx::query("UPDATE tasks SET goal_id=NULL WHERE user_id=$1 AND goal_id=$2 AND NOT(id=ANY($3))").bind(id).bind(plan.goal).bind(&plan.tasks).execute(&mut *tx).await?;
+ let count=sqlx::query("UPDATE tasks SET goal_id=$2 WHERE user_id=$1 AND id=ANY($3) AND (goal_id IS NULL OR goal_id=$2)").bind(id).bind(plan.goal).bind(&plan.tasks).execute(&mut *tx).await?.rows_affected();
+ if count!=plan.tasks.len() as u64{return Err(sqlx::Error::RowNotFound)}
+ tx.commit().await
+ }.await;
+    match result {
+        Ok(()) => Json(json!({"ok":true})).into_response(),
+        Err(sqlx::Error::RowNotFound) => json_error(
+            StatusCode::BAD_REQUEST,
+            "Check your links. Each task can belong to one goal.",
+        ),
+        Err(_) => json_error(StatusCode::SERVICE_UNAVAILABLE, "Could not save links."),
     }
 }
 

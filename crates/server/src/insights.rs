@@ -119,6 +119,7 @@ async fn analyse(
     if !prefs.enabled {
         return Ok(vec![]);
     }
+    let consent = prefs.clone();
     let changed = |name: &str| areas.iter().any(|a| a == "all" || a == name);
     prefs.scheduling_enabled &= changed("scheduling");
     prefs.habits_enabled &= changed("habit");
@@ -188,6 +189,16 @@ async fn analyse(
     }
     if prefs.scheduling_enabled {
         rows.extend(crate::schedule::suggestions(pool, user_id, today).await?);
+    }
+    if prefs.goals_enabled {
+        let linked = crate::schedule::linked(pool, user_id, today, &goals, &consent).await?;
+        rows.retain(|r| {
+            !r.key.starts_with("goal:at_risk:")
+                || !linked
+                    .iter()
+                    .any(|l| l.sources.first() == r.sources.first())
+        });
+        rows.extend(linked);
     }
     Ok(rows)
 }

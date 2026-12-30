@@ -311,6 +311,7 @@ struct Review {
     ends_before: chrono::NaiveDate,
     completed_tasks: i64,
     focus_minutes: i64,
+    milestones: Option<i64>,
 }
 #[derive(Clone, serde::Deserialize)]
 struct PastInsight {
@@ -560,7 +561,7 @@ pub fn Insights(full: bool) -> impl IntoView {
                     <summary>"Completed periods"</summary>
                     <p class="yc-muted">"Snapshots use task completion dates and focus start dates in your saved timezone. Breaks and later edits are excluded. Zero means no qualifying records at review time."</p>
                     {move ||history.get().reviews.into_iter().map(|r|view!{
-                        <p class="yc-mt-1">{format!("Last {} · {} to {} · {} tasks completed · {} focus minutes",r.period,r.starts_on,r.ends_before.pred_opt().unwrap_or(r.ends_before),r.completed_tasks,r.focus_minutes)}</p>
+                        <p class="yc-mt-1">{format!("Last {} · {} to {} · {} tasks completed · {} focus minutes",r.period,r.starts_on,r.ends_before.pred_opt().unwrap_or(r.ends_before),r.completed_tasks,r.focus_minutes)}</p>{r.milestones.map(|n|format!("{n} milestones completed"))}
                     }).collect_view()}
                 </details>
                 <h3 class="yc-mt-2">"Recent history"</h3>

@@ -51,13 +51,21 @@ fn slots(free: &[Span], minutes: i64, until: NaiveDateTime) -> Vec<String> {
     starts
 }
 
-pub async fn suggestions(
+struct Availability {
+    free: Vec<Span>,
+    pause: i32,
+    zone: String,
+    conflict: bool,
+    now: NaiveDateTime,
+    events: Vec<(Uuid, NaiveDateTime, NaiveDateTime, Option<Uuid>)>,
+}
+async fn availability(
     pool: &PgPool,
     id: Uuid,
     today: NaiveDate,
-) -> Result<Vec<Recommendation>, Error> {
+) -> Result<Option<Availability>, Error> {
     let Some((zone,pause))=sqlx::query_as::<_,(String,i32)>("SELECT coalesce(e.timezone,p.timezone,'UTC'),h.pause FROM work_hours h
-        JOIN user_preferences p USING(user_id) LEFT JOIN user_environment_prefs e USING(user_id) WHERE h.user_id=$1").bind(id).fetch_optional(pool).await? else{return Ok(vec![])};
+        JOIN user_preferences p USING(user_id) LEFT JOIN user_environment_prefs e USING(user_id) WHERE h.user_id=$1").bind(id).fetch_optional(pool).await? else{return Ok(None)};
     // Skip offset transitions rather than promise a wall-clock slot that may not exist.
     let shifts=sqlx::query_as::<_,Span>("WITH hours AS (
         SELECT ($2::date+n)+starts AS a, ($2::date+n+(ends<starts)::int)+ends AS b
@@ -78,6 +86,32 @@ pub async fn suggestions(
         .await?;
     let busy = events.iter().map(|e| (e.1, e.2)).collect::<Vec<_>>();
     let (free, conflict) = gaps(shifts, &busy, Duration::minutes(pause.into()));
+    Ok(Some(Availability {
+        free,
+        pause,
+        zone,
+        conflict,
+        now,
+        events,
+    }))
+}
+
+pub async fn suggestions(
+    pool: &PgPool,
+    id: Uuid,
+    today: NaiveDate,
+) -> Result<Vec<Recommendation>, Error> {
+    let Some(Availability {
+        free,
+        pause,
+        zone,
+        conflict,
+        now,
+        events,
+    }) = availability(pool, id, today).await?
+    else {
+        return Ok(vec![]);
+    };
     let work=sqlx::query_as::<_,(Uuid,String,Option<NaiveDate>,Option<i32>,Option<i64>,i64,bool)>("WITH focus AS (
         SELECT task_id,sum(actual_minutes) mins FROM focus_sessions WHERE user_id=$1 AND task_id IS NOT NULL AND mode<>'break' AND actual_minutes>0 AND ended_at BETWEEN started_at AND now() GROUP BY task_id),
         typical AS (SELECT lower(trim(title)) label,percentile_disc(0.5) WITHIN GROUP(ORDER BY mins) duration FROM tasks JOIN focus ON task_id=id
@@ -201,6 +235,147 @@ pub async fn suggestions(
         return Ok(vec![]);
     }
     Ok(vec![rec])
+}
+
+pub async fn linked(
+    pool: &PgPool,
+    id: Uuid,
+    today: NaiveDate,
+    goals: &[yearcraft_shared::GoalItem],
+    prefs: &yearcraft_shared::intelligence::IntelligencePreferences,
+) -> Result<Vec<Recommendation>, Error> {
+    let mut out = vec![];
+    let links = sqlx::query_as::<_, (Uuid, Option<Uuid>, Option<Uuid>, Option<String>)>(
+        "SELECT id,habit_id,savings_id,project FROM goals WHERE user_id=$1",
+    )
+    .bind(id)
+    .fetch_all(pool)
+    .await?;
+    let mut windows = None;
+    let tasks = if prefs.scheduling_enabled {
+        sqlx::query_as::<_,(Uuid,Uuid,String,bool,Option<i32>,i64)>("SELECT t.goal_id,t.id,t.title,t.completed,t.estimate_minutes,coalesce(sum(f.actual_minutes),0)
+ FROM tasks t LEFT JOIN focus_sessions f ON f.user_id=$1 AND f.task_id=t.id AND f.mode<>'break' AND f.actual_minutes>0 AND f.ended_at BETWEEN f.started_at AND now()
+ WHERE t.user_id=$1 AND t.goal_id IS NOT NULL GROUP BY t.id ORDER BY t.due_date,t.priority DESC,t.id").bind(id).fetch_all(pool).await?
+    } else {
+        vec![]
+    };
+    if !tasks.is_empty() {
+        windows = availability(pool, id, today).await?;
+    }
+    for g in goals.iter().filter(|g| g.progress < 100) {
+        let Some((_, habit, savings, project)) = links.iter().find(|l| l.0 == g.id) else {
+            continue;
+        };
+        let mut sources = vec![g.id];
+        let mut evidence = vec![];
+        let mut risk = g.target_date.is_some_and(|d| d < today);
+        let mut next = String::from("Define the next small deliverable");
+        let done = g.milestones.iter().filter(|m| m.completed).count();
+        if !g.milestones.is_empty() {
+            sources.extend(g.milestones.iter().map(|m| m.id));
+            evidence.push(format!(
+                "{done} of {} milestones complete",
+                g.milestones.len()
+            ));
+            if let Some(m) = g.milestones.iter().find(|m| !m.completed) {
+                next = format!("Work on {}", m.title)
+            }
+        }
+        let work = tasks.iter().filter(|t| t.0 == g.id).collect::<Vec<_>>();
+        if !work.is_empty() {
+            sources.extend(work.iter().map(|t| t.1));
+            let mut minutes = 0i64;
+            let mut reserved = 0i64;
+            let mut unknown = 0;
+            for t in work.iter().filter(|t| !t.3) {
+                match t.4 {
+                    Some(n) if i64::from(n) > t.5 => {
+                        let left = i64::from(n) - t.5;
+                        let booked = windows.as_ref().map_or(0, |w| {
+                            w.events
+                                .iter()
+                                .filter(|e| {
+                                    e.3 == Some(t.1)
+                                        && e.2 > w.now
+                                        && g.target_date.is_none_or(|d| e.2.date() <= d)
+                                })
+                                .map(|e| (e.2 - e.1.max(w.now)).num_minutes())
+                                .sum::<i64>()
+                                .min(left)
+                        });
+                        minutes += left - booked;
+                        reserved += booked;
+                    }
+                    _ => unknown += 1,
+                }
+            }
+            evidence.push(format!("{} of {} tasks complete, {} productive minutes recorded, {reserved} min reserved and {minutes} min still to schedule, {unknown} need estimates",work.iter().filter(|t|t.3).count(),work.len(),work.iter().map(|t|t.5).sum::<i64>()));
+            if unknown > 0 {
+                next = "Review remaining estimates in Today".into()
+            }
+            if let Some(w) = &windows {
+                let horizon = today + Duration::days(6);
+                let end = g.target_date.unwrap_or(horizon).min(horizon);
+                let room = capacity(
+                    &w.free,
+                    (end + Duration::days(1)).and_time(chrono::NaiveTime::MIN),
+                    w.pause.into(),
+                );
+                evidence.push(format!(
+                    "{room} unbooked minutes through {end} across all goals"
+                ));
+                if minutes > room && g.target_date.is_some_and(|d| d <= horizon) {
+                    risk = true;
+                    next = "Check reserved blocks and reduce scope or find more time".into()
+                } else if minutes > 0 && unknown == 0 && minutes <= room {
+                    if let Some(day) = (0..=6).map(|n| today + Duration::days(n)).find(|d| {
+                        capacity(
+                            &w.free,
+                            (*d + Duration::days(1)).and_time(chrono::NaiveTime::MIN),
+                            w.pause.into(),
+                        ) >= minutes
+                    }) {
+                        evidence.push(format!(
+                            "Enough unbooked time by {day} if dedicated to this goal"
+                        ));
+                    }
+                }
+            } else {
+                evidence.push("Set working hours in Today to compare capacity".into())
+            }
+        }
+        if let Some(h) = habit.filter(|_| prefs.habits_enabled) {
+            let n=sqlx::query_scalar::<_,i64>("SELECT count(*) FROM habit_logs WHERE user_id=$1 AND habit_id=$2 AND completed AND logged_on BETWEEN $3::date-6 AND $3").bind(id).bind(h).bind(today).fetch_one(pool).await?;
+            sources.push(h);
+            evidence.push(format!("{n} linked habit days in the last seven"));
+        }
+        if let Some(s) = savings.filter(|_| prefs.finance_enabled) {
+            let remaining=sqlx::query_scalar::<_,rust_decimal::Decimal>("SELECT greatest(target_amount-current_amount,0) FROM savings_goals WHERE user_id=$1 AND id=$2").bind(id).bind(s).fetch_one(pool).await?;
+            sources.push(s);
+            evidence.push(format!("{remaining} left to fund in your account currency"));
+            if remaining > rust_decimal::Decimal::ZERO && g.target_date.is_some_and(|d| d <= today)
+            {
+                risk = true;
+                next = "Review the funding gap before committing".into()
+            }
+        }
+        if evidence.is_empty() {
+            continue;
+        }
+        if let Some(project) = project {
+            evidence.push(format!("Project {project}"))
+        }
+        if let Some(date) = g.target_date {
+            evidence.push(format!("Target {date}"))
+        }
+        out.push(Recommendation{key:format!("linked:{}:{risk}",g.id),sources,category:InsightCategory::Goal,as_of:Some(today),routine_limit:None,
+ urgency:if risk{InsightUrgency::Attention}else{InsightUrgency::Info},title:format!("Plan for {}",g.title),
+ observation:if risk{"Review the deadline or available resources before adding more work.".into()}else{"Check the linked work before choosing a next step.".into()},
+ supporting_data:evidence.join(". "),reason:format!("{next}. A smaller checkpoint can make the remaining work easier to track."),
+ assumptions:"Capacity excludes bookings and breaks. Linked bookings count toward estimates. This estimate assumes flexible tasks without competing priorities or prerequisites. Missing estimates prevent a finish prediction.".into(),
+ suggested_action_label:"Create next-step task".into(),action:RecommendationAction::CreateTask{title:next,due_date:Some(today)},module_href:format!("/Goals/{}",g.id)});
+    }
+    Ok(out)
 }
 
 #[test]

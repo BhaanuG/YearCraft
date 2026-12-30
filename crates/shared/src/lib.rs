@@ -2,6 +2,22 @@
 
 pub mod calc;
 pub mod cash;
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct GoalLinks {
+    pub goal: uuid::Uuid,
+    pub tasks: Vec<uuid::Uuid>,
+    pub habit: Option<uuid::Uuid>,
+    pub savings: Option<uuid::Uuid>,
+    pub project: String,
+}
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct LinkChoices {
+    pub plans: Vec<GoalLinks>,
+    pub tasks: Vec<(uuid::Uuid, String)>,
+    pub habits: Vec<(uuid::Uuid, String)>,
+    pub savings: Vec<(uuid::Uuid, String)>,
+}
 pub mod environment;
 pub mod intelligence;
 pub mod nlp;

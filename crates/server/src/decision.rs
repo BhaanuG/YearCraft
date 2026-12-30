@@ -93,7 +93,7 @@ pub async fn apply(
                     outcome = "accepted"
                 }
                 sqlx::query_as(
-                    "INSERT INTO tasks AS t(user_id,title,due_date) SELECT $1,$2,$3
+                    "INSERT INTO tasks AS t(user_id,title,due_date,goal_id) SELECT $1,$2,$3,id
                     FROM goals WHERE user_id=$1 AND id=$4 AND NOT EXISTS(SELECT FROM intelligence_prefs WHERE user_id=$1 AND NOT scheduling_enabled) RETURNING t.id,to_jsonb(t)",
                 )
                 .bind(user)

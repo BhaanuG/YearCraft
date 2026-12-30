@@ -50,6 +50,8 @@ reports and have not been independently reverified for this milestone.
 
 ## P1 planning milestones
 
+P1.2 passed CI at fece506 including simultaneous contribution retries. P1.3 uses migration 012 and the existing Insights worker. Goals can group tasks by project name and link one habit and one savings goal. The calendar and productive focus share the task ID. The capacity comparison assumes dedicated time within seven days and excludes unknown effort. Milestone counts supplement manual progress and newly closed reviews. Projects are labels, with no independent project lifecycle. Browser coverage includes linking, invalid duplicate IDs and consent withdrawal. Verification pending for this migration.
+
 | Milestone | Implemented | Verification and limits |
 | --- | --- | --- |
 | P1.1 Scheduling | Migration 010. Today saves one recurring weekly availability window, break length, priority, deadline, an effort estimate and one prerequisite per task. Calendar adds timed and overnight events and up to 52 weekly occurrences. Insights offers editable choices for the next focus block through P0. | The Rust test checks overlapping commitments, overnight slots and breaks. The CI journey checks cycles, approval and Calendar persistence. Shifts crossing offset changes are excluded. Recorded focus counts toward the estimate and at least three completed same-title tasks within 180 days supply a median when the estimate is blank. Tasks awaiting prerequisites remain blocked. Suggestions reserve no time before confirmation. |
