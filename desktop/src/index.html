@@ -27,25 +27,55 @@
         width: 100%; height: 100%;
         display: flex;
         flex-direction: column;
-        align-items: flex-end;
+        align-items: center;
         justify-content: flex-end;
-        padding: 8px;
-        gap: 8px;
+        padding: 10px;
+        gap: 10px;
       }
       .panel {
         display: none;
         width: 100%;
         background: var(--bg);
         border: 1px solid var(--border);
-        border-radius: 14px;
-        box-shadow: 0 12px 30px rgba(24, 24, 21, 0.22);
+        border-radius: 16px;
+        box-shadow: 0 12px 28px rgba(24, 24, 21, 0.22);
         padding: 12px;
         flex-direction: column;
         gap: 9px;
-        max-height: 330px;
+        max-height: 295px;
         overflow-y: auto;
+        flex-shrink: 0;
       }
       .shell.expanded .panel { display: flex; }
+      .shell.expanded .thought-cloud { display: none !important; }
+      .reminder-hero {
+        font-size: 14px;
+        font-weight: 650;
+        color: var(--ink);
+        line-height: 1.35;
+        text-align: center;
+        padding: 2px 0;
+      }
+      .tabs {
+        display: flex;
+        justify-content: center;
+        gap: 4px;
+        border-top: 1px solid var(--border);
+        padding-top: 8px;
+        flex-wrap: wrap;
+      }
+      .tab {
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--muted);
+        font-size: 10.5px;
+        font-weight: 600;
+        padding: 3px 7px;
+        border-radius: 999px;
+        cursor: pointer;
+      }
+      .tab:hover { background: #efede7; color: var(--ink); }
+      .tab.active { background: #e6efe9; border-color: #c2d7c9; color: var(--accent); }
       .panel-head {
         display: flex;
         align-items: center;
@@ -91,46 +121,45 @@
         position: relative;
         display: flex;
         flex-direction: column;
-        align-items: flex-end;
+        align-items: center;
+        gap: 18px;
         cursor: grab;
-        padding-top: 4px;
+        flex-shrink: 0;
       }
       .mascot-wrap:active { cursor: grabbing; }
 
-      /* Cute interactive thought-cloud bubble (hidden at rest, pops on hover or reminder) */
+      /* Clean non-overlapping thought-cloud bubble centered strictly above Sprout */
       .thought-cloud {
         position: relative;
-        align-self: flex-start;
-        margin-right: 48px;
-        margin-bottom: -4px;
-        padding: 7px 13px;
+        padding: 7px 14px;
         background: #faf9f5;
         border: 1.5px solid #2d5a43;
         color: #1f1f1c;
-        font-size: 11px;
+        font-size: 11.5px;
         font-weight: 600;
         line-height: 1.25;
         white-space: nowrap;
         border-radius: 20px 22px 18px 20px;
-        box-shadow: 0 6px 16px rgba(24, 24, 21, 0.16);
+        box-shadow: 0 6px 14px rgba(24, 24, 21, 0.14);
         opacity: 0;
-        transform: translateY(6px) scale(0.86);
+        transform: translateY(4px) scale(0.9);
         pointer-events: none;
-        transition: opacity 0.22s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+        transition: opacity 0.2s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
       }
       .thought-cloud::before,
       .thought-cloud::after {
         content: "";
         position: absolute;
+        left: 50%;
         background: #faf9f5;
         border: 1.5px solid #2d5a43;
         border-radius: 50%;
       }
       .thought-cloud::before {
-        width: 10px; height: 10px; right: 10px; bottom: -11px;
+        width: 9px; height: 9px; margin-left: -10px; bottom: -10px;
       }
       .thought-cloud::after {
-        width: 6px; height: 6px; right: 1px; bottom: -18px;
+        width: 5px; height: 5px; margin-left: -1px; bottom: -16px;
       }
       .mascot-wrap:hover .thought-cloud,
       .thought-cloud.show {
@@ -208,24 +237,27 @@
     <div class="shell" id="shell">
       <section class="panel" id="panel" aria-label="Sprout Wellness Panel">
         <div class="panel-head">
-          <span class="eyebrow" id="panelTitle">Quick Actions</span>
+          <span class="eyebrow" id="panelTitle">Reminder</span>
           <button class="btn btn-sm btn-ghost" id="btnBack" style="display:none">← Back</button>
           <button class="btn btn-sm btn-ghost" id="btnCollapse" title="Collapse">×</button>
         </div>
 
-        <div id="viewMenu" style="display:flex;flex-direction:column;gap:7px">
-          <div class="status" id="toast">Click any action · right-click Sprout for menu</div>
-          <div class="grid-2">
-            <button class="btn btn-primary" data-go="water">Log Water</button>
-            <button class="btn" data-go="stretch">Stretch (30s)</button>
-            <button class="btn" data-go="breath">Breathe (4-6)</button>
-            <button class="btn" data-go="eye">Eye Rest (20s)</button>
-            <button class="btn" data-go="mood">Mood Check</button>
-            <button class="btn" data-go="meal">Meal Break</button>
-            <button class="btn" data-go="sleep">Sleep / Rest</button>
-            <button class="btn" data-go="settings">Settings</button>
+        <div id="viewMenu" style="display:flex;flex-direction:column;gap:8px">
+          <div class="reminder-hero" id="activePromptTitle">Did you drink a glass of water?</div>
+          <div class="status" id="toast" style="text-align:center">Gentle wellness check-in</div>
+          <div class="grid-3">
+            <button class="btn btn-primary btn-sm" data-water-ml="250">+250 ml</button>
+            <button class="btn btn-sm" id="btnQuickSnooze">Snooze 15m</button>
+            <button class="btn btn-sm" id="btnQuickNext">Next</button>
           </div>
-          <button class="btn" id="btnOpenWeb">Open Year Craft Health ↗</button>
+          <div class="tabs">
+            <button class="tab active" data-go="water">Water</button>
+            <button class="tab" data-go="stretch">Stretch</button>
+            <button class="tab" data-go="breath">Breathe</button>
+            <button class="tab" data-go="eye">Eye</button>
+            <button class="tab" data-go="mood">Mood</button>
+            <button class="tab" data-go="settings">Settings</button>
+          </div>
         </div>
 
         <div id="viewWater" style="display:none;flex-direction:column;gap:8px">
@@ -498,8 +530,23 @@
         setState("idle");
         showView("Menu", "Quick Actions");
       };
-      document.getElementById("btnOpenWeb").onclick = () => invoke("open_yearcraft");
+      const btnOpenWeb = document.getElementById("btnOpenWeb");
+      if (btnOpenWeb) btnOpenWeb.onclick = () => invoke("open_yearcraft");
       document.getElementById("btnQuit").onclick = () => invoke("quit_companion");
+      document.getElementById("btnQuickSnooze").onclick = () => {
+        mutedUntil = Date.now() + 15 * 60 * 1000;
+        logEvent(activeKind || "hydration", "snoozed");
+        setState("sitting", "Snoozed 15m");
+        toggleExpand(false);
+      };
+      document.getElementById("btnQuickNext").onclick = () => {
+        const r = REMINDERS[reminderCycleIdx % REMINDERS.length];
+        reminderCycleIdx += 1;
+        activeKind = r.kind;
+        document.getElementById("activePromptTitle").textContent = r.text;
+        document.getElementById("panelTitle").textContent = r.label;
+        setState(r.state);
+      };
 
       // Navigation buttons
       document.querySelectorAll("[data-go]").forEach((btn) => {

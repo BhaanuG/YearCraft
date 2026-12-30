@@ -9,9 +9,9 @@ use tauri::{
 #[tauri::command]
 fn set_expanded(window: tauri::WebviewWindow, expanded: bool) -> Result<(), String> {
     let size = if expanded {
-        Size::Logical(LogicalSize::new(320.0, 480.0))
+        Size::Logical(LogicalSize::new(300.0, 410.0))
     } else {
-        Size::Logical(LogicalSize::new(190.0, 170.0))
+        Size::Logical(LogicalSize::new(210.0, 180.0))
     };
     window.set_size(size).map_err(|e| e.to_string())
 }
