@@ -3745,3 +3745,121 @@ label:has(> input[type="checkbox"]) {
 .yc-card details[open] > summary + * {
   margin-top: 8px;
 }
+/* ---- Custom YearCraft styling for native form controls (replaces default Chrome UI) ---- */
+.yc-card input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not(.yc-input),
+.yc-card textarea:not(.yc-textarea),
+.yc-workspace input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not(.yc-input),
+.yc-workspace textarea:not(.yc-textarea) {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: 0.88rem;
+  color: var(--yc-ink);
+  background: var(--yc-surface);
+  border: 1px solid var(--yc-border);
+  border-radius: 9px;
+  padding: 8px 11px;
+  outline: none;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+}
+.yc-card input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not(.yc-input):hover,
+.yc-card textarea:not(.yc-textarea):hover,
+.yc-workspace input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not(.yc-input):hover,
+.yc-workspace textarea:not(.yc-textarea):hover {
+  border-color: var(--yc-border-strong, var(--yc-accent));
+}
+.yc-card input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not(.yc-input):focus,
+.yc-card textarea:not(.yc-textarea):focus,
+.yc-workspace input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not(.yc-input):focus,
+.yc-workspace textarea:not(.yc-textarea):focus {
+  border-color: var(--yc-accent);
+  box-shadow: 0 0 0 3px var(--yc-accent-soft);
+}
+.yc-card select:not(.yc-select),
+.yc-workspace select:not(.yc-select) {
+  appearance: none;
+  -webkit-appearance: none;
+  font: inherit;
+  font-size: 0.88rem;
+  color: var(--yc-ink);
+  background-color: var(--yc-surface);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23787872' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  border: 1px solid var(--yc-border);
+  border-radius: 9px;
+  padding: 8px 32px 8px 11px;
+  outline: none;
+  cursor: pointer;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.yc-card select:not(.yc-select):focus,
+.yc-workspace select:not(.yc-select):focus {
+  border-color: var(--yc-accent);
+  box-shadow: 0 0 0 3px var(--yc-accent-soft);
+}
+.yc-card input[type="checkbox"],
+.yc-workspace input[type="checkbox"] {
+  accent-color: var(--yc-accent);
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.yc-card input[type="range"],
+.yc-workspace input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--yc-border) 82%, transparent);
+  outline: none;
+  cursor: pointer;
+}
+.yc-card input[type="range"]::-webkit-slider-thumb,
+.yc-workspace input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--yc-accent);
+  border: 2px solid var(--yc-surface);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.24);
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+.yc-card input[type="range"]::-webkit-slider-thumb:hover,
+.yc-workspace input[type="range"]::-webkit-slider-thumb:hover {
+  transform: scale(1.14);
+}
+.yc-card input[type="range"]::-moz-range-thumb,
+.yc-workspace input[type="range"]::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--yc-accent);
+  border: 2px solid var(--yc-surface);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.24);
+  cursor: pointer;
+}
+.yc-card button:not([class]),
+.yc-workspace button:not([class]) {
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 500;
+  color: var(--yc-ink);
+  background: var(--yc-surface);
+  border: 1px solid var(--yc-border);
+  border-radius: 9px;
+  padding: 6px 12px;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.yc-card button:not([class]):hover,
+.yc-workspace button:not([class]):hover {
+  border-color: color-mix(in srgb, var(--yc-accent) 45%, var(--yc-border));
+  background: var(--yc-accent-soft);
+  color: var(--yc-accent);
+}
