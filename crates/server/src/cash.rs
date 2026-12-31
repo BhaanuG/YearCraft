@@ -69,7 +69,23 @@ LEFT JOIN debts d ON d.id=m.debt AND d.user_id=$1
 JOIN user_preferences p ON p.user_id=$1 LEFT JOIN user_environment_prefs e ON e.user_id=$1
 WHERE m.user_id=$1 ORDER BY m.recorded_at DESC,m.id LIMIT 20")
 .bind(id).fetch_all(pool).await?.into_iter().map(|(source,target,amount,date,repayment)|Movement{source,target,amount,date,repayment}).collect();
+    // One PostgreSQL snapshot prevents mixing balances across a concurrent transfer.
+    let tracked_net = sqlx::query_scalar::<_, Decimal>(
+        r#"
+        SELECT coalesce((SELECT sum(balance) FROM cash_accounts WHERE user_id=$1),0)
+          - coalesce((SELECT sum(outstanding) FROM debts WHERE user_id=$1),0)
+          + coalesce((SELECT sum(least(g.current_amount,s.contributed))
+              FROM savings_goals g JOIN (
+                SELECT goal_id,sum(amount) contributed FROM savings_entries
+                WHERE user_id=$1 GROUP BY goal_id
+              ) s ON s.goal_id=g.id WHERE g.user_id=$1),0)
+    "#,
+    )
+    .bind(id)
+    .fetch_one(pool)
+    .await?;
     Ok(CashBook {
+        tracked_net,
         debts,
         recent,
         today,

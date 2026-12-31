@@ -131,7 +131,7 @@ Supported fields include UID, summary, description, category, floating local tim
 
 
 ### P3 cash movements and outstanding debt
-Migration 29 stores principal snapshots and completed movements in the account currency. Recording transfers or principal repayments updates both balances in one transaction and preserves the source reserve. Retry IDs identify one movement per user. Neither movement is income or an expense. No bank connection, scheduled debit, amortization or interest calculation. Enter expected payments separately as bills. Net balance assumes account snapshots exclude savings and the debt has not already been counted as a negative account. The cash plan shows 20 recent movements and the account export includes the full ledger.
+Migration 29 stores principal snapshots and completed movements in the account currency. Recording transfers or principal repayments updates both balances in one transaction and preserves the source reserve. Retry IDs identify one movement per user. Neither movement is income or an expense. No bank connection, scheduled debit, amortization or interest calculation. Enter expected payments separately as bills. Tracked net uses one database snapshot of balances less debt plus account-funded savings capped per goal at current progress. Exclude transferred savings and outstanding debt from manually entered balances. Manual goal progress alone is not an additional asset. The cash plan shows 20 recent movements and the account export includes the full ledger.
 
 Authenticated tests in tests/insights.cjs cover account isolation, rejected overpayments, retry races, exact balances, reload and conservation of tracked net balance.
 

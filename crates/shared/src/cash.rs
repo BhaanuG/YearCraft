@@ -42,6 +42,7 @@ pub struct Movement {
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CashBook {
+    pub tracked_net: Decimal,
     pub debts: Vec<Debt>,
     pub recent: Vec<Movement>,
     pub today: NaiveDate,
@@ -114,11 +115,6 @@ pub struct Forecast {
     pub items: Vec<(NaiveDate, usize)>,
 }
 impl CashBook {
-    pub fn tracked_net(&self) -> Decimal {
-        self.accounts.iter().map(|a| a.balance).sum::<Decimal>()
-            + self.goals.iter().map(|g| g.current_amount).sum::<Decimal>()
-            - self.debts.iter().map(|d| d.outstanding).sum::<Decimal>()
-    }
     pub fn forecast(&self, extra: Decimal) -> Forecast {
         let opening = (!self.accounts.is_empty()).then(|| {
             self.accounts
@@ -180,6 +176,7 @@ fn leap_payment_before_income() {
         monthly: true,
     };
     let book = CashBook {
+        tracked_net: Decimal::from(110),
         debts: vec![],
         recent: vec![],
         today,

@@ -677,7 +677,8 @@ fn CashPlanner(currency: ReadSignal<String>, reload: RwSignal<u32>) -> impl Into
                         }
                         view! {
                             <ul class="yc-list yc-mt-2">
-                                <li>{format!("Tracked net balance · {}",money(b.tracked_net()))}</li>
+                                <li>{format!("Tracked net balance · {}",money(b.tracked_net))}</li>
+    <li class="yc-subtle">"Accounts less debts, plus savings transferred from tracked accounts up to each goal balance. Manual goal progress is excluded. Keep transferred savings separate from account balances."</li>
     {b.debts.iter().map(|d|view!{<li>{format!("{} · {} owed",d.name,money(d.outstanding))}</li>}).collect_view()}
     {b.accounts.iter().map(|a| view! {
                                     <li class="yc-task-row">
