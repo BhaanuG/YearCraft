@@ -135,11 +135,7 @@ pub fn HomePage() -> impl IntoView {
             fallback=move || view! {
                 <Show
                     when=move || auth.auth_checked.get()
-                    fallback=|| view! {
-                        <div class="yc-auth-gate">
-                            <div class="yc-empty">"Opening your workspace..."</div>
-                        </div>
-                    }
+                    fallback=|| view! { <crate::components::WorkspaceLoader/> }
                 >
                 <AmbientScene3D/>
                 <div class="yc-editorial-home">

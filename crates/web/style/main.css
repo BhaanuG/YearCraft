@@ -2877,6 +2877,111 @@ body::-webkit-scrollbar,
   font-size: 0.9rem;
   font-weight: 600;
 }
+/* Never underline link-styled buttons (Sign in, Create account, Check in, etc.) */
+a.yc-btn,
+a.yc-btn:hover,
+a.yc-btn:focus {
+  text-decoration: none;
+}
+
+/* ---- Refined atmospheric WorkspaceLoader (replaces flat gray box on refresh) ---- */
+.yc-workspace-loader {
+  min-height: 62vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px 16px;
+}
+.yc-loader-card {
+  width: min(320px, 92vw);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  padding: 32px 28px 28px;
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--yc-surface) 72%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(135%);
+  backdrop-filter: blur(20px) saturate(135%);
+  border: 1px solid color-mix(in srgb, var(--yc-border) 78%, rgba(255, 255, 255, 0.35));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.38),
+    0 20px 50px rgba(16, 22, 18, 0.14);
+}
+.yc-loader-mark {
+  position: relative;
+  width: 52px;
+  height: 52px;
+  border-radius: 15px;
+  display: grid;
+  place-items: center;
+  background: var(--yc-accent);
+  color: var(--yc-accent-text);
+  box-shadow: 0 8px 22px color-mix(in srgb, var(--yc-accent) 36%, transparent);
+  animation: yc-loader-float 2.4s ease-in-out infinite;
+}
+.yc-loader-mark::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 19px;
+  border: 1.5px solid color-mix(in srgb, var(--yc-accent) 45%, transparent);
+  animation: yc-loader-ring 2.2s ease-out infinite;
+}
+.yc-loader-title {
+  font-family: var(--yc-font-serif, Georgia, serif);
+  font-size: 1.32rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--yc-ink);
+  margin-top: 4px;
+}
+.yc-loader-subtitle {
+  font-size: 0.84rem;
+  color: var(--yc-ink-secondary);
+}
+.yc-loader-track {
+  width: 100%;
+  height: 3px;
+  margin-top: 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--yc-border) 68%, transparent);
+  overflow: hidden;
+  position: relative;
+}
+.yc-loader-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 42%;
+  border-radius: 999px;
+  background: var(--yc-accent);
+  animation: yc-loader-slide 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+@keyframes yc-loader-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
+}
+@keyframes yc-loader-ring {
+  0% { transform: scale(0.92); opacity: 0.65; }
+  100% { transform: scale(1.26); opacity: 0; }
+}
+@keyframes yc-loader-slide {
+  0% { left: -44%; }
+  100% { left: 102%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .yc-loader-mark,
+  .yc-loader-mark::after,
+  .yc-loader-bar {
+    animation: none;
+  }
+  .yc-loader-bar {
+    left: 28%;
+  }
+}
+
 .yc-char-meta span {
   font-size: 0.76rem;
   line-height: 1.3;

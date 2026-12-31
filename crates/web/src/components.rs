@@ -64,6 +64,27 @@ pub fn PublicHeader() -> impl IntoView {
     }
 }
 
+/// Calm, atmospheric brand splash shown briefly while verifying session state.
+#[component]
+pub fn WorkspaceLoader() -> impl IntoView {
+    view! {
+        <div class="yc-workspace-loader" role="status" aria-live="polite">
+            <div class="yc-loader-card">
+                <div class="yc-loader-mark" aria-hidden="true">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M3 19l6-10 4 6 3-5 5 9"/>
+                    </svg>
+                </div>
+                <div class="yc-loader-title">"YearCraft"</div>
+                <div class="yc-loader-subtitle">"Opening your workspace"</div>
+                <div class="yc-loader-track" aria-hidden="true">
+                    <span class="yc-loader-bar"></span>
+                </div>
+            </div>
+        </div>
+    }
+}
+
 /// Gate shown when a signed-out visitor attempts to open a private planner route.
 /// Waits for `auth.auth_checked` so signed-in users never see a Sign-In flash on refresh.
 #[component]
@@ -72,11 +93,7 @@ pub fn AuthGate() -> impl IntoView {
     view! {
         <Show
             when=move || auth.auth_checked.get()
-            fallback=|| view! {
-                <div class="yc-auth-gate">
-                    <div class="yc-empty">"Opening your workspace..."</div>
-                </div>
-            }
+            fallback=|| view! { <WorkspaceLoader/> }
         >
             <div class="yc-auth-gate">
                 <Card>
