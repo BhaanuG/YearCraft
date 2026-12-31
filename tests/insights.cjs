@@ -417,6 +417,7 @@ const assert = require('node:assert/strict');
           smallButtons:[...el.querySelectorAll('button')].filter(b=>b.offsetHeight>0&&b.offsetHeight<24).length
         }));
         console.log('Note editor checks',width,bounds);
+        assert(bounds.overflow<=1&&bounds.smallButtons===0,'note controls at '+width);
         await form.screenshot({path:'target/p3-browser/note-'+width+'.jpg',type:'jpeg',quality:75,animations:'disabled'});
       }
       await page.setViewportSize(originalSize);
@@ -812,6 +813,46 @@ const assert = require('node:assert/strict');
         assert.equal((await page.request.get(endpoint)).status(),401);
       }
       assert.equal((await page.request.get('/api/intelligence/history')).status(),401);
+      if(process.env.RUNNER_TEMP){
+        const profile=require('node:fs').mkdtempSync(require('node:path').join(process.env.RUNNER_TEMP,'yc-restart-'));
+        const launch=()=>chromium.launchPersistentContext(profile,{channel:'chrome',headless:true,baseURL:origin});
+        let ctx=await launch();
+        const register=async name=>{
+          const res=await ctx.request.post('/api/auth/register',{headers:{Origin:origin},data:{
+            email:name+Date.now()+'@example.com',password:'Yearcraft-test-82!',display_name:name
+          }});
+          assert(res.ok(),'restart registration '+res.status());
+        };
+        const openNotes=async()=>{
+          const p=ctx.pages()[0];
+          await p.goto('/Today.rs',{waitUntil:'domcontentloaded'});
+          await p.getByText('Private notes',{exact:true}).click();
+          await p.getByRole('button',{name:'Open notes'}).click();
+          await p.getByRole('button',{name:'New note',exact:true}).waitFor();
+          return p;
+        };
+        try{
+          await register('Restart');
+          const first=await openNotes();
+          await first.getByRole('button',{name:'New note',exact:true}).click();
+          await first.getByLabel('Note title').fill('Survives restart');
+          await ctx.setOffline(true);
+          await first.getByRole('button',{name:'Save note',exact:true}).click();
+          await first.getByText(/Encrypted recovery available/).waitFor();
+          await ctx.close();
+          ctx=await launch();
+          const resumed=await openNotes();
+          await resumed.getByText(/Recovered an unconfirmed save/).waitFor();
+          assert.equal(await resumed.getByLabel('Note title').inputValue(),'Survives restart');
+          await resumed.getByRole('button',{name:'Out',exact:true}).click();
+          await resumed.waitForFunction(prefix=>!Object.keys(localStorage).some(k=>k.startsWith(prefix)),pendingKey);
+          assert.equal((await ctx.request.get('/api/notes')).status(),401);
+          await register('Switched');
+          const switched=await openNotes();
+          assert.equal(await switched.getByText(/Recovered an unconfirmed save/).count(),0);
+          assert.deepEqual((await (await ctx.request.get('/api/notes')).json()).notes,[]);
+        }finally{await ctx.close();}
+      }
     } catch (error) {
       console.error((await page.locator('body').innerText()).slice(-1400));
       throw error;

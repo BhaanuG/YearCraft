@@ -450,13 +450,13 @@ fn Notes() -> impl IntoView {
        </Show></Show>
        <Show when=move ||editing.with(Option::is_some)>
        <form on:submit=save><fieldset disabled=busy><legend>"Edit note"</legend>
-       <label>"Note title"<input class="yc-input" maxlength="160" required bind:value=title/></label>
-       <label>"Collection"<input class="yc-input" maxlength="60" bind:value=collection/></label>
-       <label>"Note goal"<select aria-label="Note goal" class="yc-select" bind:value=goal><option value="">"No goal"</option>
+       <label class="yc-field"><span>"Note title"</span><input class="yc-input" maxlength="160" required bind:value=title/></label>
+       <label class="yc-field"><span>"Collection"</span><input class="yc-input" maxlength="60" bind:value=collection/></label>
+       <label class="yc-field"><span>"Note goal"</span><select aria-label="Note goal" class="yc-select" bind:value=goal><option value="">"No goal"</option>
     {move ||goals.get().into_iter().map(|(id,label)|view!{<option value=id.to_string() selected=move ||goal.get()==id.to_string()>{label}</option>}).collect_view()}</select></label>
-    <label>"Note project"<select aria-label="Note project" class="yc-select" bind:value=project><option value="">"No project"</option>
+    <label class="yc-field"><span>"Note project"</span><select aria-label="Note project" class="yc-select" bind:value=project><option value="">"No project"</option>
     {move ||projects.get().into_iter().map(|(id,label)|view!{<option value=id.to_string() selected=move ||project.get()==id.to_string()>{label}</option>}).collect_view()}</select></label>
-       <label>"Note text"<textarea rows="6" class="yc-input" maxlength="20000" bind:value=body/></label>
+       <label class="yc-field"><span>"Note text"</span><textarea rows="6" class="yc-input" maxlength="20000" bind:value=body/></label>
        <label><input type="checkbox" bind:checked=pinned/>"Pin note"</label>
        <label><input type="checkbox" bind:checked=favorite/>"Favorite note"</label>
        <label><input type="checkbox" bind:checked=archived/>"Archive note"</label>
