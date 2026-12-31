@@ -3863,3 +3863,10 @@ label:has(> input[type="checkbox"]) {
   background: var(--yc-accent-soft);
   color: var(--yc-accent);
 }
+/* Keep MountainJourney SVG flush edge-to-edge on mobile and desktop with zero clipping */
+.yc-mountain-svg {
+  display: block;
+  width: 100%;
+  height: auto !important;
+  aspect-ratio: 800 / 180;
+}
