@@ -179,12 +179,10 @@ async fn maintain_predictions(
             SELECT goal_id,
                    count(*)::int AS n,
                    sum(amount) AS total_amt,
-                   min(created_at)::date AS first_day
-            FROM cash_movements
+                   min(recorded_at)::date AS first_day
+            FROM savings_entries
             WHERE user_id = $1
-              AND kind = 'contribution'
-              AND goal_id IS NOT NULL
-              AND created_at >= now() - interval '180 days'
+              AND recorded_at >= now() - interval '180 days'
             GROUP BY goal_id
          )
          INSERT INTO intelligence_predictions
@@ -948,12 +946,22 @@ async fn savings_prediction_lease_consent_and_deletion() {
     )
     .await
     .unwrap();
+    let acct_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO cash_accounts(user_id, name, balance, reserve)
+         VALUES($1, 'Checking', 50000, 0)
+         RETURNING id",
+    )
+    .bind(uid)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     sqlx::query(
-        "INSERT INTO cash_movements(user_id, id, kind, goal_id, amount)
-         VALUES($1, $2, 'contribution', $3, 10000)",
+        "INSERT INTO savings_entries(user_id, id, account_id, goal_id, amount)
+         VALUES($1, $2, $3, $4, 10000)",
     )
     .bind(uid)
     .bind(Uuid::new_v4())
+    .bind(acct_id)
     .bind(goal.id)
     .execute(&pool)
     .await
