@@ -498,6 +498,35 @@ pub fn companion_avatar_svg(kind: &str) -> impl IntoView {
                 <path d="M27 46 Q32 49.5 37 46" fill="none" stroke="#282b2e" stroke-width="2" stroke-linecap="round"/>
             </svg>
         }.into_any(),
+        "fox" => view! {
+            <svg viewBox="0 0 64 64" width="52" height="52" aria-hidden="true">
+                <path d="M14 29 L19 10 L30 23 Z" fill="#c95b2b"/>
+                <path d="M18 26 L21 15 L27 23 Z" fill="#f4dcc4"/>
+                <path d="M50 29 L45 10 L34 23 Z" fill="#c95b2b"/>
+                <path d="M46 26 L43 15 L37 23 Z" fill="#f4dcc4"/>
+                <path d="M12 36 Q14 22 32 22 Q50 22 52 36 Q48 51 32 54 Q16 51 12 36 Z" fill="#d96b34"/>
+                <path d="M13 38 Q22 39 32 53 Q20 51 13 38 Z" fill="#f6efe6"/>
+                <path d="M51 38 Q42 39 32 53 Q44 51 51 38 Z" fill="#f6efe6"/>
+                <circle cx="24" cy="35" r="2.5" fill="#231a15"/>
+                <circle cx="40" cy="35" r="2.5" fill="#231a15"/>
+                <ellipse cx="32" cy="46" rx="3.8" ry="2.6" fill="#2b211c"/>
+            </svg>
+        }.into_any(),
+        "owl" => view! {
+            <svg viewBox="0 0 64 64" width="52" height="52" aria-hidden="true">
+                <path d="M15 24 L19 11 L27 20 Z" fill="#46536b"/>
+                <path d="M49 24 L45 11 L37 20 Z" fill="#46536b"/>
+                <ellipse cx="32" cy="38" rx="19" ry="18" fill="#52607a"/>
+                <ellipse cx="32" cy="43" rx="12" ry="11" fill="#d7dce3"/>
+                <circle cx="24" cy="32" r="7.5" fill="#f2f4f7"/>
+                <circle cx="40" cy="32" r="7.5" fill="#f2f4f7"/>
+                <circle cx="24" cy="32" r="3.4" fill="#d89b32"/>
+                <circle cx="40" cy="32" r="3.4" fill="#d89b32"/>
+                <circle cx="24" cy="32" r="1.8" fill="#1d222b"/>
+                <circle cx="40" cy="32" r="1.8" fill="#1d222b"/>
+                <path d="M29 37 L35 37 L32 43 Z" fill="#d99438"/>
+            </svg>
+        }.into_any(),
         _ => view! {
             <svg viewBox="0 0 64 64" width="52" height="52" aria-hidden="true">
                 <circle cx="32" cy="36" r="19" fill="#2d5a43"/>
@@ -703,6 +732,7 @@ pub fn WellnessCompanion() -> impl IntoView {
         <Show when=move || visible.get() && auth.user_id.get().is_some()>
             <aside
                 class="yc-companion"
+                data-char=move || character.get()
                 data-state=move || prompts[prompt_idx.get()].3
                 role="status"
                 aria-live="polite"

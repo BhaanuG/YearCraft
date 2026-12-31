@@ -2354,6 +2354,77 @@ h3 {
   animation: ycSproutBounce 0.9s ease-in-out infinite;
 }
 
+/* Per-character signature motion styles (popup + Settings preview cards) */
+.yc-companion[data-char="rabbit"] .yc-companion-avatar,
+.yc-char-card[data-char="rabbit"]:hover .yc-char-avatar,
+.yc-char-card[data-char="rabbit"].active .yc-char-avatar {
+  animation: ycRabbitHop 1.4s cubic-bezier(0.36, 0, 0.66, -0.56) infinite;
+}
+.yc-companion[data-char="lion"] .yc-companion-avatar,
+.yc-char-card[data-char="lion"]:hover .yc-char-avatar,
+.yc-char-card[data-char="lion"].active .yc-char-avatar {
+  animation: ycLionPride 2.6s ease-in-out infinite;
+}
+.yc-companion[data-char="tiger"] .yc-companion-avatar,
+.yc-char-card[data-char="tiger"]:hover .yc-char-avatar,
+.yc-char-card[data-char="tiger"].active .yc-char-avatar {
+  animation: ycTigerProwl 2.2s ease-in-out infinite;
+}
+.yc-companion[data-char="elephant"] .yc-companion-avatar,
+.yc-char-card[data-char="elephant"]:hover .yc-char-avatar,
+.yc-char-card[data-char="elephant"].active .yc-char-avatar {
+  animation: ycElephantSway 3.2s ease-in-out infinite;
+}
+.yc-companion[data-char="panda"] .yc-companion-avatar,
+.yc-char-card[data-char="panda"]:hover .yc-char-avatar,
+.yc-char-card[data-char="panda"].active .yc-char-avatar {
+  animation: ycPandaRoll 3.4s ease-in-out infinite;
+}
+.yc-companion[data-char="fox"] .yc-companion-avatar,
+.yc-char-card[data-char="fox"]:hover .yc-char-avatar,
+.yc-char-card[data-char="fox"].active .yc-char-avatar {
+  animation: ycFoxTilt 1.9s ease-in-out infinite;
+}
+.yc-companion[data-char="owl"] .yc-companion-avatar,
+.yc-char-card[data-char="owl"]:hover .yc-char-avatar,
+.yc-char-card[data-char="owl"].active .yc-char-avatar {
+  animation: ycOwlHover 2.8s ease-in-out infinite;
+}
+
+@keyframes ycRabbitHop {
+  0%, 100% { transform: translateY(0) scaleY(1); }
+  25%      { transform: translateY(2px) scaleY(0.92) scaleX(1.06); }
+  55%      { transform: translateY(-10px) scaleY(1.06); }
+  80%      { transform: translateY(0) scaleY(0.96); }
+}
+@keyframes ycLionPride {
+  0%, 100% { transform: scale(1) rotate(0deg); }
+  50%      { transform: scale(1.07) translateY(-3px) rotate(1.5deg); }
+}
+@keyframes ycTigerProwl {
+  0%, 100% { transform: translateX(-5px) translateY(0); }
+  25%      { transform: translateX(0) translateY(-3px); }
+  50%      { transform: translateX(5px) translateY(0); }
+  75%      { transform: translateX(0) translateY(-3px); }
+}
+@keyframes ycElephantSway {
+  0%, 100% { transform: rotate(-4deg) translateY(0); }
+  50%      { transform: rotate(4deg) translateY(-2px); }
+}
+@keyframes ycPandaRoll {
+  0%, 100% { transform: rotate(-6deg) scale(0.98); }
+  50%      { transform: rotate(6deg) scale(1.02); }
+}
+@keyframes ycFoxTilt {
+  0%, 100% { transform: rotate(0deg) translateY(0); }
+  30%      { transform: rotate(-8deg) translateY(-4px); }
+  70%      { transform: rotate(6deg) translateY(-2px); }
+}
+@keyframes ycOwlHover {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  50%      { transform: translateY(-6px) rotate(-2deg); }
+}
+
 @keyframes ycSproutSip {
   0%, 100% { transform: rotate(0deg) translateY(0); }
   50%      { transform: rotate(-10deg) translateY(-3px); }
@@ -2425,7 +2496,7 @@ h3 {
   .yc-companion {
     left: 14px;
     right: 14px;
-    bottom: 74px;
+    bottom: 18px;
     max-width: none;
   }
 }
@@ -3281,3 +3352,4 @@ label:has(> input[type="checkbox"]) {
     padding: 16px 14px 36px !important;
   }
 }
+ 

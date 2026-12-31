@@ -1082,13 +1082,15 @@ pub fn SettingsPage() -> impl IntoView {
                             "30".to_string()
                         }
                     });
-                    let characters: [(&'static str, &'static str, &'static str); 6] = [
+                    let characters: [(&'static str, &'static str, &'static str); 8] = [
                         ("sprout", "Sprout", "Calm botanical buddy"),
                         ("rabbit", "Rabbit", "Gentle hopping check-ins"),
                         ("lion", "Lion", "Warm steady encouragement"),
                         ("tiger", "Tiger", "Focused active reminders"),
                         ("elephant", "Elephant", "Mindful breathing & water"),
                         ("panda", "Panda", "Relaxed quiet breaks"),
+                        ("fox", "Fox", "Alert playful focus nudges"),
+                        ("owl", "Owl", "Quiet evening & eye rest"),
                     ];
                     view! {
                         <Card>
@@ -1119,6 +1121,7 @@ pub fn SettingsPage() -> impl IntoView {
                                             <button
                                                 type="button"
                                                 class=move || if companion_char.get() == id { "yc-char-card active" } else { "yc-char-card" }
+                                                data-char=id
                                                 aria-pressed=move || (companion_char.get() == id).to_string()
                                                 on:click=move |_| {
                                                     companion_char.set(id.to_string());
@@ -1184,6 +1187,9 @@ pub fn SettingsPage() -> impl IntoView {
                                         </label>
                                     </div>
                                 </div>
+                                <p class="yc-subtle yc-mt-3" style="font-size:0.8rem;line-height:1.5">
+                                    "Your local custom poses folder (" <code>"desktop/src/animations/custom/"</code> ") stays private on your computer and is loaded automatically by the Windows desktop companion app — it is not uploaded to the web app."
+                                </p>
                             </div>
                         </Card>
                     }
