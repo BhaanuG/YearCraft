@@ -165,3 +165,12 @@ Migration 33 stores hidden overview sections on the owner's preferences. The opt
 
 ### Personal dates and preparation
 Home offers annual reminders for birthdays, anniversaries, expiries, warranties and renewals, plus shopping, travel and household checklists. Preview dates before committing. February 29 maps to February 28 in non-leap years. A lead time or checklist creates an ordinary dated preparation task with optional subtasks. One transaction creates the events and tasks. Existing import IDs prevent duplicate retries while reminders remain. Changes and deletion apply to individual records, with no ongoing series or bank connection. No contact database, document storage or background delivery is implied.
+
+
+## P4 verification
+
+- [Cash consistency](https://github.com/BhaanuG/YearCraft/actions/runs/52903360695) passed. Manual progress of 32,000 adds nothing to 500.01 held in an account. Two concurrent submissions for one 400.01 contribution retain 500.01 net. Adding 45.67 in a second account and 12.34 debt yields 533.34.
+- [Upgrade rehearsal](https://github.com/BhaanuG/YearCraft/actions/runs/52903814559) verified synthetic identity, task, health and account values through migration 21 to 36 and a PostgreSQL 16 dump/restore. The later benchmark step failed on the WASM filename. See PR head checks for the corrected run. No production records or external targets.
+- APP_ENV=production or staging requires HTTPS, secure cookies and database startup. Use /readyz for database checks. See DEPLOYMENT.md for restore and rollback.
+- Capacity CI uses three concurrent waves per tier, 20 tasks per synthetic account, against loopback debug builds. Timings include session validation and response parsing. Connections and RSS are end-of-tier samples. CPU time includes server background work. Do not extrapolate to sustained traffic.
+- Remaining gates include broad analytical backtesting, advisory and history scans, independent security disposition, isolated hosted staging with interruption and rollback tests, physical devices and screen-reader review. No deployment authorization.
