@@ -2624,9 +2624,25 @@ body::-webkit-scrollbar,
 .yc-palettes {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-wrap: wrap;
   min-width: 0;
+}
+fieldset.yc-palettes {
+  border: 1px solid var(--yc-border);
+  border-radius: 14px;
+  padding: 12px 16px 16px;
+  margin-top: 14px;
+  background: var(--yc-surface-subtle);
+}
+fieldset.yc-palettes > legend {
+  padding: 0 8px;
+  margin-left: -2px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--yc-ink-muted);
 }
 .yc-palettes button,
 .yc-shelf button {
