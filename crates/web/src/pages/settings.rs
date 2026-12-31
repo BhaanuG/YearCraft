@@ -1140,6 +1140,7 @@ pub fn SettingsPage() -> impl IntoView {
                     let path_start = RwSignal::new((12_i32, 78_i32)); // % inside 100x100 pad
                     let path_mid = RwSignal::new((48_i32, 34_i32));
                     let path_step = RwSignal::new(0_u8); // 0 = set start, 1 = set mid curve
+                    let custom_panel_open = RwSignal::new(false);
                     let entrances: [(&'static str, &'static str, &'static str); 6] = [
                         ("walk_left", "Walk from left", "Walks in across the screen, stops, and notifies"),
                         ("drop_top", "Drop from top", "Drops smoothly from top edge with a soft bounce"),
@@ -1221,10 +1222,11 @@ pub fn SettingsPage() -> impl IntoView {
 
                                     <button
                                         type="button"
-                                        class=move || if companion_char.get() == "custom" { "yc-char-card active" } else { "yc-char-card" }
+                                        class=move || if companion_char.get() == "custom" || custom_panel_open.get() { "yc-char-card active" } else { "yc-char-card" }
                                         data-char="custom"
                                         aria-pressed=move || (companion_char.get() == "custom").to_string()
                                         on:click=move |_| {
+                                            custom_panel_open.update(|v| *v = !*v);
                                             if custom_img_url.get_untracked().is_some() {
                                                 companion_char.set("custom".to_string());
                                                 #[cfg(feature = "hydrate")]
@@ -1232,8 +1234,6 @@ pub fn SettingsPage() -> impl IntoView {
                                                     let _ = s.set_item("yc_wellness_character", "custom");
                                                 }
                                                 auth.show_toast("Custom companion selected.");
-                                            } else {
-                                                auth.show_toast("Upload an image below first.");
                                             }
                                         }
                                     >
@@ -1248,12 +1248,13 @@ pub fn SettingsPage() -> impl IntoView {
                                             }}
                                         </div>
                                         <div class="yc-char-meta">
-                                            <strong>{move || custom_name.get()}</strong>
-                                            <span class="yc-subtle">{move || if custom_img_url.get().is_some() { "Your local upload" } else { "Add your own image/GIF" }}</span>
+                                            <strong>{move || if custom_img_url.get().is_some() { custom_name.get() } else { "Add custom".to_string() }}</strong>
+                                            <span class="yc-subtle">{move || if custom_img_url.get().is_some() { "Your local upload" } else { "Upload image or GIF" }}</span>
                                         </div>
                                     </button>
                                 </div>
 
+                                <Show when=move || custom_panel_open.get() || companion_char.get() == "custom">
                                 <div class="yc-custom-upload-box yc-mt-3">
                                     <div class="yc-row-between" style="flex-wrap:wrap;gap:8px">
                                         <div>
@@ -1340,6 +1341,7 @@ pub fn SettingsPage() -> impl IntoView {
                                         </div>
                                     </div>
                                 </div>
+                                </Show>
 
                                 <div class="yc-eyebrow yc-mt-3">"Screen entrance animation"</div>
                                 <div class="yc-companion-picker yc-mt-1">
