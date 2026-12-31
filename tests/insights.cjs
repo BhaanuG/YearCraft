@@ -501,6 +501,16 @@ const assert = require('node:assert/strict');
       assert.equal((await putNote(page.request,{...synced,body:'stale retry'})).status(),409);
       assert.equal((await get('/api/notes')).notes[0].body,'newer server edit');
       assert.deepEqual(await (await lookup(page.request,'All','privateGardenRevision')).json(),[]);
+      // Observe real Web Crypto output without logging keys or note contents.
+      await page.evaluate(()=>{
+        const random=Crypto.prototype.getRandomValues;
+        window.draftIVs=[];
+        Crypto.prototype.getRandomValues=function(buffer){
+          const result=random.call(this,buffer);
+          if(buffer.byteLength===12)window.draftIVs.push(Array.from(result));
+          return result;
+        };
+      });
       await page.context().setOffline(true);
       for(const title of ['Fieldwork A','Fieldwork B']){
         await page.getByRole('button',{name:'New note',exact:true}).click();
@@ -509,7 +519,13 @@ const assert = require('node:assert/strict');
         await page.getByText(/Encrypted recovery available/).waitFor();
         await page.getByRole('button',{name:'Leave queued'}).click();
       }
-      assert.equal((await storedDraft()).length,2);
+      const records=(await storedDraft()).map(raw=>JSON.parse(raw));
+      assert.equal(records.length,2);
+      const observed=await page.evaluate(()=>window.draftIVs);
+      const ivs=records.map(([iv])=>JSON.stringify(iv));
+      assert.equal(new Set(ivs).size,2);
+      for(const iv of ivs)assert(observed.some(value=>JSON.stringify(value)===iv));
+      assert(!ivs.includes(JSON.stringify(JSON.parse(cipher[0])[0])));
       await page.context().setOffline(false);
       await page.reload({waitUntil:'domcontentloaded'});
       await privateNotes.click();
@@ -928,7 +944,13 @@ const assert = require('node:assert/strict');
           await ctx.setOffline(true);
           await first.getByRole('button',{name:'Save note',exact:true}).click();
           await first.getByText(/Encrypted recovery available/).waitFor();
-          await first.evaluate(prefix=>localStorage.setItem(prefix+'broken','{bad'),pendingKey);
+          await first.evaluate(prefix=>{
+            const slot=Object.keys(localStorage).find(k=>k.startsWith(prefix));
+            const record=JSON.parse(localStorage.getItem(slot));
+            record[1][0]^=1;
+            localStorage.setItem(prefix+'tampered',JSON.stringify(record));
+            localStorage.setItem(prefix+'broken','{bad');
+          },pendingKey);
           await ctx.close();
           ctx=await launch();
           const resumed=await openNotes();
@@ -945,10 +967,23 @@ const assert = require('node:assert/strict');
           assert.deepEqual((await (await ctx.request.get('/api/notes')).json()).notes,[]);
           await switched.getByRole('button',{name:'New note',exact:true}).click();
           await switched.getByLabel('Note title').fill('Still in editor');
-          await switched.evaluate(()=>{Storage.prototype.setItem=()=>{throw new DOMException('Full','QuotaExceededError')}});
           await ctx.setOffline(true);
+          await switched.evaluate(()=>{
+            const random=Crypto.prototype.getRandomValues;
+            Crypto.prototype.getRandomValues=function(buffer){
+              if(buffer.byteLength===12)throw new DOMException('Unavailable','OperationError');
+              return random.call(this,buffer);
+            };
+            window.restoreRandom=()=>{Crypto.prototype.getRandomValues=random};
+          });
           await switched.getByRole('button',{name:'Save note',exact:true}).click();
           await switched.getByText(/Local recovery unavailable/).waitFor();
+          assert.equal(await switched.evaluate(prefix=>Object.keys(localStorage).some(k=>k.startsWith(prefix)),pendingKey),false);
+          await switched.evaluate(()=>window.restoreRandom());
+          await switched.evaluate(()=>{Storage.prototype.setItem=()=>{window.quotaHit=true;throw new DOMException('Full','QuotaExceededError')}});
+          await switched.getByRole('button',{name:'Save note',exact:true}).click();
+          await switched.getByText(/Local recovery unavailable/).waitFor();
+          await switched.waitForFunction(()=>window.quotaHit);
           assert.equal(await switched.getByLabel('Note title').inputValue(),'Still in editor');
           await ctx.setOffline(false);
           await switched.reload({waitUntil:'domcontentloaded'});
