@@ -430,10 +430,43 @@ async fn queue_recovery() {
         0
     );
     assert_eq!(median(id).await.unwrap(), None);
+    sqlx::query("INSERT INTO tasks(user_id,title) SELECT $1,'Study' FROM generate_series(1,3)")
+        .bind(other)
+        .execute(&pool)
+        .await
+        .unwrap();
+    refresh(&pool, Some(other)).await.unwrap();
+    let stored = |owner| {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM effort_forecasts WHERE user_id=$1 AND predicted=35",
+        )
+        .bind(owner)
+        .fetch_one(&pool)
+    };
+    assert_eq!(stored(other).await.unwrap(), 3);
+    assert_eq!(stored(id).await.unwrap(), 0);
+    sqlx::query("UPDATE effort_forecasts SET issued_at=now()-interval '1 hour' WHERE user_id=$1")
+        .bind(other)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("WITH finished AS (UPDATE tasks SET completed=true,completed_at=now() WHERE user_id=$1 AND id IN (SELECT task_id FROM effort_forecasts WHERE user_id=$1) RETURNING id)
+    INSERT INTO focus_sessions(user_id,task_id,actual_minutes,started_at,ended_at) SELECT $1,id,40,now()-interval '40 minutes',now() FROM finished").bind(other).execute(&pool).await.unwrap();
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM effort_results WHERE user_id=$1 AND observed-predicted=5"
+        )
+        .bind(other)
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        3
+    );
     crate::planning::change(&pool, other, PlanChange::Reset)
         .await
         .unwrap();
     assert_eq!(median(other).await.unwrap(), None);
+    assert_eq!(stored(other).await.unwrap(), 0);
     assert!(crate::planning::patterns(&pool, other, plan.today)
         .await
         .unwrap()

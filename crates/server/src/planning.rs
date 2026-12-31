@@ -8,7 +8,7 @@ pub async fn rank(
     id: Uuid,
     mut items: Vec<Recommendation>,
 ) -> Result<Vec<Recommendation>, Error> {
-    let stats=sqlx::query_as::<_,(String,i64,i64,i64,i64)>("SELECT i.category,
+    let stats=sqlx::query_as::<_,(String,bool,i64,i64,i64,i64)>("SELECT i.category,i.decided_at>=now()-interval '30 days',
  count(*) FILTER(WHERE i.status IN ('accepted','modified')),count(*) FILTER(WHERE i.status='dismissed'),
  count(*) FILTER(WHERE i.status='snoozed'),count(*) FILTER(WHERE t.completed OR m.completed)
  FROM insights i LEFT JOIN planning_preferences p ON p.user_id=i.user_id
@@ -16,24 +16,29 @@ pub async fn rank(
  LEFT JOIN goal_milestones m ON m.user_id=$1 AND i.operation='milestone' AND m.id=i.result_id
  WHERE i.user_id=$1 AND coalesce(p.adaptive,true) AND i.undone_at IS NULL AND i.decided_at>greatest(now()-interval '90 days',p.reset_at)
  AND NOT EXISTS(SELECT FROM intelligence_prefs WHERE user_id=$1 AND (NOT enabled OR (i.operation='task' AND NOT scheduling_enabled)))
- GROUP BY i.category").bind(id).fetch_all(pool).await?;
+ AND i.decided_at<=now() GROUP BY i.category,2").bind(id).fetch_all(pool).await?;
     let score = |r: &Recommendation| {
-        stats
+        let groups = stats
             .iter()
-            .find(|s| {
+            .filter(|s| {
                 serde_json::to_value(r.category)
                     .ok()
                     .and_then(|v| v.as_str().map(str::to_owned))
                     .as_ref()
                     == Some(&s.0)
             })
-            .map_or(0, |s| weight(s.1, s.2, s.3, s.4))
+            .fold([0i64; 8], |mut groups, s| {
+                let start = if s.1 { 0 } else { 4 };
+                groups[start..start + 4].copy_from_slice(&[s.2, s.3, s.4, s.5]);
+                groups
+            });
+        recent_weight(groups)
     };
     items.sort_by_key(|r| std::cmp::Reverse((r.urgency, score(r))));
     for r in &mut items {
         let n = score(r);
         if n != 0 {
-            r.assumptions.push_str(&format!(" Within this priority, your 90-day category feedback weight is {n:+} (range −5 to +5)."))
+            r.assumptions.push_str(&format!(" Within this priority, your 90-day category feedback (extra weight for 3+ decisions in the last 30 days, completion does not prove impact) is {n:+} (range −5 to +5)."))
         }
     }
     Ok(items)
@@ -267,6 +272,10 @@ pub async fn day(pool: &PgPool, id: Uuid) -> Result<DayPlan, Error> {
  LEFT JOIN goal_milestones m ON m.user_id=$1 AND m.id=i.result_id AND i.operation='milestone' AND $3
  LEFT JOIN goals g ON g.user_id=$1 AND g.id=coalesce(t.goal_id,m.goal_id) AND $3
  WHERE i.user_id=$1 AND executed_at IS NOT NULL AND (operation<>'task' OR $2) ORDER BY executed_at DESC LIMIT 10").bind(id).bind(prefs.scheduling_enabled).bind(prefs.goals_enabled).fetch_all(pool).await?;
+    if prefs.scheduling_enabled {
+        let summary = sqlx::query_scalar::<_,String>("SELECT format('Recorded focus only (180 days, %s completed estimates). Mean absolute error %s min vs %s using latest completion. RMSE %s min. Signed bias %s min (positive means overestimate). Unrecorded work is unknown.',count(*),round(avg(abs(predicted-observed)),1),round(avg(abs(last_minutes-observed)),1),round(sqrt(avg(power((predicted-observed)::numeric,2))),1),round(avg(predicted-observed),1)) FROM effort_results WHERE user_id=$1 HAVING count(*)>=3").bind(id).fetch_optional(pool).await?;
+        d.outcomes.extend(summary);
+    }
     Ok(d)
 }
 pub async fn change(pool: &PgPool, id: Uuid, action: PlanChange) -> Result<(), Error> {

@@ -64,6 +64,21 @@ pub fn weight(positive: i64, negative: i64, snoozed: i64, done: i64) -> i64 {
     }
     (positive + 2 * done - 2 * negative - snoozed).clamp(-5, 5)
 }
+pub fn recent_weight([a, b, c, d, e, f, g, h]: [i64; 8]) -> i64 {
+    let full = weight(a + e, b + f, c + g, d + h);
+    if a + b + c < 3 {
+        return full;
+    }
+    (full + weight(a, b, c, d)) / 2
+}
+
+#[test]
+fn recent_feedback_needs_three_distinct_decisions() {
+    assert_eq!(recent_weight([1, 0, 0, 1, 0, 0, 0, 0]), 0);
+    assert_eq!(recent_weight([1, 0, 0, 0, 0, 3, 0, 0]), -5);
+    assert_eq!(recent_weight([3, 0, 0, 0, 0, 3, 0, 0]), 0);
+    assert_eq!(recent_weight([3, 0, 0, 3, 0, 3, 0, 0]), 4);
+}
 pub fn scenario(
     available: i64,
     committed: i64,

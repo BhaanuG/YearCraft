@@ -2005,6 +2005,7 @@ pub async fn export_account_data(State(state): State<AppState>, headers: HeaderM
         'habit_history',(SELECT jsonb_agg(l) FROM habit_logs l WHERE user_id=$1),
         'task_templates',(SELECT jsonb_agg(t) FROM task_templates t WHERE user_id=$1),
         'hidden_home',(SELECT hidden_home FROM user_preferences WHERE user_id=$1),
+        'effort_forecasts',(SELECT jsonb_agg(e) FROM effort_forecasts e WHERE user_id=$1),
         'planning_preferences',(SELECT to_jsonb(a) FROM planning_preferences a WHERE user_id=$1),
         'notifications',(SELECT jsonb_agg(n) FROM planning_notices n WHERE user_id=$1),
         'accounts',(SELECT jsonb_agg(a) FROM cash_accounts a WHERE user_id=$1),

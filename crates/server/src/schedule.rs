@@ -262,7 +262,7 @@ pub async fn suggestions(
         rec.supporting_data.push_str(&format!(
             " {total} minutes estimated from {}, {logged} focused, {booked} scheduled.",
             if learned {
-                "the median of at least three same-title completions over 180 days"
+                "recorded focus on at least three same-title completions over 180 days (median, or latest if three or more scored forecasts favor it). Unlogged work is unknown"
             } else {
                 "your entry"
             }
@@ -553,7 +553,7 @@ pub async fn linked(
  urgency:if risk{InsightUrgency::Attention}else{InsightUrgency::Info},title:format!("Plan for {}",g.title),
  observation:if risk{"Review the deadline or available resources before adding more work.".into()}else{"Check the linked work before choosing a next step.".into()},
  supporting_data:evidence.join(". "),reason:format!("{next}. A smaller checkpoint can make the remaining work easier to track."),
- assumptions:"Capacity excludes bookings and breaks. Linked bookings count toward estimates. This estimate assumes flexible tasks with dated work through the target or next 365 days counted first. Prerequisites run first. Only bookings after their completion count. Independent undated work is excluded. This is one possible order. Missing estimates use the median of at least three same-title completions over 180 days when personalization allows. Otherwise no date is projected.".into(),
+ assumptions:"Capacity excludes bookings and breaks. Linked bookings count toward estimates. This estimate assumes flexible tasks with dated work through the target or next 365 days counted first. Prerequisites run first. Only bookings after their completion count. Independent undated work is excluded. This is one possible order. Missing estimates use recorded focus on at least three same-title completions over 180 days (median, or latest if three or more scored forecasts favor it). Unlogged work is unknown when personalization allows. Otherwise no date is projected.".into(),
  suggested_action_label:"Create next-step task".into(),action:RecommendationAction::CreateTask{title:next,due_date:Some(today)},module_href:format!("/Goals/{}",g.id)});
     }
     Ok(out)

@@ -189,3 +189,8 @@ Home offers annual reminders for birthdays, anniversaries, expiries, warranties 
 
 ### Personal intelligence — cash flow
 Six consecutive closed months with both income and spending support three rolling comparisons. Use the three-month median only for lower MAE and no higher RMSE than last month. Historical extremes are illustrative, never spendable balances or confidence bounds. Synthetic net series 100,100,100,150,100,100 gives median MAE 16.67 vs 33.33 and RMSE 28.87 vs 40.82 (shared replay tests). No population accuracy claim. Savings alternatives assume equal deposits.
+
+
+### Recorded effort calibration
+Successful publication stores up to 100 first estimates for unstarted tasks without manual estimates. Same-title median uses at least three completed tasks in 180 days. With three prospective outcomes the latest completion wins if median MAE fails to improve or squared error increases. Outcomes are recorded focus only, joined at read time. Day outcomes report MAE, RMSE and bias. Export includes forecasts. Reset, disabling adaptation or scheduling, renaming, reopening and manual estimates clear affected predictions. Expired rows age out at successful publication. Disposable queue regression covers owner separation, three 35-minute predictions against 40 logged minutes and reset. No real-world accuracy estimate yet.
+Feedback blends bounded 90-day and 30-day scores equally only after three recent decisions. Completion is a signal of follow-through, not proof of impact.
