@@ -65,10 +65,13 @@ jobs:
           wasm-bindgen target/wasm32-unknown-unknown/debug/yearcraft_web.wasm --target web --out-name yearcraft-web --out-dir target/site/pkg
           cargo build --locked -p yearcraft-server
           npm install --prefix "$RUNNER_TEMP/browser" --no-audit --no-fund --ignore-scripts playwright-core@1.52.0 axe-core@4.10.3
+          if APP_ENV=production APP_URL=http://localhost timeout 8 target/debug/yearcraft-server 2>"$RUNNER_TEMP/config-error"; then exit 1; fi
+          grep -q 'canonical HTTPS origin' "$RUNNER_TEMP/config-error"
           target/debug/yearcraft-server &
           server=$!
           trap 'kill "$server" || true' EXIT
           curl --retry 12 --retry-connrefused --retry-delay 1 --fail http://127.0.0.1:3000/healthz
+          curl --fail http://127.0.0.1:3000/readyz
           NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tests/insights.cjs
           stat --format='Hydration WASM bytes %s' target/site/pkg/yearcraft_web_bg.wasm
           node tests/capacity.cjs "$server"

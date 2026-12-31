@@ -239,6 +239,23 @@ async fn health_check(
     }))
 }
 
+async fn readiness(
+    axum::extract::State(state): axum::extract::State<AppState>,
+) -> axum::http::StatusCode {
+    let Some(pool) = state.pool else {
+        return axum::http::StatusCode::SERVICE_UNAVAILABLE;
+    };
+    match tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        sqlx::query("SELECT 1 FROM users LIMIT 0").execute(&pool),
+    )
+    .await
+    {
+        Ok(Ok(_)) => axum::http::StatusCode::NO_CONTENT,
+        _ => axum::http::StatusCode::SERVICE_UNAVAILABLE,
+    }
+}
+
 #[tokio::main]
 async fn main() {
     let _ = dotenvy::dotenv();
@@ -246,14 +263,30 @@ async fn main() {
     tracing_subscriber::registry()
         .with(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "info,yearcraft_server=debug,tower_http=debug".into()),
+                .unwrap_or_else(|_| "info,sqlx=warn,tower_http=warn".into()),
         )
         .with(tracing_subscriber::fmt::layer())
         .init();
 
-    let cookie_secure = std::env::var("COOKIE_SECURE")
-        .map(|v| v.eq_ignore_ascii_case("true"))
-        .unwrap_or(false);
+    let production = security::production();
+    if production {
+        assert!(
+            security::secure_origin(&std::env::var("APP_URL").unwrap_or_default()),
+            "APP_URL must be a canonical HTTPS origin"
+        );
+        if let Ok(origins) = std::env::var("CORS_ALLOWED_ORIGINS") {
+            assert!(
+                origins
+                    .split(',')
+                    .all(|s| security::secure_origin(s.trim())),
+                "Only canonical HTTPS origins are allowed"
+            );
+        }
+    }
+    let cookie_secure = production
+        || std::env::var("COOKIE_SECURE")
+            .map(|v| v.eq_ignore_ascii_case("true"))
+            .unwrap_or(false);
 
     let pool = match std::env::var("DATABASE_URL") {
         Ok(url) if !url.trim().is_empty() => {
@@ -278,6 +311,9 @@ async fn main() {
                     tracing::info!("PostgreSQL migrations verified.");
                 }
                 Err(err) => {
+                    if production {
+                        panic!("Migration database unavailable")
+                    }
                     tracing::warn!("Could not connect to PostgreSQL for migrations: {err}");
                 }
             }
@@ -299,6 +335,7 @@ async fn main() {
         }
     };
 
+    assert!(!production || pool.is_some(), "Runtime database required");
     if let Some(db) = pool.clone() {
         tokio::spawn(insights::worker(db.clone()));
         push::spawn_wellness_scheduler(db);
@@ -312,6 +349,7 @@ async fn main() {
     let api_router = Router::new()
         .route("/api/health", get(health_check))
         .route("/healthz", get(health_check))
+        .route("/readyz", get(readiness))
         .route("/api/auth/register", post(api::register))
         .route("/api/auth/login", post(api::login))
         .route("/api/auth/logout", post(api::logout))
