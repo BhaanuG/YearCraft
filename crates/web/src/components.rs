@@ -862,7 +862,7 @@ pub fn WellnessCompanion() -> impl IntoView {
                         <Show
                             when=move || prompts[prompt_idx.get()].2
                             fallback=move || view! {
-                                <a href="/Today" class="yc-btn yc-btn-sm yc-btn-primary" on:click=move |_| set_visible.set(false)>"Check in"</a>
+                                <a href="/Today.rs" class="yc-btn yc-btn-sm yc-btn-primary" on:click=move |_| set_visible.set(false)>"Check in"</a>
                             }
                         >
                             <button type="button" class="yc-btn yc-btn-sm yc-btn-primary" on:click=add_water>"+1 Glass"</button>

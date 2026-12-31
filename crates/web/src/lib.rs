@@ -344,8 +344,8 @@ pub fn App() -> impl IntoView {
                         <div class="yc-public-nav-inner">
                             <span class="yc-subtle">"YearCraft · 2027 Personal Life Planner"</span>
                             <div class="yc-row">
-                                <a href="/Sign-In" class="yc-subtle" style="text-decoration:none">"Sign in"</a>
-                                <a href="/Sign-Up" class="yc-subtle" style="text-decoration:none">"Create account"</a>
+                                <a href="/Sign-In.rs" class="yc-subtle" style="text-decoration:none">"Sign in"</a>
+                                <a href="/Sign-Up.rs" class="yc-subtle" style="text-decoration:none">"Create account"</a>
                             </div>
                         </div>
                     </footer>

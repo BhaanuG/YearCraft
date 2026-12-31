@@ -104,7 +104,7 @@ pub fn HomePage() -> impl IntoView {
                 AuthState::date_path_suffix()
             )
         } else {
-            base.to_string()
+            format!("{base}.rs")
         }
     };
 
@@ -150,8 +150,8 @@ pub fn HomePage() -> impl IntoView {
                             "YearCraft is a calm personal planner for 2027 — bringing daily focus, habits, health, goals, finances, and reflection into one private space."
                         </p>
                         <div class="yc-ed-actions">
-                            <a href="/Sign-Up" class="yc-btn yc-btn-primary yc-btn-lg">"Start your 2027"</a>
-                            <a href="/Sign-In" class="yc-btn yc-btn-lg yc-btn-ghost">"Sign in →"</a>
+                            <a href="/Sign-Up.rs" class="yc-btn yc-btn-primary yc-btn-lg">"Start your 2027"</a>
+                            <a href="/Sign-In.rs" class="yc-btn yc-btn-lg yc-btn-ghost">"Sign in →"</a>
                         </div>
                     </section>
 
