@@ -285,7 +285,11 @@ pub fn App() -> impl IntoView {
             <div class=move || if auth.user_id.get().is_some() { "yc-shell" } else { "yc-public-shell" }>
                 <Show
                     when=move || auth.user_id.get().is_some()
-                    fallback=|| view! { <PublicHeader/> }
+                    fallback=move || view! {
+                        <Show when=move || auth.auth_checked.get()>
+                            <PublicHeader/>
+                        </Show>
+                    }
                 >
                     <Sidebar/>
                 </Show>
@@ -344,13 +348,13 @@ pub fn App() -> impl IntoView {
                         </Routes>
                     </div>
                 </main>
-                <Show when=move || auth.user_id.get().is_none()>
+                <Show when=move || auth.auth_checked.get() && auth.user_id.get().is_none()>
                     <footer class="yc-public-footer">
                         <div class="yc-public-nav-inner">
                             <span class="yc-subtle">"YearCraft · 2027 Personal Life Planner"</span>
                             <div class="yc-row">
-                                <a href="/Sign-In" class="yc-subtle" style="text-decoration:none">"Sign in"</a>
-                                <a href="/Sign-Up" class="yc-subtle" style="text-decoration:none">"Create account"</a>
+                                <a href="/Sign-In.rs" class="yc-subtle" style="text-decoration:none">"Sign in"</a>
+                                <a href="/Sign-Up.rs" class="yc-subtle" style="text-decoration:none">"Create account"</a>
                             </div>
                         </div>
                     </footer>

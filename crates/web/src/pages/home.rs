@@ -110,7 +110,7 @@ pub fn HomePage() -> impl IntoView {
                 AuthState::date_path_suffix()
             )
         } else {
-            base.to_string()
+            format!("{base}.rs")
         }
     };
 
@@ -141,11 +141,7 @@ pub fn HomePage() -> impl IntoView {
             fallback=move || view! {
                 <Show
                     when=move || auth.auth_checked.get()
-                    fallback=|| view! {
-                        <div class="yc-auth-gate">
-                            <div class="yc-empty">"Opening your workspace..."</div>
-                        </div>
-                    }
+                    fallback=|| view! { <crate::components::WorkspaceLoader/> }
                 >
                 <AmbientScene3D/>
                 <div class="yc-editorial-home">
@@ -160,8 +156,8 @@ pub fn HomePage() -> impl IntoView {
                             "YearCraft is a calm personal planner for 2027 — bringing daily focus, habits, health, goals, finances, and reflection into one private space."
                         </p>
                         <div class="yc-ed-actions">
-                            <a href="/Sign-Up" class="yc-btn yc-btn-primary yc-btn-lg">"Start your 2027"</a>
-                            <a href="/Sign-In" class="yc-btn yc-btn-lg yc-btn-ghost">"Sign in →"</a>
+                            <a href="/Sign-Up.rs" class="yc-btn yc-btn-primary yc-btn-lg">"Start your 2027"</a>
+                            <a href="/Sign-In.rs" class="yc-btn yc-btn-lg yc-btn-ghost">"Sign in →"</a>
                         </div>
                     </section>
 
@@ -463,30 +459,45 @@ pub fn Insights(full: bool) -> impl IntoView {
     };
 
     view! {
-        <Card>
+        <Card class="yc-insights-panel">
             <div class="yc-card-head">
-                <h2><a href="/Insights.rs">"Insights & next steps"</a></h2>
-                <button class="yc-btn yc-btn-sm" on:click=move |_|reload.update(|n|*n+=1)>"Refresh"</button>
+                <div>
+                    <h2><a href="/Insights.rs">"Insights & next steps"</a></h2>
+                    <p class="yc-subtle yc-mt-1">"Review contextual suggestions, compare plans, and track past decisions."</p>
+                </div>
+                <button type="button" class="yc-btn yc-btn-sm" on:click=move |_| reload.update(|n| *n += 1)>"Refresh"</button>
             </div>
-            <super::planning::Planner full reload essential/>
-            <Show when=move ||full&&!essential.get()>
-                <div class="yc-row" style="flex-wrap:wrap">
-                    <label>"Area "
-                        <select on:change=move |ev|category.set(event_target_value(&ev))>
+            <div class="yc-insights-sections yc-mt-2">
+                <super::planning::Planner full reload essential/>
+            </div>
+            <Show when=move || full && !essential.get()>
+                <div class="yc-insights-filters yc-mt-3">
+                    <label class="yc-field">
+                        <span>"Area"</span>
+                        <select class="yc-select" on:change=move |ev| category.set(event_target_value(&ev))>
                             <option value="">"All areas"</option>
                             <option>"Goals"</option><option>"Schedule"</option><option>"Finances"</option>
                             <option>"Habits"</option><option>"Wellness"</option>
                         </select>
                     </label>
-                    <label>"Priority "
-                        <select on:change=move |ev|priority.set(event_target_value(&ev))>
+                    <label class="yc-field">
+                        <span>"Priority"</span>
+                        <select class="yc-select" on:change=move |ev| priority.set(event_target_value(&ev))>
                             <option value="">"All priorities"</option>
                             <option>"Action suggested"</option><option>"Heads up"</option><option>"Insight"</option>
                         </select>
                     </label>
                 </div>
             </Show>
-            <p role="status" class="yc-muted">{move ||if state.get().is_empty() && filtered().is_empty() {"No current suggestions match this view."}else{state.get()}}</p>
+            <Show when=move || !state.get().is_empty() || filtered().is_empty()>
+                <div role="status" class="yc-insights-status yc-mt-2">
+                    {move || if state.get().is_empty() && filtered().is_empty() {
+                        "No current suggestions match this view."
+                    } else {
+                        state.get()
+                    }}
+                </div>
+            </Show>
             <div class="yc-stack yc-mt-2" style="gap:12px;overflow-wrap:anywhere">
     <For each=move || filtered() key=|r| r.key.clone() let:rec>
         <div class="yc-home-step">
@@ -590,34 +601,49 @@ pub fn Insights(full: bool) -> impl IntoView {
         </div>
     </For>
             </div>
-            <Show when=move ||full&&!essential.get()>
-                <details class="yc-mt-2">
-                    <summary>"Completed periods"</summary>
-                    <p class="yc-muted">"Snapshots use task completion dates and focus start dates in your saved timezone. Breaks and later edits are excluded. Zero means no qualifying records at review time."</p>
-                    {move ||history.get().reviews.into_iter().map(|r|view!{
-                        <p class="yc-mt-1">{format!("Last {} · {} to {} · {} tasks completed · {} focus minutes",r.period,r.starts_on,r.ends_before.pred_opt().unwrap_or(r.ends_before),r.completed_tasks,r.focus_minutes)}</p>{r.milestones.map(|n|format!("{n} milestones completed"))}
-                    }).collect_view()}
-                </details>
-                <h3 class="yc-mt-2">"Recent history"</h3>
-                {move ||history.get().history.into_iter().filter(|h|matches(&h.payload)).map(|h|view!{
-                    <details class="yc-mt-1">
-                        <summary>{format!("{} · {} · {}",h.generated_at.date_naive(),if h.undone{"undone"}else{&h.status},h.payload.title)}</summary>
-                        <p>{h.payload.observation}</p><p>{h.payload.supporting_data}</p><p>{h.payload.assumptions}</p>
-                        {h.reversible.then(||{
-                            let change=match h.operation.as_deref(){
-                                Some("deadline"|"routine")=>format!("Restore {} to {}",h.result_name.unwrap_or_default(),h.previous_value.unwrap_or_default()),
-                                _=>format!("Remove {} “{}”",h.operation.unwrap_or_default(),h.result_name.unwrap_or_default())
-                            };
-                            view!{
-                                <details><summary>"Undo change"</summary>
-                                    <p>{change}</p>
-                                    <p>"Available for seven days if the record is unchanged and unused."</p>
-                                    <button class="yc-btn yc-btn-sm" on:click=move |_|send_rec_feedback(h.id.clone(),"undo",None)>"Confirm undo"</button>
-                                </details>
-                            }
-                        })}
+            <Show when=move || full && !essential.get()>
+                <div class="yc-insights-history yc-mt-3">
+                    <details>
+                        <summary>"Completed periods"</summary>
+                        <p class="yc-muted yc-mt-1">"Snapshots use task completion dates and focus start dates in your saved timezone. Breaks and later edits are excluded. Zero means no qualifying records at review time."</p>
+                        {move || history.get().reviews.into_iter().map(|r| view! {
+                            <p class="yc-mt-1 yc-num">{format!("Last {} · {} to {} · {} tasks completed · {} focus minutes", r.period, r.starts_on, r.ends_before.pred_opt().unwrap_or(r.ends_before), r.completed_tasks, r.focus_minutes)}</p>
+                            {r.milestones.map(|n| view! { <p class="yc-subtle yc-num">{format!("{n} milestones completed")}</p> })}
+                        }).collect_view()}
                     </details>
-                }).collect_view()}
+                    <h3 class="yc-mt-3">"Recent history"</h3>
+                    <div class="yc-stack yc-mt-2" style="gap:8px">
+                        <Show
+                            when=move || history.get().history.iter().any(|h| matches(&h.payload))
+                            fallback=|| view! {
+                                <div class="yc-insights-status">"No recorded insight history yet."</div>
+                            }
+                        >
+                            {move || history.get().history.into_iter().filter(|h| matches(&h.payload)).map(|h| view! {
+                                <details>
+                                    <summary>{format!("{} · {} · {}", h.generated_at.date_naive(), if h.undone { "undone" } else { &h.status }, h.payload.title)}</summary>
+                                    <p class="yc-mt-1">{h.payload.observation}</p>
+                                    <p class="yc-subtle yc-mt-1">{h.payload.supporting_data}</p>
+                                    <p class="yc-subtle yc-mt-1">{h.payload.assumptions}</p>
+                                    {h.reversible.then(|| {
+                                        let change = match h.operation.as_deref() {
+                                            Some("deadline" | "routine") => format!("Restore {} to {}", h.result_name.unwrap_or_default(), h.previous_value.unwrap_or_default()),
+                                            _ => format!("Remove {} “{}”", h.operation.unwrap_or_default(), h.result_name.unwrap_or_default())
+                                        };
+                                        view! {
+                                            <details class="yc-mt-2">
+                                                <summary>"Undo change"</summary>
+                                                <p class="yc-mt-1">{change}</p>
+                                                <p class="yc-subtle yc-mt-1">"Available for seven days if the record is unchanged and unused."</p>
+                                                <button type="button" class="yc-btn yc-btn-sm yc-mt-2" on:click=move |_| send_rec_feedback(h.id.clone(), "undo", None)>"Confirm undo"</button>
+                                            </details>
+                                        }
+                                    })}
+                                </details>
+                            }).collect_view()}
+                        </Show>
+                    </div>
+                </div>
             </Show>
         </Card>
     }

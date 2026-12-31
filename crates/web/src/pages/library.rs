@@ -316,7 +316,6 @@ pub fn BalanceWheel() -> impl IntoView {
     <p role="status">{message}</p>
     {move ||history.get().into_iter().map(|b|view!{<details><summary>{b.week.to_string()}</summary>
     <p>{AREAS.into_iter().zip(b.ratings).map(|(k,v)|format!("{k} {v}")).collect::<Vec<_>>().join(" · ")}</p><p>{b.intention}</p></details>}).collect_view()}
-    <a href="/Insights.rs">"Weekly reflections in Insights"</a>
     </details>
     </Card>
     }

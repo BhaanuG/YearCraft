@@ -154,7 +154,7 @@ pub fn MountainJourney(
     };
     let sun_cx = move || pal().celestial_x * 8.0;
     let sun_cy = move || pal().celestial_y * 1.8;
-    let h = if compact { "116" } else { "196" };
+    let h = if compact { "152" } else { "200" };
 
     let stars: [(f32, f32, f32); 14] = [
         (72.0, 26.0, 1.3),
@@ -179,7 +179,7 @@ pub fn MountainJourney(
             viewBox="0 0 800 180"
             width="100%"
             height=h
-            preserveAspectRatio="xMidYMax slice"
+            preserveAspectRatio="xMidYMax meet"
             role="img"
             aria-label="Living mountain landscape reflecting time of day and goal ascent"
         >

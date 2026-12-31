@@ -51,7 +51,7 @@ pub fn SignUpPage() -> impl IntoView {
 
     view! {
         <div class="yc-auth-page">
-            <a href="/Home" class="yc-btn yc-btn-sm yc-btn-ghost" style="margin-bottom:12px">"← Back to Home"</a>
+            <a href="/Home.rs" class="yc-btn yc-btn-sm yc-btn-ghost" style="margin-bottom:12px">"← Back to Home"</a>
             <Card>
                 <div class="yc-eyebrow">"Start your 2027"</div>
                 <h1 class="yc-mt-1">"Create your account"</h1>
@@ -73,7 +73,7 @@ pub fn SignUpPage() -> impl IntoView {
                 </form>
                 <p class="yc-subtle yc-mt-3" style="text-align:center">
                     "Already have an account? "
-                    <a href="/Sign-In" style="color:var(--yc-accent);font-weight:600;text-decoration:none">"Sign in"</a>
+                    <a href="/Sign-In.rs" style="color:var(--yc-accent);font-weight:600;text-decoration:none">"Sign in"</a>
                 </p>
             </Card>
         </div>

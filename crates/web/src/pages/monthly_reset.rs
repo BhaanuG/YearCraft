@@ -74,6 +74,24 @@ pub fn MonthlyResetPage() -> impl IntoView {
         });
     };
 
+    let picker_open = RwSignal::new(false);
+    let month_names = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let full_month_names = [
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December",
+    ];
+    let parse_ym = move || -> (i32, u32) {
+        let s = month_key.get();
+        let mut it = s.split('-');
+        let y = it.next().and_then(|v| v.parse::<i32>().ok()).unwrap_or(2026);
+        let m = it.next().and_then(|v| v.parse::<u32>().ok()).unwrap_or(1).clamp(1, 12);
+        (y, m)
+    };
+    let picker_year = RwSignal::new(parse_ym().0);
+
     view! {
         <div class="yc-container yc-container-narrow" style="margin:0 auto">
             <header class="yc-page-head">
@@ -81,7 +99,90 @@ pub fn MonthlyResetPage() -> impl IntoView {
                     <div class="yc-eyebrow">"Guided Reflection"</div>
                     <h1>"Monthly Reset"</h1>
                 </div>
-                <input type="month" class="yc-input" prop:value=month_key on:input=move |ev| set_month_key.set(event_target_value(&ev))/>
+                <div class="yc-mp-wrap">
+                    <button
+                        type="button"
+                        class="yc-mp-trigger"
+                        aria-haspopup="dialog"
+                        aria-expanded=move || picker_open.get().to_string()
+                        on:click=move |_| {
+                            picker_year.set(parse_ym().0);
+                            picker_open.update(|v| *v = !*v);
+                        }
+                    >
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <rect x="3" y="4" width="18" height="18" rx="3"/>
+                            <path d="M16 2v4M8 2v4M3 10h18"/>
+                        </svg>
+                        <span>{move || {
+                            let (y, m) = parse_ym();
+                            format!("{} {y}", full_month_names[(m - 1) as usize])
+                        }}</span>
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M6 9l6 6 6-6"/>
+                        </svg>
+                    </button>
+
+                    <Show when=move || picker_open.get()>
+                        <div class="yc-mp-backdrop" on:click=move |_| picker_open.set(false)></div>
+                        <div class="yc-mp-popover" role="dialog" aria-label="Choose month">
+                            <div class="yc-mp-head">
+                                <button
+                                    type="button"
+                                    class="yc-mp-nav"
+                                    aria-label="Previous year"
+                                    on:click=move |_| picker_year.update(|y| *y -= 1)
+                                >"‹"</button>
+                                <strong class="yc-num">{move || picker_year.get()}</strong>
+                                <button
+                                    type="button"
+                                    class="yc-mp-nav"
+                                    aria-label="Next year"
+                                    on:click=move |_| picker_year.update(|y| *y += 1)
+                                >"›"</button>
+                            </div>
+                            <div class="yc-mp-grid">
+                                {month_names.into_iter().enumerate().map(|(i, label)| {
+                                    let m_num = (i + 1) as u32;
+                                    view! {
+                                        <button
+                                            type="button"
+                                            class=move || {
+                                                let (sel_y, sel_m) = parse_ym();
+                                                if sel_y == picker_year.get() && sel_m == m_num {
+                                                    "yc-mp-month active"
+                                                } else {
+                                                    "yc-mp-month"
+                                                }
+                                            }
+                                            on:click=move |_| {
+                                                let y = picker_year.get_untracked();
+                                                set_month_key.set(format!("{y:04}-{m_num:02}"));
+                                                picker_open.set(false);
+                                            }
+                                        >{label}</button>
+                                    }
+                                }).collect_view()}
+                            </div>
+                            <div class="yc-mp-foot">
+                                <button
+                                    type="button"
+                                    class="yc-btn yc-btn-sm yc-btn-ghost"
+                                    on:click=move |_| {
+                                        let now = chrono::Local::now().format("%Y-%m").to_string();
+                                        set_month_key.set(now);
+                                        picker_open.set(false);
+                                    }
+                                >"This month"</button>
+                                <button
+                                    type="button"
+                                    class="yc-btn yc-btn-sm yc-btn-ghost"
+                                    on:click=move |_| picker_open.set(false)
+                                >"Close"</button>
+                            </div>
+                        </div>
+                    </Show>
+                </div>
             </header>
 
             <Show when=move || summary.get().is_some()>
