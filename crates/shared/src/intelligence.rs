@@ -326,13 +326,24 @@ pub fn generate_recommendations(input: &IntelligenceInput<'_>) -> Vec<Recommenda
 
     // 4. Habits: gentle consistency note (never punitive)
     if input.prefs.habits_enabled && !input.habits.is_empty() {
-        let due = input
+        let mut due = input
             .habits
             .iter()
             .filter(|h| h.needs_checkin())
             .collect::<Vec<_>>();
         let total = due.len();
         if total >= 3 && !input.habits.iter().any(|h| h.completed_today) {
+            let partial = |h: &HabitItem| remaining(h.quantity, h.recorded_target);
+            due.sort_by_key(|h| partial(h).is_none());
+            let h = due[0];
+            let detail = partial(h)
+                .map(|left| {
+                    format!(
+                        " You have {left} {} left against today's recorded target.",
+                        h.recorded_unit.as_deref().unwrap_or("units")
+                    )
+                })
+                .unwrap_or_default();
             recs.push(Recommendation {
                 sources: due.iter().map(|h| h.id).collect(),
                 as_of: Some(input.today),
@@ -343,11 +354,11 @@ pub fn generate_recommendations(input: &IntelligenceInput<'_>) -> Vec<Recommenda
                 ),
                 category: InsightCategory::Habit,
                 urgency: InsightUrgency::Info,
-                title: "Start with one small habit today".into(),
-                observation: format!("{total} scheduled habits are open today."),
+                title: if detail.is_empty() {"Start with one small habit today"} else {"Continue a habit you already started"}.into(),
+                observation: format!("{total} scheduled habits are open today.{detail}"),
                 supporting_data: format!(
-                    "{total} scheduled habits. {} has a target of {} days per week.",
-                    due[0].name, due[0].target_per_week
+                    "{total} scheduled habits. {} has a target of {} days per week. In 28 days, {} completions and {} intentional skips were recorded. Missing entries are unknown.",
+                    h.name,h.target_per_week,h.recent_done,h.recent_skips
                 ),
                 reason: "Small momentum matters more than perfection — pick the easiest one first."
                     .into(),
@@ -401,6 +412,23 @@ pub fn generate_recommendations(input: &IntelligenceInput<'_>) -> Vec<Recommenda
 
     recs.sort_by_key(|a| std::cmp::Reverse(a.urgency));
     recs
+}
+
+fn remaining(done: Option<i32>, target: Option<i32>) -> Option<i32> {
+    let (done, target) = (done?, target?);
+    if done > 0 && target > done {
+        Some(target - done)
+    } else {
+        None
+    }
+}
+
+#[test]
+fn partial_uses_only_recorded_targets() {
+    assert_eq!(remaining(Some(3), Some(8)), Some(5));
+    assert_eq!(remaining(Some(3), None), None);
+    assert_eq!(remaining(None, Some(8)), None);
+    assert_eq!(remaining(Some(9), Some(8)), None);
 }
 
 #[cfg(test)]

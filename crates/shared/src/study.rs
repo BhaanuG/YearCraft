@@ -12,6 +12,8 @@ pub struct StudyQueue {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Topic {
+    #[serde(default)]
+    pub recall: Option<Recall>,
     pub course_id: Option<Uuid>,
     pub id: Uuid,
     pub title: String,
@@ -25,7 +27,7 @@ pub struct Topic {
     pub minutes: i64,
 }
 
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Recall {
     Again,
@@ -53,7 +55,11 @@ impl Topic {
             Recall::Hard => (self.study_stage - 1).max(0),
             Recall::Remembered => (self.study_stage + 1).min(5),
         };
-        let days = [1, 3, 7, 14, 30, 60][stage as usize];
+        let days = if matches!((self.recall, rating), (Some(Recall::Hard), Recall::Hard)) {
+            1
+        } else {
+            [1, 3, 7, 14, 30, 60][stage as usize]
+        };
         let proposed = today.checked_add_days(Days::new(days))?;
         let due = self.study_until.map_or(proposed, |end| end.min(proposed));
         (due > today).then_some((stage, due))
@@ -90,6 +96,7 @@ mod tests {
     fn review_intervals_respect_last_available_day() {
         let d = NaiveDate::from_ymd_opt(2028, 2, 27).unwrap();
         let mut topic = Topic {
+            recall: None,
             course_id: None,
             id: Uuid::nil(),
             title: String::new(),
@@ -109,6 +116,12 @@ mod tests {
         assert_eq!(
             topic.next(d, Recall::Again),
             Some((0, d.succ_opt().unwrap()))
+        );
+        topic.study_stage = 4;
+        topic.recall = Some(Recall::Hard);
+        assert_eq!(
+            topic.next(d, Recall::Hard),
+            Some((3, d.succ_opt().unwrap()))
         );
         topic.study_until = NaiveDate::from_ymd_opt(2028, 2, 29);
         assert_eq!(

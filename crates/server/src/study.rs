@@ -7,7 +7,7 @@ pub async fn queue(pool: &PgPool, owner: Uuid) -> Result<StudyQueue, Error> {
     let topics=sqlx::query_scalar::<_,Json<Topic>>("SELECT to_jsonb(t)||jsonb_build_object('minutes',(
  SELECT coalesce(sum(f.actual_minutes),0) FROM focus_sessions f WHERE f.user_id=$1 AND f.task_id=t.id
  AND f.ended_at BETWEEN f.started_at AND now() AND f.actual_minutes>0 AND f.mode<>'break'))
- FROM tasks t WHERE user_id=$1 AND study_stage IS NOT NULL AND NOT study_closed ORDER BY due_date,title")
+ FROM tasks t WHERE user_id=$1 AND study_stage IS NOT NULL AND NOT study_closed ORDER BY due_date,study_until,CASE recall WHEN 'again' THEN 0 WHEN 'hard' THEN 1 ELSE 2 END,title")
  .bind(owner).fetch_all(pool).await?.into_iter().map(|row|row.0).collect();
     let projects = sqlx::query_as(
         "SELECT id,name FROM projects WHERE user_id=$1 AND NOT archived ORDER BY name",

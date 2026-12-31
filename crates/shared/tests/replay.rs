@@ -117,6 +117,7 @@ fn cash_pressure_before_payday() {
 #[test]
 fn dated_learning_and_feedback() {
     let mut topic = Topic {
+        recall: None,
         course_id: None,
         id: Uuid::nil(),
         title: "Rust".into(),

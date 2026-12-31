@@ -181,6 +181,42 @@ async fn analyse(
         .find(|r| r.category == yearcraft_shared::intelligence::InsightCategory::Wellness)
     {
         sleep.sources = sleep_ids;
+        let pairs = sqlx::query_as::<_,(Uuid,Uuid,Option<Decimal>,Option<Decimal>,i16,i16,i32,i32)>(
+            "SELECT a.id,b.id,a.sleep_hours,b.sleep_hours,a.water_glasses,b.water_glasses,a.steps,b.steps
+             FROM health_logs a JOIN health_logs b ON b.user_id=a.user_id AND b.logged_on=a.logged_on+7
+             WHERE a.user_id=$1 AND b.logged_on BETWEEN $2::date-6 AND $2")
+            .bind(user_id).bind(today).fetch_all(pool).await?;
+        let mut comparisons = Vec::new();
+        for (name, values) in [
+            (
+                "sleep hours",
+                pairs.iter().map(|p| (p.2, p.3)).collect::<Vec<_>>(),
+            ),
+            (
+                "water glasses",
+                pairs
+                    .iter()
+                    .map(|p| (Some(p.4.into()), Some(p.5.into())))
+                    .collect(),
+            ),
+            (
+                "steps",
+                pairs
+                    .iter()
+                    .map(|p| (Some(p.6.into()), Some(p.7.into())))
+                    .collect(),
+            ),
+        ] {
+            if let Some(summary) = paired_summary(name, &values) {
+                comparisons.push(summary);
+            }
+        }
+        if !comparisons.is_empty() {
+            sleep.supporting_data.push_str(&format!(" Matched weekdays, previous week to latest seven days (medians): {}. Zero or absent entries excluded because default zeros can be ambiguous. No causal inference.",comparisons.join(", ")));
+            sleep.sources.extend(pairs.iter().flat_map(|p| [p.0, p.1]));
+            sleep.sources.sort_unstable();
+            sleep.sources.dedup();
+        }
     }
     if prefs.finance_enabled {
         crate::cash::history_context(pool, user_id, today, &currency, &mut rows).await?;
@@ -226,6 +262,40 @@ async fn analyse(
         rows.extend(linked);
     }
     Ok(rows)
+}
+
+fn paired_summary(name: &str, values: &[(Option<Decimal>, Option<Decimal>)]) -> Option<String> {
+    let (mut a, mut b): (Vec<_>, Vec<_>) = values
+        .iter()
+        .filter_map(|&(a, b)| Some((a?, b?)))
+        .filter(|&(a, b)| a > Decimal::ZERO && b > Decimal::ZERO)
+        .unzip();
+    let n = a.len();
+    if !(5..=7).contains(&n) {
+        return None;
+    }
+    let median = |v: &mut Vec<Decimal>| {
+        v.sort();
+        (v[(n - 1) / 2] + v[n / 2]) / Decimal::from(2)
+    };
+    Some(format!(
+        "{name} {} to {} ({n} pairs)",
+        median(&mut a),
+        median(&mut b)
+    ))
+}
+
+#[test]
+fn matched_weeks_exclude_defaults_missing_and_outlier_influence() {
+    let pair = (Some(Decimal::from(6)), Some(Decimal::from(7)));
+    let mut days = vec![pair; 4];
+    days.extend([(None, pair.1), (Some(Decimal::ZERO), pair.1)]);
+    assert!(paired_summary("sleep", &days).is_none());
+    days.push((pair.0, Some(Decimal::from(20))));
+    assert_eq!(
+        paired_summary("sleep", &days).unwrap(),
+        "sleep 6 to 7 (5 pairs)"
+    );
 }
 
 pub async fn visible(pool: &PgPool, id: Uuid) -> Result<Vec<Recommendation>, Error> {

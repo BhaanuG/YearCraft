@@ -99,7 +99,7 @@ pub fn Study(goals: ReadSignal<Vec<GoalItem>>, refresh: RwSignal<u32>) -> impl I
        </fieldset></form>
        <p role="status">{message}</p>
        {move ||(queue.with(Option::is_none)&&message.get()!="Loading study tasks…").then(||view!{<button class="yc-btn" on:click=move |_|fetch()>"Retry loading study tasks"</button>})}
-       <p class="yc-subtle">"Intervals are 1, 3, 7, 14, 30 and 60 days. Remembered advances one step, Hard goes back one and Again starts at one day. Reviews start from today and stop at your last review date. These are planning intervals, not a prediction of recall."</p>
+       <p class="yc-subtle">"Intervals are 1, 3, 7, 14, 30 and 60 days. Remembered advances one step, Hard goes back one and Again starts at one day. Two consecutive Hard ratings bring the next review forward to tomorrow. Reviews start from today and stop at your last review date. These are planning intervals, not a prediction of recall."</p>
        {move ||queue.get().map(|q|{
        let today=q.today;
        if q.topics.is_empty(){return view!{<p>"No topics awaiting study or review."</p>}.into_any()}
@@ -111,7 +111,7 @@ pub fn Study(goals: ReadSignal<Vec<GoalItem>>, refresh: RwSignal<u32>) -> impl I
        })).collect_view();
        view!{<article>
        <h3>{t.category}" · "{t.title}</h3>
-       <p>{format!("{when} · {} min focused",t.minutes)}</p>
+       <p>{format!("{when} · {} min of recorded focus",t.minutes)}</p>
        {if t.completed{view!{<div>{choices}
        <button class="yc-btn" disabled=busy on:click=move |_|submit(StudyChange::Finish{id})>"Finish reviews"</button></div>}.into_any()}
        else{view!{<p>{t.due_date.filter(|d|*d<today).map(|_|"If the plan slipped, choose a new date in Today. ")}<a href="/Today.rs">"Open Today"</a></p>}.into_any()}}
@@ -209,9 +209,9 @@ fn Records(
        let history=r.steps.iter().map(|s|{
        let due=s.due_date.map(|d|format!(" · {d} · {}",if s.completed==Some(true){"Done"}else if d<today{"Past due — review in Today"}else{"Open"})).unwrap_or_default();
        let reminder=s.event_date.zip(s.start_time).map(|(d,t)|format!(" · Reminder {d} {t}")).unwrap_or_default();
-       view!{<li>{format!("{} · {}{due}{reminder} · {} min focused",s.recorded_on,s.stage,s.focused)}<p>{s.note.clone()}</p></li>}
+       view!{<li>{format!("{} · {}{due}{reminder} · {} min of recorded focus",s.recorded_on,s.stage,s.focused)}<p>{s.note.clone()}</p></li>}
        }).collect_view();
-       let progress=(r.kind=="Course").then(||format!("{} of {} topics studied · {} completed reviews · {} min focused on topics and reviews",r.studied,r.topics,r.reviews,r.minutes));
+       let progress=(r.kind=="Course").then(||format!("{} of {} topics studied · {} completed reviews · {} min of recorded focus on topics and reviews",r.studied,r.topics,r.reviews,r.minutes));
     view!{<article><h3>{label}</h3>{progress.map(|s|view!{<p>{s}</p>})}<button class="yc-btn" disabled=busy on:click=move |_|{
        reset();kind.set(r.kind.clone());title.set(r.title.clone());token.set(Some(r.id));goal.set(r.goal_id.map(|v|v.to_string()).unwrap_or_default());project.set(r.project_id.map(|v|v.to_string()).unwrap_or_default());active.set(Some(r.clone()));message.set("Choose the next stage in the form above.".into());
        }>{add}</button><ol>{history}</ol></article>}
