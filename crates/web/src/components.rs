@@ -550,6 +550,12 @@ pub fn WellnessCompanion() -> impl IntoView {
     let (prompt_idx, set_prompt_idx) = signal(0usize);
     #[allow(unused_variables)]
     let (character, set_character) = signal("sprout".to_string());
+    #[allow(unused_variables)]
+    let (entrance, set_entrance) = signal("walk_left".to_string());
+    #[allow(unused_variables)]
+    let (custom_img, set_custom_img) = signal(Option::<String>::None);
+    #[allow(unused_variables)]
+    let (custom_path, set_custom_path) = signal(Option::<String>::None);
 
     let prompts = [
         (
@@ -622,6 +628,11 @@ pub fn WellnessCompanion() -> impl IntoView {
                         if let Some(ch) = s.get_item("yc_wellness_character").ok().flatten() {
                             set_character.set(ch);
                         }
+                        if let Some(en) = s.get_item("yc_wellness_entrance").ok().flatten() {
+                            set_entrance.set(en);
+                        }
+                        set_custom_img.set(s.get_item("yc_wellness_custom_img").ok().flatten().filter(|v| !v.is_empty()));
+                        set_custom_path.set(s.get_item("yc_wellness_custom_path").ok().flatten().filter(|v| !v.is_empty()));
                         let _ = s.set_item("yc_wellness_last_ms", &format!("{now:.0}"));
                     }
                     set_prompt_idx.update(|i| *i = (*i + 1) % 5);
@@ -663,6 +674,11 @@ pub fn WellnessCompanion() -> impl IntoView {
                         if let Some(ch) = s.get_item("yc_wellness_character").ok().flatten() {
                             set_character.set(ch);
                         }
+                        if let Some(en) = s.get_item("yc_wellness_entrance").ok().flatten() {
+                            set_entrance.set(en);
+                        }
+                        set_custom_img.set(s.get_item("yc_wellness_custom_img").ok().flatten().filter(|v| !v.is_empty()));
+                        set_custom_path.set(s.get_item("yc_wellness_custom_path").ok().flatten().filter(|v| !v.is_empty()));
                         set_prompt_idx.update(|i| *i = (*i + 1) % 5);
                         set_visible.set(true);
                     }
@@ -733,12 +749,38 @@ pub fn WellnessCompanion() -> impl IntoView {
             <aside
                 class="yc-companion"
                 data-char=move || character.get()
+                data-entrance=move || entrance.get()
                 data-state=move || prompts[prompt_idx.get()].3
+                style=move || {
+                    if let Some(raw) = custom_path.get() {
+                        let mut parts = raw.split('|');
+                        let p1 = parts.next().unwrap_or("-70vw,0vh");
+                        let p2 = parts.next().unwrap_or("-28vw,-12vh");
+                        let mut c1 = p1.split(',');
+                        let mut c2 = p2.split(',');
+                        let x1 = c1.next().unwrap_or("-70vw");
+                        let y1 = c1.next().unwrap_or("0vh");
+                        let x2 = c2.next().unwrap_or("-28vw");
+                        let y2 = c2.next().unwrap_or("-12vh");
+                        format!("--yc-path-x1:{x1};--yc-path-y1:{y1};--yc-path-x2:{x2};--yc-path-y2:{y2};")
+                    } else {
+                        String::new()
+                    }
+                }
                 role="status"
                 aria-live="polite"
             >
                 <div class="yc-companion-avatar" aria-hidden="true">
-                    {move || companion_avatar_svg(&character.get())}
+                    {move || {
+                        if character.get() == "custom" {
+                            if let Some(url) = custom_img.get() {
+                                return view! {
+                                    <img src=url alt="Custom companion" class="yc-companion-custom-img"/>
+                                }.into_any();
+                            }
+                        }
+                        companion_avatar_svg(&character.get()).into_any()
+                    }}
                 </div>
                 <div class="yc-companion-body">
                     <div class="yc-eyebrow">{move || prompts[prompt_idx.get()].0}</div>

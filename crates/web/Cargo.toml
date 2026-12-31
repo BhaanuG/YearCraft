@@ -1,4 +1,4 @@
-[package]
+ns are [package]
 name = "yearcraft-web"
 version.workspace = true
 edition.workspace = true
@@ -26,6 +26,12 @@ web-sys = { version = "0.3", optional = true, features = [
     "Document",
     "Element",
     "HtmlElement",
+    "HtmlInputElement",
+    "FileList",
+    "File",
+    "Blob",
+    "FileReader",
+    "DomRect",
     "CssStyleDeclaration",
     "RequestCredentials",
     "Storage",

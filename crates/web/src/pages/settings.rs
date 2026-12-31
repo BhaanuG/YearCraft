@@ -1097,6 +1097,57 @@ pub fn SettingsPage() -> impl IntoView {
                             "30".to_string()
                         }
                     });
+                    let companion_entrance = RwSignal::new({
+                        #[cfg(feature = "hydrate")]
+                        {
+                            web_sys::window()
+                                .and_then(|w| w.local_storage().ok().flatten())
+                                .and_then(|s| s.get_item("yc_wellness_entrance").ok().flatten())
+                                .unwrap_or_else(|| "walk_left".to_string())
+                        }
+                        #[cfg(not(feature = "hydrate"))]
+                        {
+                            "walk_left".to_string()
+                        }
+                    });
+                    let custom_img_url = RwSignal::new({
+                        #[cfg(feature = "hydrate")]
+                        {
+                            web_sys::window()
+                                .and_then(|w| w.local_storage().ok().flatten())
+                                .and_then(|s| s.get_item("yc_wellness_custom_img").ok().flatten())
+                                .filter(|v| !v.is_empty())
+                        }
+                        #[cfg(not(feature = "hydrate"))]
+                        {
+                            None::<String>
+                        }
+                    });
+                    let custom_name = RwSignal::new({
+                        #[cfg(feature = "hydrate")]
+                        {
+                            web_sys::window()
+                                .and_then(|w| w.local_storage().ok().flatten())
+                                .and_then(|s| s.get_item("yc_wellness_custom_name").ok().flatten())
+                                .filter(|v| !v.trim().is_empty())
+                                .unwrap_or_else(|| "Custom".to_string())
+                        }
+                        #[cfg(not(feature = "hydrate"))]
+                        {
+                            "Custom".to_string()
+                        }
+                    });
+                    let path_start = RwSignal::new((12_i32, 78_i32)); // % inside 100x100 pad
+                    let path_mid = RwSignal::new((48_i32, 34_i32));
+                    let path_step = RwSignal::new(0_u8); // 0 = set start, 1 = set mid curve
+                    let entrances: [(&'static str, &'static str, &'static str); 6] = [
+                        ("walk_left", "Walk from left", "Walks in across the screen, stops, and notifies"),
+                        ("drop_top", "Drop from top", "Drops smoothly from top edge with a soft bounce"),
+                        ("hop_right", "Hop from right", "Hops in playfully from the right side"),
+                        ("float", "Float gently", "Calm rise up from the bottom corner"),
+                        ("pop", "Zoom & pop", "Crisp playful pop-in with slight tilt"),
+                        ("custom_path", "Freehand path", "Follows the exact path you place below"),
+                    ];
                     let characters: [(&'static str, &'static str, &'static str); 8] = [
                         ("sprout", "Sprout", "Calm botanical buddy"),
                         ("rabbit", "Rabbit", "Gentle hopping check-ins"),
@@ -1113,7 +1164,7 @@ pub fn SettingsPage() -> impl IntoView {
                                 <div class="yc-row-between" style="flex-wrap:wrap;gap:10px">
                                     <div>
                                         <h2>"Companion & Reminder Animations"</h2>
-                                        <p class="yc-subtle yc-mt-1">"Choose the character that pops up for water, stretching, eye rest, and breathing reminders."</p>
+                                        <p class="yc-subtle yc-mt-1">"Pick a built-in companion or upload your own private image/GIF/SVG, then choose how it enters the screen before notifying."</p>
                                     </div>
                                     <button
                                         type="button"
@@ -1122,9 +1173,10 @@ pub fn SettingsPage() -> impl IntoView {
                                             #[cfg(feature = "hydrate")]
                                             if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
                                                 let _ = s.set_item("yc_wellness_character", &companion_char.get_untracked());
+                                                let _ = s.set_item("yc_wellness_entrance", &companion_entrance.get_untracked());
                                                 let _ = s.set_item("yc_wellness_preview", "1");
                                             }
-                                            auth.show_toast("Previewing reminder companion...");
+                                            auth.show_toast("Previewing companion entrance...");
                                         }
                                     >"Preview reminder"</button>
                                 </div>
@@ -1157,7 +1209,230 @@ pub fn SettingsPage() -> impl IntoView {
                                             </button>
                                         }
                                     }).collect_view()}
+
+                                    <button
+                                        type="button"
+                                        class=move || if companion_char.get() == "custom" { "yc-char-card active" } else { "yc-char-card" }
+                                        data-char="custom"
+                                        aria-pressed=move || (companion_char.get() == "custom").to_string()
+                                        on:click=move |_| {
+                                            if custom_img_url.get_untracked().is_some() {
+                                                companion_char.set("custom".to_string());
+                                                #[cfg(feature = "hydrate")]
+                                                if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                    let _ = s.set_item("yc_wellness_character", "custom");
+                                                }
+                                                auth.show_toast("Custom companion selected.");
+                                            } else {
+                                                auth.show_toast("Upload an image below first.");
+                                            }
+                                        }
+                                    >
+                                        <div class="yc-char-avatar">
+                                            {move || match custom_img_url.get() {
+                                                Some(url) => view! { <img src=url alt="Custom companion" class="yc-companion-custom-img"/> }.into_any(),
+                                                None => view! {
+                                                    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                                        <path d="M12 5v14M5 12h14"/>
+                                                    </svg>
+                                                }.into_any(),
+                                            }}
+                                        </div>
+                                        <div class="yc-char-meta">
+                                            <strong>{move || custom_name.get()}</strong>
+                                            <span class="yc-subtle">{move || if custom_img_url.get().is_some() { "Your local upload" } else { "Add your own image/GIF" }}</span>
+                                        </div>
+                                    </button>
                                 </div>
+
+                                <div class="yc-custom-upload-box yc-mt-3">
+                                    <div class="yc-row-between" style="flex-wrap:wrap;gap:8px">
+                                        <div>
+                                            <strong style="font-size:0.9rem">"Custom Companion Upload (Local Only)"</strong>
+                                            <p class="yc-subtle" style="font-size:0.78rem">"PNG, JPG, WebP, animated GIF, or SVG (max 1.5 MB). Stored privately in your browser only — never uploaded to the server or GitHub."</p>
+                                        </div>
+                                        <div class="yc-row" style="gap:8px;flex-wrap:wrap">
+                                            <input
+                                                type="text"
+                                                class="yc-input"
+                                                style="width:140px"
+                                                maxlength="24"
+                                                placeholder="Name"
+                                                prop:value=custom_name
+                                                on:input=move |ev| {
+                                                    let n = event_target_value(&ev);
+                                                    custom_name.set(n.clone());
+                                                    #[cfg(feature = "hydrate")]
+                                                    if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                        let _ = s.set_item("yc_wellness_custom_name", &n);
+                                                    }
+                                                }
+                                            />
+                                            <label class="yc-btn yc-btn-sm yc-btn-primary" style="cursor:pointer">
+                                                "Upload image / GIF"
+                                                <input
+                                                    type="file"
+                                                    accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
+                                                    style="display:none"
+                                                    on:change=move |_ev: leptos::ev::Event| {
+                                                        #[cfg(feature = "hydrate")]
+                                                        {
+                                                            use wasm_bindgen::JsCast;
+                                                            let Some(input) = _ev.target().and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok()) else { return; };
+                                                            let Some(files) = input.files() else { return; };
+                                                            let Some(file) = files.get(0) else { return; };
+                                                            if file.size() > 1_572_864.0 {
+                                                                auth.show_toast("Please choose an image smaller than 1.5 MB.");
+                                                                return;
+                                                            }
+                                                            let Ok(reader) = web_sys::FileReader::new() else { return; };
+                                                            let reader_clone = reader.clone();
+                                                            let onload = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(move || {
+                                                                if let Ok(res) = reader_clone.result() {
+                                                                    if let Some(data_url) = res.as_string() {
+                                                                        custom_img_url.set(Some(data_url.clone()));
+                                                                        companion_char.set("custom".to_string());
+                                                                        if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                                            if s.set_item("yc_wellness_custom_img", &data_url).is_ok() {
+                                                                                let _ = s.set_item("yc_wellness_character", "custom");
+                                                                                auth.show_toast("Custom companion saved locally!");
+                                                                            } else {
+                                                                                auth.show_toast("Image too large for browser storage — try a smaller file.");
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            });
+                                                            reader.set_onload(Some(onload.as_ref().unchecked_ref()));
+                                                            let _ = reader.read_as_data_url(&file);
+                                                            onload.forget();
+                                                        }
+                                                    }
+                                                />
+                                            </label>
+                                            <Show when=move || custom_img_url.get().is_some()>
+                                                <button
+                                                    type="button"
+                                                    class="yc-btn yc-btn-sm yc-btn-ghost"
+                                                    on:click=move |_| {
+                                                        custom_img_url.set(None);
+                                                        if companion_char.get_untracked() == "custom" {
+                                                            companion_char.set("sprout".to_string());
+                                                        }
+                                                        #[cfg(feature = "hydrate")]
+                                                        if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                            let _ = s.remove_item("yc_wellness_custom_img");
+                                                            let _ = s.set_item("yc_wellness_character", "sprout");
+                                                        }
+                                                        auth.show_toast("Custom companion removed.");
+                                                    }
+                                                >"Remove"</button>
+                                            </Show>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="yc-eyebrow yc-mt-3">"Screen entrance animation"</div>
+                                <div class="yc-companion-picker yc-mt-1">
+                                    {entrances.into_iter().map(|(id, name, desc)| {
+                                        view! {
+                                            <button
+                                                type="button"
+                                                class=move || if companion_entrance.get() == id { "yc-char-card active" } else { "yc-char-card" }
+                                                aria-pressed=move || (companion_entrance.get() == id).to_string()
+                                                on:click=move |_| {
+                                                    companion_entrance.set(id.to_string());
+                                                    #[cfg(feature = "hydrate")]
+                                                    if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                        let _ = s.set_item("yc_wellness_entrance", id);
+                                                    }
+                                                    auth.show_toast(format!("Entrance set to {name}."));
+                                                }
+                                            >
+                                                <div class="yc-char-meta">
+                                                    <strong>{name}</strong>
+                                                    <span class="yc-subtle">{desc}</span>
+                                                </div>
+                                            </button>
+                                        }
+                                    }).collect_view()}
+                                </div>
+
+                                <Show when=move || companion_entrance.get() == "custom_path">
+                                    <div class="yc-custom-upload-box yc-mt-3">
+                                        <div class="yc-row-between" style="flex-wrap:wrap;gap:8px">
+                                            <div>
+                                                <strong style="font-size:0.9rem">"Freehand Screen Path Designer"</strong>
+                                                <p class="yc-subtle" style="font-size:0.78rem">
+                                                    {move || if path_step.get() == 0 {
+                                                        "Click anywhere on the screen pad below to set the START point."
+                                                    } else {
+                                                        "Now click to set the MID-PATH curve point (the companion ends at bottom-right)."
+                                                    }}
+                                                </p>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                class="yc-btn yc-btn-sm yc-btn-ghost"
+                                                on:click=move |_| {
+                                                    path_start.set((12, 78));
+                                                    path_mid.set((48, 34));
+                                                    path_step.set(0);
+                                                    #[cfg(feature = "hydrate")]
+                                                    if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                        let _ = s.set_item("yc_wellness_custom_path", "-76vw,-12vh|-40vw,-56vh");
+                                                    }
+                                                }
+                                            >"Reset path"</button>
+                                        </div>
+                                        <div
+                                            class="yc-path-pad yc-mt-2"
+                                            role="application"
+                                            aria-label="Click to set companion start and curve point"
+                                            on:click=move |_ev: leptos::ev::MouseEvent| {
+                                                #[cfg(feature = "hydrate")]
+                                                {
+                                                    use wasm_bindgen::JsCast;
+                                                    let Some(el) = _ev.current_target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()) else { return; };
+                                                    let rect = el.get_bounding_client_rect();
+                                                    let px = (((_ev.client_x() as f64 - rect.left()) / rect.width().max(1.0)) * 100.0).round().clamp(4.0, 96.0) as i32;
+                                                    let py = (((_ev.client_y() as f64 - rect.top()) / rect.height().max(1.0)) * 100.0).round().clamp(6.0, 94.0) as i32;
+                                                    if path_step.get_untracked() == 0 {
+                                                        path_start.set((px, py));
+                                                        path_step.set(1);
+                                                    } else {
+                                                        path_mid.set((px, py));
+                                                        path_step.set(0);
+                                                    }
+                                                    let (sx, sy) = path_start.get_untracked();
+                                                    let (mx, my) = path_mid.get_untracked();
+                                                    let raw = format!("{}vw,{}vh|{}vw,{}vh", sx - 88, sy - 86, mx - 88, my - 86);
+                                                    if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                        let _ = s.set_item("yc_wellness_custom_path", &raw);
+                                                        let _ = s.set_item("yc_wellness_entrance", "custom_path");
+                                                    }
+                                                }
+                                            }
+                                        >
+                                            <svg viewBox="0 0 100 100" preserveAspectRatio="none" class="yc-path-svg">
+                                                <path
+                                                    d=move || {
+                                                        let (sx, sy) = path_start.get();
+                                                        let (mx, my) = path_mid.get();
+                                                        format!("M {sx} {sy} Q {mx} {my} 88 86")
+                                                    }
+                                                    fill="none"
+                                                    stroke="var(--yc-accent)"
+                                                    stroke-width="1.6"
+                                                    stroke-dasharray="3 2"
+                                                />
+                                                <circle cx=move || path_start.get().0 cy=move || path_start.get().1 r="3" fill="var(--yc-accent)"/>
+                                                <circle cx=move || path_mid.get().0 cy=move || path_mid.get().1 r="2.6" fill="var(--yc-ink-muted)"/>
+                                                <circle cx="88" cy="86" r="3.2" fill="var(--yc-ink)"/>
+                                            </svg>
+                                        </div>
+                                    </div>
+                                </Show>
 
                                 <div class="yc-cash-grid yc-mt-3">
                                     <div class="yc-field">
