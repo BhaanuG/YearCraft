@@ -3666,4 +3666,16 @@ label:has(> input[type="checkbox"]) {
   .yc-studio-layout {
     grid-template-columns: 1fr;
   }
+}.yc-studio-stage[data-playing="false"] .yc-studio-actor {
+  animation-play-state: paused !important;
+}
+.yc-studio-stage[data-3d="orbit"] .yc-studio-actor,
+.yc-companion[data-3d="orbit"] .yc-companion-avatar {
+  animation: yc3dOrbit var(--yc-anim-speed, 2.4s) ease-in-out infinite;
+}
+@keyframes yc3dOrbit {
+  0%, 100% { transform: scale(var(--yc-anim-scale, 1)) perspective(420px) translateY(0) rotateY(-22deg) rotateX(10deg); }
+  25%      { transform: scale(var(--yc-anim-scale, 1)) perspective(420px) translateY(-10px) rotateY(0deg) rotateX(-8deg); }
+  50%      { transform: scale(var(--yc-anim-scale, 1)) perspective(420px) translateY(0) rotateY(22deg) rotateX(10deg); }
+  75%      { transform: scale(var(--yc-anim-scale, 1)) perspective(420px) translateY(-6px) rotateY(0deg) rotateX(6deg); }
 }

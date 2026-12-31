@@ -1141,6 +1141,7 @@ pub fn SettingsPage() -> impl IntoView {
                     let path_mid = RwSignal::new((48_i32, 34_i32));
                     let path_step = RwSignal::new(0_u8); // 0 = set start, 1 = set mid curve
                     let just_uploaded = RwSignal::new(false);
+                    let studio_playing = RwSignal::new(true);
                     let studio_3d = RwSignal::new({
                         #[cfg(feature = "hydrate")]
                         {
@@ -1505,7 +1506,7 @@ pub fn SettingsPage() -> impl IntoView {
                                     </div>
 
                                     <div class="yc-studio-layout yc-mt-2">
-                                        <div class="yc-studio-stage" data-3d=move || studio_3d.get() style=move || format!(
+                                        <div class="yc-studio-stage" data-playing=move || studio_playing.get().to_string() data-3d=move || studio_3d.get() style=move || format!(
                                             "--yc-anim-speed:{}s;--yc-anim-scale:{};",
                                             2.0 / studio_speed.get().parse::<f32>().unwrap_or(1.0).clamp(0.4, 2.5),
                                             studio_scale.get().parse::<f32>().unwrap_or(1.0).clamp(0.75, 1.5),
@@ -1520,7 +1521,12 @@ pub fn SettingsPage() -> impl IntoView {
                                                     crate::components::companion_avatar_svg(&companion_char.get()).into_any()
                                                 }}
                                             </div>
-                                            <span class="yc-subtle" style="font-size:0.74rem">"Live 3D Stage"</span>
+                                            <button
+                                                type="button"
+                                                class="yc-btn yc-btn-sm yc-btn-ghost"
+                                                style="font-size:0.74rem;padding:2px 10px"
+                                                on:click=move |_| studio_playing.update(|p| *p = !*p)
+                                            >{move || if studio_playing.get() { "Pause" } else { "Play" }}</button>
                                         </div>
 
                                         <div class="yc-stack" style="gap:12px;min-width:0">
@@ -1599,6 +1605,7 @@ pub fn SettingsPage() -> impl IntoView {
                                                         <option value="spin">"3D Coin Spin"</option>
                                                         <option value="flip">"3D Card Flip"</option>
                                                         <option value="sway">"3D Gentle Sway"</option>
+                                                        <option value="orbit">"3D Orbit Bounce"</option>
                                                     </select>
                                                 </label>
                                                 <label class="yc-field">
