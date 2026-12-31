@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: yearcraft-staging
+    runtime: docker
+    branch: p3/workflows
+    plan: free
+    autoDeployTrigger: "off"
+    healthCheckPath: /readyz
+    envVars:
+      - key: APP_ENV
+        value: staging
+      - key: APP_URL
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_URL_UNPOOLED
+        sync: false
+      - key: DATABASE_MAX_CONNECTIONS
+        value: "5"

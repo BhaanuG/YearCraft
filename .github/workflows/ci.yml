@@ -134,6 +134,29 @@ jobs:
             sleep 1
           done
           test "$done_count" = 1
+          kill "$server"
+          wait "$server" || true
+          # Match the image layout without source files or a Cargo.toml.
+          root="$PWD"
+          cd "$RUNNER_TEMP"
+          APP_ENV=staging APP_URL=https://stage.example.test PORT=3011 LEPTOS_SITE_ROOT="$root/target/site" LEPTOS_OUTPUT_NAME=yearcraft-web "$root/target/debug/yearcraft-server" &
+          server=$!
+          curl --fail --retry-connrefused --retry 8 http://127.0.0.1:3011/readyz
+          for asset in yearcraft-web.js yearcraft-web_bg.wasm; do
+            curl -fsS http://127.0.0.1:3011/pkg/$asset | cmp - "$root/target/site/pkg/$asset"
+          done
+          node - <<'JS'
+          const assert=require('node:assert/strict');
+          (async()=>{
+            const response=await fetch('http://127.0.0.1:3011/api/auth/register',{
+              method:'POST',headers:{Origin:'https://stage.example.test','Content-Type':'application/json'},
+              body:JSON.stringify({email:'staging@example.test',password:require('crypto').randomUUID(),display_name:'Synthetic'})
+            });
+            assert(response.ok);
+            const flags=response.headers.get('set-cookie').split(';').slice(1).map(s=>s.trim());
+            for(const flag of ['HttpOnly','Secure','SameSite=Lax'])assert(flags.includes(flag));
+          })().catch(()=>{process.exitCode=1});
+          JS
       - name: Keep synthetic browser verification screenshots
         if: always()
         uses: actions/upload-artifact@v4

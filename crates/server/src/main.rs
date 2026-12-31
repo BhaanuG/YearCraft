@@ -21,14 +21,14 @@ use serde_json::json;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 use yearcraft_web::{shell, App};
 
-async fn wasm_bundle() -> impl IntoResponse {
+async fn wasm_bundle(pkg: std::path::PathBuf) -> impl IntoResponse {
     // `cargo-leptos` outputs `yearcraft-web.wasm`, while `HydrationScripts` requests `yearcraft-web_bg.wasm`.
     let candidates = [
-        std::path::PathBuf::from("target/site/pkg/yearcraft-web.wasm"),
-        std::path::PathBuf::from("target/site/pkg/yearcraft-web_bg.wasm"),
+        pkg.join("yearcraft-web_bg.wasm"),
+        pkg.join("yearcraft-web.wasm"),
     ];
     for path in candidates {
-        if let Ok(bytes) = std::fs::read(&path) {
+        if let Ok(bytes) = tokio::fs::read(&path).await {
             return (
                 axum::http::StatusCode::OK,
                 [
@@ -38,7 +38,7 @@ async fn wasm_bundle() -> impl IntoResponse {
                     ),
                     (
                         header::CACHE_CONTROL,
-                        HeaderValue::from_static("public, max-age=3600"),
+                        HeaderValue::from_static("public, no-cache"),
                     ),
                 ],
                 bytes,
@@ -265,7 +265,12 @@ async fn main() {
             tracing_subscriber::EnvFilter::try_from_default_env()
                 .unwrap_or_else(|_| "info,sqlx=warn,tower_http=warn".into()),
         )
-        .with(tracing_subscriber::fmt::layer())
+        .with(
+            tracing_subscriber::fmt::layer()
+                .json()
+                .with_current_span(false)
+                .with_span_list(false),
+        )
         .init();
 
     let production = security::production();
@@ -560,6 +565,25 @@ async fn main() {
             }
         }
     }
+    if production {
+        if let Ok(root) = std::env::var("LEPTOS_SITE_ROOT") {
+            leptos_options.site_root = root.into();
+        }
+        let port = std::env::var("PORT")
+            .unwrap_or_else(|_| "3000".into())
+            .parse::<std::num::NonZeroU16>()
+            .expect("Invalid PORT");
+        leptos_options.site_addr = ([0, 0, 0, 0], port.get()).into();
+    }
+    let pkg = std::path::Path::new(&*leptos_options.site_root).join("pkg");
+    if production {
+        assert!(
+            pkg.join("yearcraft-web.js").is_file()
+                && (pkg.join("yearcraft-web_bg.wasm").is_file()
+                    || pkg.join("yearcraft-web.wasm").is_file()),
+            "Missing hydration artifacts"
+        );
+    }
     let addr = leptos_options.site_addr;
     let routes = generate_route_list(App);
 
@@ -572,7 +596,10 @@ async fn main() {
         .route("/favicon.svg", get(favicon))
         .route("/favicon.ico", get(favicon))
         .route("/pkg/yearcraft-web.css", get(stylesheet))
-        .route("/pkg/yearcraft-web_bg.wasm", get(wasm_bundle))
+        .route(
+            "/pkg/yearcraft-web_bg.wasm",
+            get(move || wasm_bundle(pkg.clone())),
+        )
         .merge(api_router)
         .leptos_routes(&leptos_options, routes, {
             let leptos_options = leptos_options.clone();
