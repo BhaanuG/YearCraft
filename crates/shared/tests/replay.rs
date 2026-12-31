@@ -2,7 +2,10 @@
 use chrono::NaiveDate;
 use rust_decimal::Decimal as D;
 use uuid::Uuid;
-use yearcraft_shared::accuracy::{monthly, replay, Point};
+use yearcraft_shared::accuracy::{
+    adaptive_beats_baseline, interval_coverage, monthly, replay, scenario_band, EvidenceQuality,
+    Point,
+};
 use yearcraft_shared::{cash::*, intelligence::*, planning, study::*, HabitItem};
 fn date(m: u32, d: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(2028, m, d).unwrap()
@@ -216,4 +219,82 @@ fn checkins_and_sleep_thresholds() {
             expected
         );
     }
+}
+
+#[test]
+fn evidence_quality_scenario_bands_and_interval_coverage() {
+    assert_eq!(
+        EvidenceQuality::from_samples(0),
+        EvidenceQuality::InsufficientData
+    );
+    assert_eq!(
+        EvidenceQuality::from_samples(2),
+        EvidenceQuality::InsufficientData
+    );
+    assert_eq!(
+        EvidenceQuality::from_samples(3),
+        EvidenceQuality::LimitedEvidence
+    );
+    assert_eq!(
+        EvidenceQuality::from_samples(5),
+        EvidenceQuality::LimitedEvidence
+    );
+    assert_eq!(
+        EvidenceQuality::from_samples(6),
+        EvidenceQuality::EstablishedPattern
+    );
+
+    assert!(scenario_band(D::from(1000), &[D::from(-50), D::from(50)]).is_none());
+    let band = scenario_band(D::from(1000), &[D::from(-100), D::from(0), D::from(150)]).unwrap();
+    assert_eq!(
+        (
+            band.conservative,
+            band.expected,
+            band.optimistic,
+            band.evidence
+        ),
+        (
+            D::from(900),
+            D::from(1000),
+            D::from(1150),
+            EvidenceQuality::LimitedEvidence
+        )
+    );
+
+    assert_eq!(interval_coverage(&[]), None);
+    let cov = interval_coverage(&[
+        (D::from(900), D::from(1100), D::from(950)),
+        (D::from(900), D::from(1100), D::from(1150)),
+        (D::from(900), D::from(1100), D::from(1000)),
+    ])
+    .unwrap();
+    assert_eq!(cov.round_dp(2), D::new(6667, 2));
+
+    let base = yearcraft_shared::accuracy::Score {
+        scored: 3,
+        skipped: 0,
+        mae: D::from(20),
+        rmse: D::from(25),
+        bias: D::ZERO,
+        evidence: EvidenceQuality::LimitedEvidence,
+    };
+    let better = yearcraft_shared::accuracy::Score {
+        scored: 3,
+        skipped: 0,
+        mae: D::from(15),
+        rmse: D::from(25),
+        bias: D::ZERO,
+        evidence: EvidenceQuality::LimitedEvidence,
+    };
+    let worse_rmse = yearcraft_shared::accuracy::Score {
+        scored: 3,
+        skipped: 0,
+        mae: D::from(15),
+        rmse: D::from(30),
+        bias: D::ZERO,
+        evidence: EvidenceQuality::LimitedEvidence,
+    };
+    assert!(adaptive_beats_baseline(&better, &base));
+    assert!(!adaptive_beats_baseline(&worse_rmse, &base));
+    assert!(!adaptive_beats_baseline(&base, &base));
 }
