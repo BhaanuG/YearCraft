@@ -12,6 +12,7 @@ pub struct StudyQueue {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Topic {
+    pub course_id: Option<Uuid>,
     pub id: Uuid,
     pub title: String,
     pub category: String,
@@ -63,6 +64,7 @@ impl Topic {
 pub enum StudyChange {
     Log(Entry),
     Start {
+        course_id: Option<Uuid>,
         id: Uuid,
         title: String,
         subject: String,
@@ -88,6 +90,7 @@ mod tests {
     fn review_intervals_respect_last_available_day() {
         let d = NaiveDate::from_ymd_opt(2028, 2, 27).unwrap();
         let mut topic = Topic {
+            course_id: None,
             id: Uuid::nil(),
             title: String::new(),
             category: String::new(),
@@ -122,6 +125,10 @@ mod tests {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Record {
+    pub topics: i64,
+    pub studied: i64,
+    pub reviews: i64,
+    pub minutes: i64,
     pub id: Uuid,
     pub title: String,
     pub kind: String,

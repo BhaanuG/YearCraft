@@ -15,13 +15,20 @@ pub async fn queue(pool: &PgPool, owner: Uuid) -> Result<StudyQueue, Error> {
     .bind(owner)
     .fetch_all(pool)
     .await?;
-    let records=sqlx::query_scalar::<_,Json<yearcraft_shared::study::Record>>("SELECT to_jsonb(r)||jsonb_build_object('steps',(
+    let records=sqlx::query_scalar::<_,Json<yearcraft_shared::study::Record>>("SELECT to_jsonb(r)||totals.data||jsonb_build_object('steps',(
  SELECT jsonb_agg(to_jsonb(s)||jsonb_build_object('due_date',t.due_date,'completed',t.completed,'start_time',e.start_time,'event_date',e.event_date,'focused',(
  SELECT coalesce(sum(actual_minutes),0) FROM focus_sessions WHERE user_id=$1 AND task_id=t.id AND mode<>'break' AND ended_at BETWEEN started_at AND now() AND actual_minutes>0
  )) ORDER BY s.revision DESC) FROM learning_steps s
  LEFT JOIN tasks t ON t.user_id=$1 AND t.id=s.task_id LEFT JOIN calendar_events e ON e.user_id=$1 AND e.id=s.event_id
  WHERE s.user_id=$1 AND s.record_id=r.id))
- FROM learning_records r WHERE r.user_id=$1 ORDER BY r.title,r.id").bind(owner).fetch_all(pool).await?.into_iter().map(|row|row.0).collect();
+ FROM learning_records r CROSS JOIN LATERAL (
+ SELECT jsonb_build_object('topics',count(*) FILTER(WHERE t.recall IS NULL),
+ 'studied',count(*) FILTER(WHERE t.recall IS NULL AND t.completed),
+ 'reviews',count(*) FILTER(WHERE t.recall IS NOT NULL AND t.completed),
+ 'minutes',coalesce(sum((SELECT sum(f.actual_minutes) FROM focus_sessions f
+ WHERE f.user_id=$1 AND f.task_id=t.id AND f.mode<>'break' AND f.actual_minutes>0 AND f.ended_at BETWEEN f.started_at AND now())),0)) data
+ FROM tasks t WHERE t.user_id=$1 AND t.course_id=r.id AND t.study_stage IS NOT NULL
+ ) totals WHERE r.user_id=$1 ORDER BY r.title,r.id").bind(owner).fetch_all(pool).await?.into_iter().map(|row|row.0).collect();
     Ok(StudyQueue {
         today,
         topics,
@@ -66,6 +73,7 @@ pub async fn change(pool: &PgPool, owner: Uuid, input: StudyChange) -> Result<()
 .bind(owner).bind(entry.id).bind(rev).bind(entry.stage).bind(entry.note.trim()).bind(task).bind(event).fetch_one(&mut *tx).await?;
         }
         StudyChange::Start {
+            course_id,
             id,
             title,
             subject,
@@ -83,9 +91,11 @@ pub async fn change(pool: &PgPool, owner: Uuid, input: StudyChange) -> Result<()
             {
                 return Err(Error::RowNotFound);
             }
-            sqlx::query("INSERT INTO tasks(user_id,id,title,category,goal_id,estimate_minutes,due_date,study_until,study_stage)
- SELECT $1,$2,$3,$4,$5,$6,$7,$8,0 WHERE $5::uuid IS NULL OR EXISTS(SELECT FROM goals WHERE user_id=$1 AND id=$5)
- ON CONFLICT DO NOTHING RETURNING id").bind(owner).bind(id).bind(title.trim()).bind(subject.trim()).bind(goal).bind(minutes).bind(date).bind(until).fetch_one(&mut *tx).await?;
+            sqlx::query("INSERT INTO tasks(user_id,id,title,category,goal_id,estimate_minutes,due_date,study_until,study_stage,course_id,project_id)
+ SELECT $1,$2,$3,$4,coalesce($5,c.goal_id),$6,$7,$8,0,c.id,c.project_id
+ FROM (SELECT 1) seed LEFT JOIN learning_records c ON c.user_id=$1 AND c.id=$9 AND c.kind='Course'
+ WHERE ($9::uuid IS NULL OR c.id IS NOT NULL) AND ($5::uuid IS NULL OR EXISTS(SELECT FROM goals WHERE user_id=$1 AND id=$5))
+ ON CONFLICT DO NOTHING RETURNING id").bind(owner).bind(id).bind(title.trim()).bind(subject.trim()).bind(goal).bind(minutes).bind(date).bind(until).bind(course_id).fetch_one(&mut *tx).await?;
         }
         StudyChange::Finish { id } => {
             sqlx::query("UPDATE tasks SET study_closed=true,updated_at=now() WHERE user_id=$1 AND id=$2 AND completed AND study_stage IS NOT NULL AND NOT study_closed RETURNING id").bind(owner).bind(id).fetch_one(&mut *tx).await?;
@@ -102,8 +112,8 @@ pub async fn change(pool: &PgPool, owner: Uuid, input: StudyChange) -> Result<()
             if due != expected {
                 return Err(Error::RowNotFound);
             }
-            sqlx::query("INSERT INTO tasks(user_id,title,category,project_id,goal_id,priority,estimate_minutes,due_date,study_until,study_stage,follows_task,recall)
- SELECT user_id,title,category,project_id,goal_id,priority,estimate_minutes,$3,study_until,$4,id,$5 FROM tasks WHERE user_id=$1 AND id=$2
+            sqlx::query("INSERT INTO tasks(user_id,title,category,project_id,goal_id,priority,estimate_minutes,due_date,study_until,study_stage,follows_task,recall,course_id)
+ SELECT user_id,title,category,project_id,goal_id,priority,estimate_minutes,$3,study_until,$4,id,$5,course_id FROM tasks WHERE user_id=$1 AND id=$2
  ON CONFLICT DO NOTHING RETURNING id").bind(owner).bind(id).bind(due).bind(stage).bind(rating.key()).fetch_one(&mut *tx).await?;
             sqlx::query(
                 "UPDATE tasks SET study_closed=true,updated_at=now() WHERE user_id=$1 AND id=$2",

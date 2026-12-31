@@ -63,3 +63,11 @@ jobs:
           trap 'kill "$server" || true' EXIT
           curl --retry 12 --retry-connrefused --retry-delay 1 --fail http://127.0.0.1:3000/healthz
           NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tests/insights.cjs
+      - name: Keep synthetic browser verification screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: p3-browser
+          path: target/p3-browser/
+          retention-days: 5
+          if-no-files-found: warn

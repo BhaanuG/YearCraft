@@ -1942,7 +1942,7 @@ pub async fn export_account_data(State(state): State<AppState>, headers: HeaderM
         'journal_versions',(SELECT jsonb_agg(j) FROM journal_versions j WHERE user_id=$1),
         'learning_records',(SELECT jsonb_agg(r) FROM learning_records r WHERE user_id=$1),
         'learning_steps',(SELECT jsonb_agg(s) FROM learning_steps s WHERE user_id=$1),
-        'study',(SELECT jsonb_agg(jsonb_build_object('task',id,'stage',study_stage,'until',study_until,'closed',study_closed,'previous',follows_task,'recall',recall)) FROM tasks WHERE user_id=$1 AND study_stage IS NOT NULL),
+        'study',(SELECT jsonb_agg(jsonb_build_object('task',id,'course',course_id,'stage',study_stage,'until',study_until,'closed',study_closed,'previous',follows_task,'recall',recall)) FROM tasks WHERE user_id=$1 AND study_stage IS NOT NULL),
         'habit_history',(SELECT jsonb_agg(l) FROM habit_logs l WHERE user_id=$1),
         'task_templates',(SELECT jsonb_agg(t) FROM task_templates t WHERE user_id=$1),
         'hidden_home',(SELECT hidden_home FROM user_preferences WHERE user_id=$1),
