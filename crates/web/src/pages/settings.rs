@@ -133,7 +133,7 @@ pub fn SettingsPage() -> impl IntoView {
                 }
             });
         }
-    });
+tion     });
     let add_custom_goal = move |name: String, amount: String, unit: String| {
         let name = name.trim().to_string();
         if name.is_empty() {
@@ -1140,6 +1140,7 @@ pub fn SettingsPage() -> impl IntoView {
                     let path_start = RwSignal::new((12_i32, 78_i32)); // % inside 100x100 pad
                     let path_mid = RwSignal::new((48_i32, 34_i32));
                     let path_step = RwSignal::new(0_u8); // 0 = set start, 1 = set mid curve
+                    let just_uploaded = RwSignal::new(false);
                     let entrances: [(&'static str, &'static str, &'static str); 6] = [
                         ("walk_left", "Walk from left", "Walks in across the screen, stops, and notifies"),
                         ("drop_top", "Drop from top", "Drops smoothly from top edge with a soft bounce"),
@@ -1275,7 +1276,14 @@ pub fn SettingsPage() -> impl IntoView {
                                                                     if s.set_item("yc_wellness_custom_img", &data_url).is_ok() {
                                                                         let _ = s.set_item("yc_wellness_character", "custom");
                                                                         let _ = s.set_item("yc_wellness_custom_name", &custom_name.get_untracked());
-                                                                        auth.show_toast("Custom companion saved locally!");
+                                                                        just_uploaded.set(true);
+                                                                        if let Some(el) = web_sys::window()
+                                                                            .and_then(|w| w.document())
+                                                                            .and_then(|d| d.get_element_by_id("yc-entrance-picker"))
+                                                                        {
+                                                                            el.scroll_into_view();
+                                                                        }
+                                                                        auth.show_toast("Image loaded! Now choose how it enters the screen.");
                                                                     } else {
                                                                         auth.show_toast("Image too large for browser storage — try a smaller file.");
                                                                     }
@@ -1292,7 +1300,30 @@ pub fn SettingsPage() -> impl IntoView {
                                     </label>
                                 </div>
 
-                                <div class="yc-eyebrow yc-mt-3">"Screen entrance animation"</div>
+                                <Show when=move || just_uploaded.get()>
+                                    <div class="yc-custom-upload-box yc-mt-3" style="border-color:var(--yc-accent);background:var(--yc-accent-soft)">
+                                        <div class="yc-row-between" style="flex-wrap:wrap;gap:8px">
+                                            <div>
+                                                <strong style="font-size:0.9rem">{move || format!("{} is ready!", custom_name.get())}</strong>
+                                                <p class="yc-subtle" style="font-size:0.8rem">"Pick how it enters the screen below, then click Preview to watch it move."</p>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                class="yc-btn yc-btn-sm yc-btn-primary"
+                                                on:click=move |_| {
+                                                    #[cfg(feature = "hydrate")]
+                                                    if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                        let _ = s.set_item("yc_wellness_character", "custom");
+                                                        let _ = s.set_item("yc_wellness_entrance", &companion_entrance.get_untracked());
+                                                        let _ = s.set_item("yc_wellness_preview", "1");
+                                                    }
+                                                }
+                                            >"Preview now"</button>
+                                        </div>
+                                    </div>
+                                </Show>
+
+                                <div id="yc-entrance-picker" class="yc-eyebrow yc-mt-3">"Screen entrance animation"</div>
                                 <div class="yc-companion-picker yc-mt-1">
                                     {entrances.into_iter().map(|(id, name, desc)| {
                                         view! {
