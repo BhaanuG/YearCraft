@@ -1,6 +1,6 @@
 # YearCraft — Production Implementation Tracker
 
-Last updated: 2026-12-30
+Last updated: 2027-01-01
 
 ## Status Legend
 - `Verified` — Implemented, persisted in Neon PostgreSQL, authorized server-side, tested, and verified.
@@ -212,8 +212,19 @@ Partial habits use the saved daily target. The 28-day counts do not infer misses
 - Unique index `(user_id, category, subject_key, horizon_date)` prevents duplicate predictions and duplicate evaluations.
 - Triggers `trg_forget_disabled_predictions` and `trg_forget_reset_predictions` automatically purge affected prediction rows when global or category consent is withdrawn or when personalization is reset.
 - Wired `crates/server/src/cash.rs::history_context` to persist monthly net cash-flow forecasts (`cash-median3-v1` vs `cash-last-baseline-v1`), compute residual-ordered `conservative / expected / optimistic` `Decimal` scenarios (`HigherIsBetter`), evaluate matured prior closed months with zero future leakage, and surface MAE, RMSE, bias, and `EvidenceQuality` labels directly in recommendation supporting data.
-- Added `maintain_predictions` inside `crates/server/src/insights.rs::process` for bounded 180-day retention, source-goal deletion cleanup, strict horizon-window evaluation (`horizon_date..=horizon_date + 3 days`; later missed horizons marked `expired` instead of fabricating outcomes), lease + consent write guards preventing concurrent worker recreation of revoked predictions, and real pace-based savings forecasts (`savings-pace-v1`: `current_amount + observed_monthly_pace * remaining_months` from recorded `cash_movements` contributions — target kept strictly separate in `assumptions`).
+- Added `maintain_predictions` inside `crates/server/src/insights.rs::process` for bounded 180-day retention, source-goal deletion cleanup, strict horizon-window evaluation (`horizon_date..=horizon_date + 3 days`; later missed horizons marked `expired` instead of fabricating outcomes), lease + consent write guards preventing concurrent worker recreation of revoked predictions, and real pace-based savings forecasts (`savings-pace-v1`: `current_amount + observed_monthly_pace * remaining_months` from recorded `savings_entries` contributions — target kept strictly separate in `assumptions`).
 - Fixed the SQL bind parameter bug in `maintain_predictions` (`j.lease = $3::uuid` instead of `$2::uuid`), extended source-goal deletion cleanup to cover all derived `savings` predictions (not only `pending`), and added ignored disposable-PostgreSQL regression test `savings_prediction_lease_consent_and_deletion`.
 - Standardized signed forecast error convention across all tracked categories: **`signed_error = predicted_value - actual_value`** (positive = over-predicted, negative = under-predicted).
 - Added authenticated **`GET /api/intelligence/predictions`** (`crates/server/src/api.rs`, `main.rs`) returning owner-scoped per-category & per-model `unit` (`currency` vs `minutes`), `MAE`, `RMSE`, `bias`, `evaluated / pending / expired` counts, `evidence_quality`, and latest 50 predictions — including live `effort_results` for `task_effort`.
 - Surfaced **`Prediction accuracy & evidence`** inside **Insights & next steps** (`crates/web/src/pages/home.rs`) with lazy loading, explicit units, model separation, plain-English error convention, and honest insufficient-data messaging.
+
+### Final release acceptance baseline (2027-01-01)
+- **Verified code baseline:** `522e8b8536e9559ca494ff0b11a66c6920e7451b` on `p3/workflows` (PR #2).
+- **Automated CI:** [YearCraft CI 53025429163](https://github.com/BhaanuG/YearCraft/actions/runs/53025429163) (**success**) and [CodeQL Advanced 53025429150](https://github.com/BhaanuG/YearCraft/actions/runs/53025429150) (**success**).
+- **Key fixes verified in this baseline:**
+  - `c0ce314`: Fixed `j.lease = $2::uuid` → `$3::uuid` in `maintain_predictions`, extended goal-deletion cleanup to all `savings` predictions, and added disposable PostgreSQL test `savings_prediction_lease_consent_and_deletion`.
+  - `9dfe704`: Switched savings pace contribution queries from nonexistent `cash_movements` columns to the real `savings_entries` table (and `cash_accounts` setup in test).
+  - `59d8361`: Resolved Clippy `sort_by_key` lint in `crates/web/src/pages/finances.rs`.
+  - `637bfd9` / `65d718e` / `522e8b8`: Fixed card `<legend>` WCAG contrast (`var(--yc-ink-muted)` → `var(--yc-ink)`, 10.98:1–13.51:1 in Fern dark and 11.78:1–13.51:1 in Fern light) and settled CSS transitions/inline env vars in the `Organize tasks` light-theme axe-core regression test.
+- **Honesty boundary:** All accuracy numbers above (`40/40` shared unit tests, `6/6` replay tests) are **synthetic/deterministic reference checks**, not demonstrated real-world user predictive accuracy. Real-world accuracy requires longitudinal outcomes over 90+ days of live use.
+- **Remaining external release gates:** Independent human disposition of PR #2 AES-GCM nonce review (`discussion_r5106093934`), manual PR #2 merge approval, isolated hosted staging authorization (`render.staging.yaml`, zero-cost free tier, `autoDeployTrigger: "off"`), production secrets & `yearcraft_app` role rotation, and physical-device screen-reader/touch checks.
