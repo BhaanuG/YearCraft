@@ -816,6 +816,8 @@ const assert = require('node:assert/strict');
       }
       assert.equal((await page.request.get('/api/intelligence/history')).status(),401);
       if(process.env.RUNNER_TEMP){
+        // Give persistent-profile registration and session checks a fresh auth window.
+        await page.waitForTimeout(61000);
         const profile=require('node:fs').mkdtempSync(require('node:path').join(process.env.RUNNER_TEMP,'yc-restart-'));
         const launch=()=>chromium.launchPersistentContext(profile,{channel:'chrome',headless:true,baseURL:origin});
         let ctx=await launch();
