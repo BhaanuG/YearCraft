@@ -8,14 +8,15 @@ use yearcraft_shared::intelligence::{generate_recommendations, IntelligenceInput
 pub async fn worker(pool: PgPool) {
     loop {
         let delay = match refresh(&pool, None).await {
-            Ok(true) => 1,
-            Ok(false) => 60,
+            // Drain missed work one account at a time, yielding between claims.
+            Ok(true) => 100,
+            Ok(false) => 60_000,
             Err(_) => {
                 tracing::warn!("Intelligence refresh failed, retry scheduled");
-                30
+                30_000
             }
         };
-        tokio::time::sleep(std::time::Duration::from_secs(delay)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
     }
 }
 
@@ -294,6 +295,21 @@ async fn queue_recovery() {
         .unwrap();
     let (a, b) = tokio::join!(refresh(&pool, Some(id)), refresh(&pool, Some(id)));
     assert_ne!(a.unwrap(), b.unwrap());
+    let checkpoint = "SELECT last_success_at FROM intelligence_jobs WHERE user_id=$1";
+    let published = sqlx::query_scalar::<_, DateTime<Utc>>(checkpoint)
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(!refresh(&pool, Some(id)).await.unwrap());
+    assert_eq!(
+        published,
+        sqlx::query_scalar::<_, DateTime<Utc>>(checkpoint)
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    );
     assert_eq!(
         sqlx::query_scalar::<_, i64>(
             "SELECT focus_minutes FROM period_reviews WHERE user_id=$1 AND period='week'"
@@ -310,6 +326,14 @@ async fn queue_recovery() {
         .bind(id).execute(&pool).await.unwrap();
     let (first, second) = tokio::join!(visible(&pool, id), visible(&pool, id));
     assert_eq!(first.unwrap().len(), 1);
+    assert!(
+        sqlx::query_scalar::<_, DateTime<Utc>>(checkpoint)
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+            > published
+    );
     assert_eq!(second.unwrap().len(), 1);
     let quiet = sqlx::query_scalar::<_, bool>(
         "SELECT planning_quiet(h,22,7) FROM unnest(ARRAY[0,6,7,21,22,23]) h ORDER BY h",
