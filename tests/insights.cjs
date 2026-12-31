@@ -4,6 +4,14 @@ const assert = require('node:assert/strict');
 
 (async () => {
   const origin = 'http://127.0.0.1:3000';
+  const audit=async (page,scope)=>{
+    await page.evaluate(require('axe-core').source);
+    const findings=await scope.evaluate(async element=>{
+      const report=await window.axe.run(element,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa']}});
+      return report.violations.map(v=>[v.id,v.nodes.map(n=>n.target)]);
+    });
+    assert.deepEqual(findings,[]);
+  };
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   try {
     const page = await browser.newPage({ baseURL: origin, viewport: {width:390,height:844} });
@@ -416,6 +424,8 @@ const assert = require('node:assert/strict');
       await page.getByLabel('Search private notes').fill('uniqueRainfallLog');
       await page.getByRole('button',{name:'Hidden fieldwork · Garden'}).click();
       const form=page.getByRole('group',{name:'Edit note',exact:true});
+      await page.waitForFunction(()=>document.activeElement?.closest('label')?.textContent.includes('Note title'));
+      await audit(page,form);
       const originalSize=page.viewportSize();
       await page.emulateMedia({reducedMotion:'reduce'});
       for(const [width,height] of [[390,844],[768,1024],[1280,800],[1440,900]]){
@@ -829,6 +839,7 @@ const assert = require('node:assert/strict');
       await page.getByLabel('Delete through').fill(erase.end);
       const confirmErase=page.getByRole('button',{name:'Confirm deletion'});
       assert(await confirmErase.isDisabled());
+      await audit(page,page.getByRole('group',{name:'Choose one category and an inclusive date range'}));
       await page.getByLabel(/Permanently erase Sleep/).check();
       await confirmErase.click();
       await page.getByText('Records affected: 1.',{exact:true}).waitFor();
@@ -877,10 +888,12 @@ const assert = require('node:assert/strict');
           await ctx.setOffline(true);
           await first.getByRole('button',{name:'Save note',exact:true}).click();
           await first.getByText(/Encrypted recovery available/).waitFor();
+          await first.evaluate(prefix=>localStorage.setItem(prefix+'broken','{bad'),pendingKey);
           await ctx.close();
           ctx=await launch();
           const resumed=await openNotes();
           await resumed.getByText(/Recovered an unconfirmed save/).waitFor();
+          await resumed.getByText(/Some local saves could not be read/).waitFor();
           assert.equal(await resumed.getByLabel('Note title').inputValue(),'Survives restart');
           await resumed.getByRole('button',{name:'Out',exact:true}).click();
           await resumed.waitForFunction(prefix=>!Object.keys(localStorage).some(k=>k.startsWith(prefix)),pendingKey);
@@ -890,6 +903,13 @@ const assert = require('node:assert/strict');
           await switched.getByRole('button',{name:'New note',exact:true}).waitFor();
           assert.equal(await switched.getByText(/Recovered an unconfirmed save/).count(),0);
           assert.deepEqual((await (await ctx.request.get('/api/notes')).json()).notes,[]);
+          await switched.getByRole('button',{name:'New note',exact:true}).click();
+          await switched.getByLabel('Note title').fill('Still in editor');
+          await switched.evaluate(()=>{Storage.prototype.setItem=()=>{throw new DOMException('Full','QuotaExceededError')}});
+          await ctx.setOffline(true);
+          await switched.getByRole('button',{name:'Save note',exact:true}).click();
+          await switched.getByText(/Local recovery unavailable/).waitFor();
+          assert.equal(await switched.getByLabel('Note title').inputValue(),'Still in editor');
         }finally{await ctx.close();}
       }
     } catch (error) {

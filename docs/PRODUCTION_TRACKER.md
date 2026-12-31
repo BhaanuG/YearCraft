@@ -148,7 +148,7 @@ Open notes while signed in and online. Each explicit save queues a separately en
 
 
 ### Optional setup and Home visibility
-Migration 33 stores hidden overview sections on the owner's preferences. The optional setup guide links existing goal, working-hours, currency, timezone and consent workflows. Saving choices completes setup without changing consent or adding records. Hiding Journal suppresses the dashboard excerpt. This is a display preference, not an authorization boundary. Shared navigation and companion interfaces are unchanged. Global module hiding remains separate. Browser coverage checks keyboard selection, reload, invalid names and continued explicit private search.
+Migration 33 stores hidden overview sections on the owner's preferences. The optional setup guide links existing goal, working-hours, currency, timezone and consent workflows. Saving choices completes setup without changing consent or adding records. Hiding Journal suppresses the dashboard excerpt. This is a display preference, not an authorization boundary. The approved link filter maps Health to Wellness and preserves shared Today, Home and Settings access. Companion interfaces are unchanged. Browser coverage checks keyboard selection, reload, invalid names and continued explicit private search.
 
 
 ### P3 integration checks

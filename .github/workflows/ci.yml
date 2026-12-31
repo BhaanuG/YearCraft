@@ -60,7 +60,7 @@ jobs:
           cargo build --locked -p yearcraft-web --target wasm32-unknown-unknown --no-default-features --features hydrate
           wasm-bindgen target/wasm32-unknown-unknown/debug/yearcraft_web.wasm --target web --out-name yearcraft-web --out-dir target/site/pkg
           cargo build --locked -p yearcraft-server
-          npm install --prefix "$RUNNER_TEMP/browser" --no-audit --no-fund --ignore-scripts playwright-core@1.52.0
+          npm install --prefix "$RUNNER_TEMP/browser" --no-audit --no-fund --ignore-scripts playwright-core@1.52.0 axe-core@4.10.3
           target/debug/yearcraft-server &
           server=$!
           trap 'kill "$server" || true' EXIT

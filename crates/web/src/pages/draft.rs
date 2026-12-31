@@ -64,22 +64,25 @@ fn decode(key: &[u8; 32], raw: &str) -> Option<Note> {
         .ok()?;
     serde_json::from_slice(&plain).ok()
 }
-pub fn recover(key: &[u8; 32]) -> Vec<(String, Note)> {
+pub fn recover(key: &[u8; 32]) -> (Vec<(String, Note)>, bool) {
+    let mut unreadable = false;
     let mut out = Vec::new();
-    if let Some(note) = legacy()
-        .and_then(|s| s.get_item(LEGACY).ok().flatten())
-        .and_then(|r| decode(key, &r))
-    {
-        out.push((LEGACY.into(), note))
+    let mut read = |id: String, raw: String| match decode(key, &raw) {
+        Some(note) => out.push((id, note)),
+        None => unreadable = true,
+    };
+    if let Some(raw) = legacy().and_then(|s| s.get_item(LEGACY).ok().flatten()) {
+        read(LEGACY.into(), raw)
     }
     if let Some(store) = storage() {
         for id in keys(&store) {
-            if let Ok(Some(raw)) = store.get_item(&id) {
-                if let Some(note) = decode(key, &raw) {
-                    out.push((id, note))
-                }
-            }
+            read(
+                id.clone(),
+                store.get_item(&id).ok().flatten().unwrap_or_default(),
+            );
         }
+    } else {
+        unreadable = true;
     }
-    out
+    (out, unreadable)
 }

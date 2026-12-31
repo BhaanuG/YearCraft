@@ -170,6 +170,14 @@ fn Notes() -> impl IntoView {
     use yearcraft_shared::Note;
     let auth = expect_context::<AuthState>();
     let rows = RwSignal::new(Vec::<Note>::new());
+    let unreadable = RwSignal::new(false);
+    let editor = NodeRef::<leptos::html::Input>::new();
+    #[cfg(feature = "hydrate")]
+    Effect::new(move |_| {
+        if let Some(input) = editor.get() {
+            let _ = input.focus();
+        }
+    });
     let status = RwSignal::new(String::new());
     let busy = RwSignal::new(false);
     let editing = RwSignal::new(None::<(uuid::Uuid, i64)>);
@@ -307,6 +315,7 @@ fn Notes() -> impl IntoView {
     };
     Effect::new(move |_| {
         auth.user_id.track();
+        unreadable.set(false);
         pending.set(Vec::new());
         goals.set(Vec::new());
         projects.set(Vec::new());
@@ -342,7 +351,8 @@ fn Notes() -> impl IntoView {
                     #[cfg(feature = "hydrate")]
                     {
                         key.set(Some(book.key));
-                        let queue = super::draft::recover(&book.key);
+                        let (queue, failed) = super::draft::recover(&book.key);
+                        unreadable.set(failed);
                         if queue.len() == 1 {
                             let (id, n) = queue[0].clone();
                             resume(id, n)
@@ -423,6 +433,7 @@ fn Notes() -> impl IntoView {
     view! {<Card><details><summary>"Private notes"</summary>
        <p>"Notes stay out of general search and recommendations. Save queues an encrypted copy on this browser until confirmed. Reopen notes online in the same session to retry. Signing out or losing your session makes unsynced edits unavailable."</p>
        <p role="status">{status}</p>
+       <Show when=move ||unreadable.get()><p role="alert">"Some local saves could not be read. Storage may be unavailable, damaged or tied to another session. Keep any open edits until saved."</p></Show>
        <Show when=move ||editing.with(Option::is_none)>
        <button class="yc-btn" disabled=busy on:click=load>{move ||if loaded.get(){"Reload notes"}else{"Open notes"}}</button>
        <Show when=move ||loaded.get()>
@@ -450,7 +461,7 @@ fn Notes() -> impl IntoView {
        </Show></Show>
        <Show when=move ||editing.with(Option::is_some)>
        <form on:submit=save><fieldset disabled=busy><legend>"Edit note"</legend>
-       <label class="yc-field"><span>"Note title"</span><input class="yc-input" maxlength="160" required bind:value=title/></label>
+       <label class="yc-field"><span>"Note title"</span><input node_ref=editor class="yc-input" maxlength="160" required bind:value=title/></label>
        <label class="yc-field"><span>"Collection"</span><input class="yc-input" maxlength="60" bind:value=collection/></label>
        <label class="yc-field"><span>"Note goal"</span><select aria-label="Note goal" class="yc-select" bind:value=goal><option value="">"No goal"</option>
     {move ||goals.get().into_iter().map(|(id,label)|view!{<option value=id.to_string() selected=move ||goal.get()==id.to_string()>{label}</option>}).collect_view()}</select></label>
