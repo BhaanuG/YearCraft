@@ -1930,6 +1930,7 @@ pub async fn export_account_data(State(state): State<AppState>, headers: HeaderM
         'books',(SELECT jsonb_agg(b) FROM reading_books b WHERE user_id=$1),
         'balance',(SELECT jsonb_agg(b) FROM balance_weeks b WHERE user_id=$1),
         'appearance',(SELECT to_jsonb(p) FROM user_environment_prefs p WHERE user_id=$1),
+        'note_history',(SELECT jsonb_agg(n.previous) FROM private_note_history n WHERE user_id=$1),
         'private_notes',(SELECT jsonb_agg(n) FROM private_notes n WHERE user_id=$1),
         'health_logs',(SELECT jsonb_agg(h) FROM health_logs h WHERE user_id=$1),
         'daily_moods',(SELECT jsonb_agg(m) FROM daily_moods m WHERE user_id=$1),
@@ -3446,16 +3447,49 @@ pub async fn notes(State(state): State<AppState>, headers: HeaderMap) -> Respons
         Ok(u) => u,
         Err(r) => return r,
     };
-    match sqlx::query_scalar::<_,sqlx::types::Json<yearcraft_shared::Note>>("SELECT to_jsonb(n)-'user_id' FROM private_notes n WHERE user_id=$1 ORDER BY pinned DESC,updated_at DESC").bind(owner).fetch_all(pool).await{
- Ok(rows)=>{
- use sha2::{Digest,Sha256};
- let Some(token)=headers.get(header::COOKIE).and_then(|h|h.to_str().ok()).and_then(extract_session_token) else{return json_error(StatusCode::UNAUTHORIZED,"Sign in again.")};
- // Distinct from both the random session token and its database lookup hash.
- let key:[u8;32]=Sha256::new().chain_update(b"yearcraft/note-draft/v1/").chain_update(token.as_bytes()).finalize().into();
- ([("cache-control","private, no-store")],Json(yearcraft_shared::Notebook{owner,key,notes:rows.into_iter().map(|r|r.0).collect()})).into_response()
-},
- Err(_)=>json_error(StatusCode::SERVICE_UNAVAILABLE,"Unable to load notes.")
-}
+    let Ok((goals, projects)) = tokio::try_join!(
+        sqlx::query_as("SELECT id,title FROM goals WHERE user_id=$1 ORDER BY title")
+            .bind(owner)
+            .fetch_all(pool),
+        sqlx::query_as("SELECT id,name FROM projects WHERE user_id=$1 ORDER BY name")
+            .bind(owner)
+            .fetch_all(pool)
+    ) else {
+        return json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Unable to load note links.",
+        );
+    };
+    match note_rows(pool, owner, "", None, None).await {
+        Ok(rows) => {
+            use sha2::{Digest, Sha256};
+            let Some(token) = headers
+                .get(header::COOKIE)
+                .and_then(|h| h.to_str().ok())
+                .and_then(extract_session_token)
+            else {
+                return json_error(StatusCode::UNAUTHORIZED, "Sign in again.");
+            };
+            // Distinct from both the random session token and its database lookup hash.
+            let key: [u8; 32] = Sha256::new()
+                .chain_update(b"yearcraft/note-draft/v1/")
+                .chain_update(token.as_bytes())
+                .finalize()
+                .into();
+            (
+                [("cache-control", "private, no-store")],
+                Json(yearcraft_shared::Notebook {
+                    owner,
+                    key,
+                    notes: rows,
+                    goals,
+                    projects,
+                }),
+            )
+                .into_response()
+        }
+        Err(_) => json_error(StatusCode::SERVICE_UNAVAILABLE, "Unable to load notes."),
+    }
 }
 pub async fn save_note(
     State(state): State<AppState>,
@@ -3488,9 +3522,9 @@ pub async fn save_note(
         );
     }
     let sql = if n.revision == 0 {
-        "INSERT INTO private_notes(user_id,id,title,body,collection,pinned,favorite,archived,revision) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::bigint+1) ON CONFLICT DO NOTHING RETURNING revision"
+        "INSERT INTO private_notes(user_id,id,title,body,collection,pinned,favorite,archived,revision,goal_id,project_id) SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9::bigint+1,$10,$11 WHERE ($10::uuid IS NULL OR EXISTS(SELECT FROM goals WHERE user_id=$1 AND id=$10)) AND ($11::uuid IS NULL OR EXISTS(SELECT FROM projects WHERE user_id=$1 AND id=$11)) ON CONFLICT DO NOTHING RETURNING revision"
     } else {
-        "UPDATE private_notes SET title=$3,body=$4,collection=$5,pinned=$6,favorite=$7,archived=$8,revision=revision+1,updated_at=now() WHERE user_id=$1 AND id=$2 AND revision=$9 RETURNING revision"
+        "UPDATE private_notes SET title=$3,body=$4,collection=$5,pinned=$6,favorite=$7,archived=$8,goal_id=$10,project_id=$11,revision=revision+1,updated_at=now() WHERE user_id=$1 AND id=$2 AND revision=$9 AND ($10::uuid IS NULL OR EXISTS(SELECT FROM goals WHERE user_id=$1 AND id=$10)) AND ($11::uuid IS NULL OR EXISTS(SELECT FROM projects WHERE user_id=$1 AND id=$11)) RETURNING revision"
     };
     match sqlx::query_scalar::<_, i64>(sql)
         .bind(owner)
@@ -3502,6 +3536,8 @@ pub async fn save_note(
         .bind(n.favorite)
         .bind(n.archived)
         .bind(n.revision)
+        .bind(n.goal_id)
+        .bind(n.project_id)
         .fetch_optional(pool)
         .await
     {
@@ -3522,7 +3558,7 @@ pub async fn save_note(
                         && row.collection == n.collection.trim()
                         && row.pinned == n.pinned
                         && row.favorite == n.favorite
-                        && row.archived == n.archived =>
+                        && row.goal_id==n.goal_id && row.project_id==n.project_id && row.archived == n.archived =>
                 {
                     Json(row.revision).into_response()
                 }
@@ -3532,7 +3568,7 @@ pub async fn save_note(
                 ),
                 _ => json_error(
                     StatusCode::CONFLICT,
-                    "The saved note changed. Save as a separate copy or discard your edits.",
+                    "The saved note or its links changed. Check links, save a separate copy or discard edits.",
                 ),
             }
         }
@@ -3568,5 +3604,65 @@ pub async fn configure_home(
     match sqlx::query("UPDATE user_preferences SET hidden_home=$2,onboarding_completed=true,updated_at=now() WHERE user_id=$1 RETURNING user_id").bind(owner).bind(hidden).fetch_one(pool).await{
  Ok(_)=>Json(json!({"ok":true})).into_response(),
  Err(_)=>json_error(StatusCode::SERVICE_UNAVAILABLE,"Home settings could not be saved.")
+ }
+}
+
+async fn note_rows(
+    pool: &sqlx::PgPool,
+    owner: Uuid,
+    term: &str,
+    after: Option<Uuid>,
+    filter: Option<&str>,
+) -> Result<Vec<yearcraft_shared::Note>, sqlx::Error> {
+    Ok(sqlx::query_scalar::<_,sqlx::types::Json<yearcraft_shared::Note>>("SELECT to_jsonb(n)-'user_id' FROM private_notes n
+ WHERE n.user_id=$1 AND ($2::uuid IS NULL OR (n.pinned,n.updated_at,n.id)<(SELECT pinned,updated_at,id FROM private_notes WHERE user_id=$1 AND id=$2))
+ AND ($3='' OR strpos(lower(n.title),lower($3))>0 OR strpos(lower(n.collection),lower($3))>0 OR strpos(lower(n.body),lower($3))>0)
+ AND ($4::text IS NULL OR (n.archived=($4='Archive') AND ($4<>'Favorites' OR n.favorite)))
+ ORDER BY n.pinned DESC,n.updated_at DESC,n.id DESC LIMIT 25")
+ .bind(owner).bind(after).bind(term).bind(filter).fetch_all(pool).await?.into_iter().map(|r|r.0).collect())
+}
+pub async fn note_page(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json((expected, term, after, filter)): Json<(Uuid, String, Option<Uuid>, String)>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, owner) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    if expected != owner
+        || term.chars().count() > 200
+        || !matches!(filter.as_str(), "Active" | "Archive" | "Favorites")
+    {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "Reload notes and check your search.",
+        );
+    }
+    match note_rows(pool, owner, term.trim(), after, Some(&filter)).await {
+        Ok(rows) => ([("cache-control", "private, no-store")], Json(rows)).into_response(),
+        Err(_) => json_error(StatusCode::SERVICE_UNAVAILABLE, "Unable to load notes."),
+    }
+}
+pub async fn note_history(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, owner) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match sqlx::query_scalar::<_,sqlx::types::Json<yearcraft_shared::Note>>("SELECT previous FROM private_note_history WHERE user_id=$1 AND note_id=$2 ORDER BY revision DESC LIMIT 10").bind(owner).bind(id).fetch_all(pool).await{
+ Ok(rows)=>([("cache-control","private, no-store")],Json(rows)).into_response(),
+ Err(_)=>json_error(StatusCode::SERVICE_UNAVAILABLE,"Unable to load note history.")
  }
 }

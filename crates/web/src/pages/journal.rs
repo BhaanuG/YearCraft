@@ -185,6 +185,96 @@ fn Notes() -> impl IntoView {
     #[cfg(feature = "hydrate")]
     let key = RwSignal::new(None::<[u8; 32]>);
     let pending = RwSignal::new(Vec::<(String, Note)>::new());
+    let goals = RwSignal::new(Vec::<(uuid::Uuid, String)>::new());
+    let projects = RwSignal::new(Vec::<(uuid::Uuid, String)>::new());
+    let goal = RwSignal::new(String::new());
+    let project = RwSignal::new(String::new());
+    let history = RwSignal::new(Vec::<Note>::new());
+    let cursor = RwSignal::new(None::<(String, String, uuid::Uuid)>);
+    let fill = move |n: &Note| {
+        goal.set(n.goal_id.map(|v| v.to_string()).unwrap_or_default());
+        project.set(n.project_id.map(|v| v.to_string()).unwrap_or_default());
+        title.set(n.title.clone());
+        body.set(n.body.clone());
+        collection.set(n.collection.clone());
+        favorite.set(n.favorite);
+        pinned.set(n.pinned);
+        archived.set(n.archived);
+    };
+    let page = move |more: bool| {
+        let Some(owner) = auth.user_id.get_untracked() else {
+            return;
+        };
+        let text = query.get_untracked();
+        let which = filter.get_untracked();
+        let last = cursor
+            .get_untracked()
+            .filter(|(t, w, _)| more && *t == text && *w == which)
+            .map(|c| c.2);
+        busy.set(true);
+        api::spawn(async move {
+            let req = (owner, text.clone(), last, which.clone());
+            let response = api::send_json::<_, Vec<Note>>("POST", "/api/notes", &req).await;
+            if busy.try_get_untracked().is_none() || auth.user_id.get_untracked() != Some(owner) {
+                return;
+            }
+            match response {
+                Ok(list) => {
+                    let next = if list.len() == 25 {
+                        Some((text, which, list[24].id))
+                    } else {
+                        None
+                    };
+                    cursor.set(next);
+                    rows.update(|items| {
+                        if last.is_none() {
+                            items.clear()
+                        }
+                        for n in list {
+                            if !items.iter().any(|v| v.id == n.id) {
+                                items.push(n)
+                            }
+                        }
+                    });
+                    status.set("Search updated.".into())
+                }
+                Err(e) => status.set(e),
+            }
+            busy.set(false)
+        })
+    };
+    let revisions = move |_| {
+        let Some((id, rev)) = editing.get_untracked() else {
+            return;
+        };
+        let Some(owner) = auth.user_id.get_untracked() else {
+            return;
+        };
+        busy.set(true);
+        api::spawn(async move {
+            let result = api::get_json::<Vec<Note>>(&format!("/api/notes/{id}/history")).await;
+            if editing.try_get_untracked() != Some(Some((id, rev)))
+                || auth.user_id.get_untracked() != Some(owner)
+            {
+                return;
+            }
+            match result {
+                Ok(list) => {
+                    status.set(
+                        if list.is_empty() {
+                            "No earlier revisions."
+                        } else {
+                            "Preview an earlier revision before saving."
+                        }
+                        .into(),
+                    );
+                    history.set(list)
+                }
+                Err(e) => status.set(e),
+            }
+            busy.set(false)
+        })
+    };
     let selected = RwSignal::new(None::<String>);
     let discard = move || {
         if let Some(id) = selected.get_untracked() {
@@ -196,12 +286,7 @@ fn Notes() -> impl IntoView {
     };
     let resume = move |id: String, n: Note| {
         selected.set(Some(id));
-        title.set(n.title);
-        body.set(n.body);
-        collection.set(n.collection);
-        favorite.set(n.favorite);
-        pinned.set(n.pinned);
-        archived.set(n.archived);
+        fill(&n);
         editing.set(Some((n.id, n.revision)));
         status.set(
             "Recovered an unconfirmed save. Review it and save again, or discard edits.".into(),
@@ -209,6 +294,9 @@ fn Notes() -> impl IntoView {
     };
     let close = move || {
         selected.set(None);
+        history.set(Vec::new());
+        goal.set(String::new());
+        project.set(String::new());
         editing.set(None);
         title.set(String::new());
         body.set(String::new());
@@ -220,6 +308,9 @@ fn Notes() -> impl IntoView {
     Effect::new(move |_| {
         auth.user_id.track();
         pending.set(Vec::new());
+        goals.set(Vec::new());
+        projects.set(Vec::new());
+        cursor.set(None);
         close();
         rows.set(Vec::new());
         query.set(String::new());
@@ -242,6 +333,9 @@ fn Notes() -> impl IntoView {
             }
             match response {
                 Ok(book) if book.owner == owner => {
+                    goals.set(book.goals);
+                    projects.set(book.projects);
+                    cursor.set(None);
                     rows.set(book.notes);
                     loaded.set(true);
                     status.set(String::new());
@@ -274,6 +368,8 @@ fn Notes() -> impl IntoView {
             return;
         }
         let mut n = Note {
+            goal_id: goal.get().parse().ok(),
+            project_id: project.get().parse().ok(),
             id,
             revision,
             title: title.get().trim().into(),
@@ -325,43 +421,60 @@ fn Notes() -> impl IntoView {
         })
     };
     view! {<Card><details><summary>"Private notes"</summary>
-    <p>"Notes stay out of general search and recommendations. Save queues an encrypted copy on this browser until confirmed. Reopen notes online in the same session to retry. Signing out or losing your session makes unsynced edits unavailable."</p>
-    <p role="status">{status}</p>
-    <Show when=move ||editing.with(Option::is_none)>
-    <button class="yc-btn" disabled=busy on:click=load>{move ||if loaded.get(){"Reload notes"}else{"Open notes"}}</button>
-    <Show when=move ||loaded.get()>
-    {move ||pending.get().into_iter().map(|(slot,n)|{
-       let label=format!("Review pending save · {}",n.title);
-       view!{<button class="yc-btn" disabled=busy on:click=move |_|resume(slot.clone(),n.clone())>{label}</button>}
+       <p>"Notes stay out of general search and recommendations. Save queues an encrypted copy on this browser until confirmed. Reopen notes online in the same session to retry. Signing out or losing your session makes unsynced edits unavailable."</p>
+       <p role="status">{status}</p>
+       <Show when=move ||editing.with(Option::is_none)>
+       <button class="yc-btn" disabled=busy on:click=load>{move ||if loaded.get(){"Reload notes"}else{"Open notes"}}</button>
+       <Show when=move ||loaded.get()>
+       {move ||pending.get().into_iter().map(|(slot,n)|{
+          let label=format!("Review pending save · {}",n.title);
+          view!{<button class="yc-btn" disabled=busy on:click=move |_|resume(slot.clone(),n.clone())>{label}</button>}
+       }).collect_view()}
+       <button class="yc-btn" disabled=busy on:click=move |_|{editing.set(Some((uuid::Uuid::new_v4(),0)));status.set(String::new())}>"New note"</button>
+       <label>"Search private notes"<input maxlength="200" disabled=busy type="search" class="yc-input" bind:value=query/></label>
+       <p>"Filter loaded notes as you type. Search all notes for older matches."</p>
+    <button class="yc-btn" disabled=busy on:click=move |_|page(false)>"Search all notes"</button>
+    <Show when=move ||cursor.get().is_some_and(|(t,w,_)|t==query.get()&&w==filter.get())>
+    <button class="yc-btn" disabled=busy on:click=move |_|page(true)>"Load more notes"</button></Show>
+       <label>"Show notes"<select disabled=busy aria-label="Show notes" class="yc-select" bind:value=filter><option>"Active"</option><option>"Favorites"</option><option>"Archive"</option></select></label>
+       {move ||{
+       let text=query.get().trim().to_lowercase();let which=filter.get();
+       let items=rows.get().into_iter().filter(|n|n.archived==(which=="Archive")&&(which!="Favorites"||n.favorite)&&[&n.title,&n.body,&n.collection].iter().any(|s|s.to_lowercase().contains(&text))).map(|n|{
+       let label=format!("{}{} · {}",if n.pinned{"Pinned · "}else{""},n.title,n.collection);
+       view!{<li><button type="button" class="yc-btn" disabled=busy on:click=move |_|{
+       fill(&n);status.set(String::new());editing.set(Some((n.id,n.revision)))
+       }>{label}</button></li>}
+       }).collect::<Vec<_>>();
+       if items.is_empty(){view!{<p>"No notes in this view."</p>}.into_any()}else{view!{<ul class="yc-list">{items}</ul>}.into_any()}
+       }}
+       </Show></Show>
+       <Show when=move ||editing.with(Option::is_some)>
+       <form on:submit=save><fieldset disabled=busy><legend>"Edit note"</legend>
+       <label>"Note title"<input class="yc-input" maxlength="160" required bind:value=title/></label>
+       <label>"Collection"<input class="yc-input" maxlength="60" bind:value=collection/></label>
+       <label>"Note goal"<select aria-label="Note goal" class="yc-select" bind:value=goal><option value="">"No goal"</option>
+    {move ||goals.get().into_iter().map(|(id,label)|view!{<option value=id.to_string() selected=move ||goal.get()==id.to_string()>{label}</option>}).collect_view()}</select></label>
+    <label>"Note project"<select aria-label="Note project" class="yc-select" bind:value=project><option value="">"No project"</option>
+    {move ||projects.get().into_iter().map(|(id,label)|view!{<option value=id.to_string() selected=move ||project.get()==id.to_string()>{label}</option>}).collect_view()}</select></label>
+       <label>"Note text"<textarea rows="6" class="yc-input" maxlength="20000" bind:value=body/></label>
+       <label><input type="checkbox" bind:checked=pinned/>"Pin note"</label>
+       <label><input type="checkbox" bind:checked=favorite/>"Favorite note"</label>
+       <label><input type="checkbox" bind:checked=archived/>"Archive note"</label>
+       <Show when=move ||editing.get().is_some_and(|(_,v)|v>0)>
+    <button type="button" class="yc-btn" on:click=revisions>"Earlier note revisions"</button>
+    {move ||history.get().into_iter().map(|n|{
+    let label=format!("Load revision {} into editor",n.revision);
+    view!{<details><summary>{format!("Revision {} · {}",n.revision,n.title)}</summary>
+    <p>{n.body.clone()}</p><p>"Loading replaces unsaved form edits. Only Save note updates the saved record."</p>
+    <button type="button" class="yc-btn" on:click=move |_|{fill(&n);status.set("Earlier revision loaded. Review links before saving.".into())}>{label}</button></details>}
     }).collect_view()}
-    <button class="yc-btn" disabled=busy on:click=move |_|{editing.set(Some((uuid::Uuid::new_v4(),0)));status.set(String::new())}>"New note"</button>
-    <label>"Search private notes"<input type="search" class="yc-input" bind:value=query/></label>
-    <label>"Show notes"<select aria-label="Show notes" class="yc-select" bind:value=filter><option>"Active"</option><option>"Favorites"</option><option>"Archive"</option></select></label>
-    {move ||{
-    let text=query.get().trim().to_lowercase();let which=filter.get();
-    let items=rows.get().into_iter().filter(|n|n.archived==(which=="Archive")&&(which!="Favorites"||n.favorite)&&[&n.title,&n.body,&n.collection].iter().any(|s|s.to_lowercase().contains(&text))).map(|n|{
-    let label=format!("{}{} · {}",if n.pinned{"Pinned · "}else{""},n.title,n.collection);
-    view!{<li><button type="button" class="yc-btn" disabled=busy on:click=move |_|{
-    title.set(n.title.clone());body.set(n.body.clone());collection.set(n.collection.clone());favorite.set(n.favorite);pinned.set(n.pinned);archived.set(n.archived);status.set(String::new());editing.set(Some((n.id,n.revision)))
-    }>{label}</button></li>}
-    }).collect::<Vec<_>>();
-    if items.is_empty(){view!{<p>"No notes in this view."</p>}.into_any()}else{view!{<ul class="yc-list">{items}</ul>}.into_any()}
-    }}
-    </Show></Show>
-    <Show when=move ||editing.with(Option::is_some)>
-    <form on:submit=save><fieldset disabled=busy><legend>"Edit note"</legend>
-    <label>"Note title"<input class="yc-input" maxlength="160" required bind:value=title/></label>
-    <label>"Collection"<input class="yc-input" maxlength="60" bind:value=collection/></label>
-    <label>"Note text"<textarea rows="6" class="yc-input" maxlength="20000" bind:value=body/></label>
-    <label><input type="checkbox" bind:checked=pinned/>"Pin note"</label>
-    <label><input type="checkbox" bind:checked=favorite/>"Favorite note"</label>
-    <label><input type="checkbox" bind:checked=archived/>"Archive note"</label>
-    <button class="yc-btn">"Save note"</button>
-    <Show when=move ||selected.with(Option::is_some)>
-    <button type="button" class="yc-btn" on:click=move |_|{close();status.set("Last attempted save queued. Review pending saves before signing out.".into())}>"Leave queued"</button>
     </Show>
-    <Show when=move ||editing.get().is_some_and(|(_,v)|v>0)>
-    <button type="button" class="yc-btn" on:click=move |_|{editing.set(Some((uuid::Uuid::new_v4(),0)));status.set("Save to create a separate copy.".into())}>"Keep as a new note"</button></Show>
-    <button class="yc-btn" type="button" on:click=move |_|{discard();close();status.set(String::new())}>"Discard edits"</button>
-    </fieldset></form></Show></details></Card>}
+       <button class="yc-btn">"Save note"</button>
+       <Show when=move ||selected.with(Option::is_some)>
+       <button type="button" class="yc-btn" on:click=move |_|{close();status.set("Last attempted save queued. Review pending saves before signing out.".into())}>"Leave queued"</button>
+       </Show>
+       <Show when=move ||editing.get().is_some_and(|(_,v)|v>0)>
+       <button type="button" class="yc-btn" on:click=move |_|{editing.set(Some((uuid::Uuid::new_v4(),0)));status.set("Save to create a separate copy.".into())}>"Keep as a new note"</button></Show>
+       <button class="yc-btn" type="button" on:click=move |_|{discard();close();status.set(String::new())}>"Discard edits"</button>
+       </fieldset></form></Show></details></Card>}
 }

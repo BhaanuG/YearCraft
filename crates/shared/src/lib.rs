@@ -857,12 +857,16 @@ pub const HOME_SECTIONS: [&str; 8] = [
 ];
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Notebook {
+    pub goals: Vec<(uuid::Uuid, String)>,
+    pub projects: Vec<(uuid::Uuid, String)>,
     pub owner: uuid::Uuid,
     pub key: [u8; 32],
     pub notes: Vec<Note>,
 }
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq)]
 pub struct Note {
+    pub goal_id: Option<uuid::Uuid>,
+    pub project_id: Option<uuid::Uuid>,
     pub id: uuid::Uuid,
     pub title: String,
     pub body: String,
