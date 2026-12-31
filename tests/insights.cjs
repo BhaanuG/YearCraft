@@ -4,6 +4,15 @@ const assert = require('node:assert/strict');
 
 (async () => {
   const origin = 'http://127.0.0.1:3000';
+  // Fixture access is restricted to the disposable Actions service.
+  const fixture=(owner,input)=>{
+    assert.equal(process.env.GITHUB_ACTIONS,'true');
+    assert.equal(process.env.DATABASE_URL,'postgres://postgres:local_ci@localhost/postgres');
+    assert.match(owner,/^[a-f0-9-]{36}$/);
+    return require('node:child_process').execFileSync('psql',
+      ['-XqAt','-v','ON_ERROR_STOP=1','-v','owner='+owner,process.env.DATABASE_URL],
+      {input,encoding:'utf8'}).trim();
+  };
   const audit=async (page,scope)=>{
     await page.evaluate(require('axe-core').source);
     const findings=await scope.evaluate(async element=>{
@@ -431,6 +440,8 @@ const assert = require('node:assert/strict');
       for(const [width,height] of [[390,844],[768,1024],[1280,800],[1440,900]]){
         await page.setViewportSize({width,height});
         await form.scrollIntoViewIfNeeded();
+        assert(await form.evaluate(el=>matchMedia('(prefers-reduced-motion: reduce)').matches &&
+          el.getAnimations({subtree:true}).every(a=>a.playState!=='running')));
         const ax=await form.ariaSnapshot();
         for(const name of ['Note title','Note text','Note goal','Note project','Save note','Discard edits'])assert(ax.includes(name),name);
         const bounds=await form.evaluate(el=>({
@@ -840,6 +851,26 @@ const assert = require('node:assert/strict');
       const confirmErase=page.getByRole('button',{name:'Confirm deletion'});
       assert(await confirmErase.isDisabled());
       await audit(page,page.getByRole('group',{name:'Choose one category and an inclusive date range'}));
+      await page.getByLabel('Delete through').fill('2028-02-28');
+      await page.getByLabel(/Permanently erase Sleep/).check();
+      await page.keyboard.press('Tab');
+      assert(await confirmErase.evaluate(el=>document.activeElement===el));
+      await page.keyboard.press('Enter');
+      await page.getByRole('status').filter({hasText:'Choose an end date'}).waitFor();
+      await page.getByLabel('Delete through').fill(erase.end);
+      assert(await confirmErase.isDisabled());
+      assert.equal(fixture(noteOwner,`
+        INSERT INTO period_reviews(user_id,period,starts_on,ends_before,completed_tasks,focus_minutes,reflection)
+          VALUES(:'owner','month','2028-02-01','2028-03-01',0,0,'retain');
+        UPDATE period_reviews SET details='{"Average sleep hours":"6.50","Other":"keep"}'
+          WHERE user_id=:'owner' AND reflection='retain';
+        INSERT INTO insights(user_id,rec_key,category,payload,valid_until)
+          VALUES(:'owner','wellness:fixture','wellness','{}',now()+interval '1 day');
+        INSERT INTO planning_notices(user_id,topic,insight_id)
+          SELECT user_id,'fixture',id FROM insights WHERE user_id=:'owner' AND rec_key='wellness:fixture';
+        UPDATE intelligence_jobs SET lease=gen_random_uuid(),retry_at=now()+interval '1 hour',
+          recommendations='["fixture"]' WHERE user_id=:'owner' RETURNING 1;
+      `),'1');
       await page.getByLabel(/Permanently erase Sleep/).check();
       await confirmErase.click();
       await page.getByText('Records affected: 1.',{exact:true}).waitFor();
@@ -847,6 +878,15 @@ const assert = require('node:assert/strict');
       assert.equal(healthAfter.sleep_hours,null);
       assert.equal(healthAfter.water_glasses,4);
       assert.equal(healthAfter.steps,103);
+      assert.equal(fixture(noteOwner,`
+        SELECT 1 FROM period_reviews WHERE user_id=:'owner' AND reflection='retain'
+          AND details='{"Other":"keep"}'::jsonb
+          AND NOT EXISTS(SELECT FROM insights WHERE user_id=:'owner' AND category='wellness')
+          AND NOT EXISTS(SELECT FROM planning_notices WHERE user_id=:'owner' AND topic='fixture')
+          AND EXISTS(SELECT FROM intelligence_jobs WHERE user_id=:'owner'
+            AND recommendations IS DISTINCT FROM '["fixture"]'::jsonb)
+          AND EXISTS(SELECT FROM daily_moods WHERE user_id=:'owner' AND logged_on='2028-02-29');
+      `),'1');
       assert.equal((await get('/api/health-logs?date=2028-02-28')).sleep_quality,4);
       assert.equal(await (await eraseRequest(page.request,erase)).json(),0);
       const healthLink=page.locator('.yc-nav-link').filter({hasText:'Health'});
@@ -910,6 +950,20 @@ const assert = require('node:assert/strict');
           await switched.getByRole('button',{name:'Save note',exact:true}).click();
           await switched.getByText(/Local recovery unavailable/).waitFor();
           assert.equal(await switched.getByLabel('Note title').inputValue(),'Still in editor');
+          await ctx.setOffline(false);
+          await switched.reload({waitUntil:'domcontentloaded'});
+          const expired=await openNotes();
+          await expired.getByRole('button',{name:'New note',exact:true}).click();
+          await expired.getByLabel('Note title').fill('Expired draft');
+          const previous=(await (await ctx.request.get('/api/notes')).json()).owner;
+          fixture(previous,"UPDATE sessions SET expires_at=now()-interval '1 minute' WHERE user_id=:'owner';");
+          await expired.getByRole('button',{name:'Save note',exact:true}).click();
+          await expired.getByText(/Encrypted recovery available/).waitFor();
+          assert.equal((await ctx.request.get('/api/notes')).status(),401);
+          await register('Fresh');
+          const fresh=await openNotes();
+          await fresh.getByText(/Some local saves could not be read/).waitFor();
+          assert.equal(await fresh.getByText(/Expired draft/).count(),0);
         }finally{await ctx.close();}
       }
     } catch (error) {
