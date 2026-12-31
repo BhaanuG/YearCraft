@@ -111,6 +111,9 @@ jobs:
           curl --retry 12 --retry-connrefused --retry-delay 1 --fail http://127.0.0.1:3000/healthz
           curl --fail http://127.0.0.1:3000/readyz
           NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tests/insights.cjs
+          cargo build --locked --example dialog_fixture --profile wasm-release -p yearcraft-web --target wasm32-unknown-unknown --no-default-features --features hydrate
+          wasm-bindgen target/wasm32-unknown-unknown/wasm-release/examples/dialog_fixture.wasm --target web --out-name dialog --out-dir target/dialog-test
+          NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tests/dialog.cjs
           stat --format='Hydration WASM bytes %s' target/site/pkg/yearcraft-web_bg.wasm
           gzip -c target/site/pkg/yearcraft-web_bg.wasm | wc -c
           node tests/capacity.cjs "$server"

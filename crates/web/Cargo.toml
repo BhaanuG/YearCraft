@@ -6,6 +6,11 @@ edition.workspace = true
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[[example]]
+name = "dialog_fixture"
+crate-type = ["cdylib"]
+required-features = ["hydrate"]
+
 [dependencies]
 aes-gcm = { version="0.11.1", default-features=false, features=["aes","alloc"], optional=true }
 yearcraft-shared.workspace = true
