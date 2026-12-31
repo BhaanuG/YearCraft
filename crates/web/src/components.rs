@@ -964,3 +964,208 @@ pub fn WellnessCompanion() -> impl IntoView {
         </Show>
     }
 }
+
+/// Progressive Web App controls:
+/// - Offline status indicator (distinguishes cached/previously loaded views from live server data)
+/// - Non-disruptive Service Worker update banner (waits for explicit user click so timers/edits aren't lost)
+/// - Clean "Install YearCraft" prompt (native prompt on Chrome/Edge/Samsung + manual hint on iOS Safari;
+///   hidden when already installed or after the user declines)
+#[component]
+pub fn PwaBanner() -> impl IntoView {
+    let is_offline = RwSignal::new(false);
+    let update_ready = RwSignal::new(false);
+    let install_ready = RwSignal::new(false);
+    let ios_hint = RwSignal::new(false);
+    let dismissed = RwSignal::new(false);
+
+    #[cfg(feature = "hydrate")]
+    {
+        use wasm_bindgen::{closure::Closure, JsCast};
+        Effect::new(move |_| {
+            let Some(win) = web_sys::window() else {
+                return;
+            };
+            is_offline.set(!win.navigator().on_line());
+
+            // Respect user's previous decline.
+            let was_declined = win
+                .local_storage()
+                .ok()
+                .flatten()
+                .and_then(|s| s.get_item("yc_install_dismissed").ok().flatten())
+                .map(|v| v == "1")
+                .unwrap_or(false);
+            if was_declined {
+                dismissed.set(true);
+            }
+
+            // Detect already-installed standalone mode.
+            let standalone = win
+                .match_media("(display-mode: standalone)")
+                .ok()
+                .flatten()
+                .map(|m| m.matches())
+                .unwrap_or(false)
+                || js_sys::Reflect::get(&win.navigator(), &"standalone".into())
+                    .ok()
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+
+            if !standalone && !was_declined {
+                if let Ok(prompt) = js_sys::Reflect::get(&win, &"__ycInstallPrompt".into()) {
+                    if !prompt.is_null() && !prompt.is_undefined() {
+                        install_ready.set(true);
+                    }
+                }
+                let ua = win.navigator().user_agent().unwrap_or_default();
+                let is_ios = (ua.contains("iPhone") || ua.contains("iPad") || ua.contains("iPod"))
+                    && !ua.contains("CriOS")
+                    && !ua.contains("FxiOS");
+                if is_ios {
+                    ios_hint.set(true);
+                }
+            }
+
+            if let Ok(waiting) = js_sys::Reflect::get(&win, &"__ycSwWaiting".into()) {
+                if !waiting.is_null() && !waiting.is_undefined() {
+                    update_ready.set(true);
+                }
+            }
+
+            let on_offline = Closure::<dyn FnMut()>::new(move || is_offline.set(true));
+            let on_online = Closure::<dyn FnMut()>::new(move || is_offline.set(false));
+            let on_install_ready = Closure::<dyn FnMut()>::new(move || {
+                if !dismissed.get_untracked() {
+                    install_ready.set(true);
+                }
+            });
+            let on_installed = Closure::<dyn FnMut()>::new(move || {
+                install_ready.set(false);
+                ios_hint.set(false);
+            });
+            let on_sw_update = Closure::<dyn FnMut()>::new(move || update_ready.set(true));
+
+            let _ = win
+                .add_event_listener_with_callback("offline", on_offline.as_ref().unchecked_ref());
+            let _ =
+                win.add_event_listener_with_callback("online", on_online.as_ref().unchecked_ref());
+            let _ = win.add_event_listener_with_callback(
+                "yc-install-ready",
+                on_install_ready.as_ref().unchecked_ref(),
+            );
+            let _ = win.add_event_listener_with_callback(
+                "yc-installed",
+                on_installed.as_ref().unchecked_ref(),
+            );
+            let _ = win.add_event_listener_with_callback(
+                "yc-sw-update",
+                on_sw_update.as_ref().unchecked_ref(),
+            );
+            on_offline.forget();
+            on_online.forget();
+            on_install_ready.forget();
+            on_installed.forget();
+            on_sw_update.forget();
+        });
+    }
+
+    let trigger_install = move |_| {
+        #[cfg(feature = "hydrate")]
+        {
+            if let Some(win) = web_sys::window() {
+                if let Ok(prompt_val) = js_sys::Reflect::get(&win, &"__ycInstallPrompt".into()) {
+                    if let Ok(prompt_fn) = js_sys::Reflect::get(&prompt_val, &"prompt".into()) {
+                        if let Some(f) =
+                            wasm_bindgen::JsCast::dyn_ref::<js_sys::Function>(&prompt_fn)
+                        {
+                            let _ = f.call0(&prompt_val);
+                        }
+                    }
+                    let _ = js_sys::Reflect::set(
+                        &win,
+                        &"__ycInstallPrompt".into(),
+                        &wasm_bindgen::JsValue::NULL,
+                    );
+                }
+            }
+        }
+        install_ready.set(false);
+    };
+
+    let dismiss_install = move |_| {
+        dismissed.set(true);
+        install_ready.set(false);
+        ios_hint.set(false);
+        #[cfg(feature = "hydrate")]
+        if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+            let _ = s.set_item("yc_install_dismissed", "1");
+        }
+    };
+
+    let apply_update = move |_| {
+        #[cfg(feature = "hydrate")]
+        {
+            if let Some(win) = web_sys::window() {
+                if let Ok(waiting) = js_sys::Reflect::get(&win, &"__ycSwWaiting".into()) {
+                    if let Ok(post_msg) = js_sys::Reflect::get(&waiting, &"postMessage".into()) {
+                        if let Some(f) =
+                            wasm_bindgen::JsCast::dyn_ref::<js_sys::Function>(&post_msg)
+                        {
+                            let msg = js_sys::Object::new();
+                            let _ =
+                                js_sys::Reflect::set(&msg, &"type".into(), &"SKIP_WAITING".into());
+                            let _ = f.call1(&waiting, &msg);
+                        }
+                    }
+                }
+                let _ = win.location().reload();
+            }
+        }
+        update_ready.set(false);
+    };
+
+    view! {
+        <Show when=move || is_offline.get()>
+            <div class="yc-offline-pill" role="status" aria-live="polite">
+                "Offline — showing previously loaded data. Changes requiring sync wait until you reconnect."
+            </div>
+        </Show>
+
+        <Show when=move || update_ready.get()>
+            <aside class="yc-pwa-banner" role="status" aria-live="polite">
+                <div>
+                    <strong>"Update ready"</strong>
+                    <span class="yc-subtle">" — reload when you finish any active timer or unsaved edit."</span>
+                </div>
+                <div class="yc-row" style="gap:6px">
+                    <button type="button" class="yc-btn yc-btn-sm yc-btn-primary" on:click=apply_update>"Update now"</button>
+                    <button type="button" class="yc-btn yc-btn-sm yc-btn-ghost" on:click=move |_| update_ready.set(false)>"Later"</button>
+                </div>
+            </aside>
+        </Show>
+
+        <Show when=move || !dismissed.get() && (install_ready.get() || ios_hint.get())>
+            <aside class="yc-pwa-banner" role="region" aria-label="Install YearCraft">
+                <div class="yc-row" style="gap:10px;min-width:0">
+                    <img src="/icons/icon-192.png" alt="" width="32" height="32" style="border-radius:8px;flex-shrink:0"/>
+                    <div style="min-width:0">
+                        <strong>"Install YearCraft"</strong>
+                        <p class="yc-subtle" style="font-size:0.78rem">
+                            {move || if ios_hint.get() && !install_ready.get() {
+                                "On iOS Safari, tap Share → Add to Home Screen for full-screen launch."
+                            } else {
+                                "Launch directly from your home screen or desktop app launcher."
+                            }}
+                        </p>
+                    </div>
+                </div>
+                <div class="yc-row" style="gap:6px;flex-shrink:0">
+                    <Show when=move || install_ready.get()>
+                        <button type="button" class="yc-btn yc-btn-sm yc-btn-primary" on:click=trigger_install>"Install"</button>
+                    </Show>
+                    <button type="button" class="yc-btn yc-btn-sm yc-btn-ghost" on:click=dismiss_install>"Not now"</button>
+                </div>
+            </aside>
+        </Show>
+    }
+}
