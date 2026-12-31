@@ -1140,7 +1140,6 @@ pub fn SettingsPage() -> impl IntoView {
                     let path_start = RwSignal::new((12_i32, 78_i32)); // % inside 100x100 pad
                     let path_mid = RwSignal::new((48_i32, 34_i32));
                     let path_step = RwSignal::new(0_u8); // 0 = set start, 1 = set mid curve
-                    let custom_panel_open = RwSignal::new(false);
                     let entrances: [(&'static str, &'static str, &'static str); 6] = [
                         ("walk_left", "Walk from left", "Walks in across the screen, stops, and notifies"),
                         ("drop_top", "Drop from top", "Drops smoothly from top edge with a soft bounce"),
@@ -1220,22 +1219,10 @@ pub fn SettingsPage() -> impl IntoView {
                                         }
                                     }).collect_view()}
 
-                                    <button
-                                        type="button"
-                                        class=move || if companion_char.get() == "custom" || custom_panel_open.get() { "yc-char-card active" } else { "yc-char-card" }
+                                    <label
+                                        class=move || if companion_char.get() == "custom" { "yc-char-card active" } else { "yc-char-card" }
                                         data-char="custom"
-                                        aria-pressed=move || (companion_char.get() == "custom").to_string()
-                                        on:click=move |_| {
-                                            custom_panel_open.update(|v| *v = !*v);
-                                            if custom_img_url.get_untracked().is_some() {
-                                                companion_char.set("custom".to_string());
-                                                #[cfg(feature = "hydrate")]
-                                                if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
-                                                    let _ = s.set_item("yc_wellness_character", "custom");
-                                                }
-                                                auth.show_toast("Custom companion selected.");
-                                            }
-                                        }
+                                        style="cursor:pointer"
                                     >
                                         <div class="yc-char-avatar">
                                             {move || match custom_img_url.get() {
@@ -1249,99 +1236,61 @@ pub fn SettingsPage() -> impl IntoView {
                                         </div>
                                         <div class="yc-char-meta">
                                             <strong>{move || if custom_img_url.get().is_some() { custom_name.get() } else { "Add custom".to_string() }}</strong>
-                                            <span class="yc-subtle">{move || if custom_img_url.get().is_some() { "Your local upload" } else { "Upload image or GIF" }}</span>
+                                            <span class="yc-subtle">{move || if custom_img_url.get().is_some() { "Click to replace image" } else { "Upload image / GIF" }}</span>
                                         </div>
-                                    </button>
-                                </div>
-
-                                <Show when=move || custom_panel_open.get() || companion_char.get() == "custom">
-                                <div class="yc-custom-upload-box yc-mt-3">
-                                    <div class="yc-row-between" style="flex-wrap:wrap;gap:8px">
-                                        <div>
-                                            <strong style="font-size:0.9rem">"Custom Companion Upload (Local Only)"</strong>
-                                            <p class="yc-subtle" style="font-size:0.78rem">"PNG, JPG, WebP, animated GIF, or SVG (max 1.5 MB). Stored privately in your browser only — never uploaded to the server or GitHub."</p>
-                                        </div>
-                                        <div class="yc-row" style="gap:8px;flex-wrap:wrap">
-                                            <input
-                                                type="text"
-                                                class="yc-input"
-                                                style="width:140px"
-                                                maxlength="24"
-                                                placeholder="Name"
-                                                prop:value=custom_name
-                                                on:input=move |ev| {
-                                                    let n = event_target_value(&ev);
-                                                    custom_name.set(n.clone());
-                                                    #[cfg(feature = "hydrate")]
-                                                    if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
-                                                        let _ = s.set_item("yc_wellness_custom_name", &n);
+                                        <input
+                                            type="file"
+                                            accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
+                                            style="display:none"
+                                            on:change=move |_ev: leptos::ev::Event| {
+                                                #[cfg(feature = "hydrate")]
+                                                {
+                                                    use wasm_bindgen::JsCast;
+                                                    let Some(input) = _ev.target().and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok()) else { return; };
+                                                    let Some(files) = input.files() else { return; };
+                                                    let Some(file) = files.get(0) else { return; };
+                                                    if file.size() > 1_572_864.0 {
+                                                        auth.show_toast("Please choose an image smaller than 1.5 MB.");
+                                                        return;
                                                     }
-                                                }
-                                            />
-                                            <label class="yc-btn yc-btn-sm yc-btn-primary" style="cursor:pointer">
-                                                "Upload image / GIF"
-                                                <input
-                                                    type="file"
-                                                    accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
-                                                    style="display:none"
-                                                    on:change=move |_ev: leptos::ev::Event| {
-                                                        #[cfg(feature = "hydrate")]
-                                                        {
-                                                            use wasm_bindgen::JsCast;
-                                                            let Some(input) = _ev.target().and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok()) else { return; };
-                                                            let Some(files) = input.files() else { return; };
-                                                            let Some(file) = files.get(0) else { return; };
-                                                            if file.size() > 1_572_864.0 {
-                                                                auth.show_toast("Please choose an image smaller than 1.5 MB.");
-                                                                return;
-                                                            }
-                                                            let Ok(reader) = web_sys::FileReader::new() else { return; };
-                                                            let reader_clone = reader.clone();
-                                                            let onload = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(move || {
-                                                                if let Ok(res) = reader_clone.result() {
-                                                                    if let Some(data_url) = res.as_string() {
-                                                                        custom_img_url.set(Some(data_url.clone()));
-                                                                        companion_char.set("custom".to_string());
-                                                                        if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
-                                                                            if s.set_item("yc_wellness_custom_img", &data_url).is_ok() {
-                                                                                let _ = s.set_item("yc_wellness_character", "custom");
-                                                                                auth.show_toast("Custom companion saved locally!");
-                                                                            } else {
-                                                                                auth.show_toast("Image too large for browser storage — try a smaller file.");
-                                                                            }
-                                                                        }
+                                                    let file_name = file.name();
+                                                    let clean_name = file_name
+                                                        .rsplit_once('.')
+                                                        .map(|(stem, _)| stem)
+                                                        .unwrap_or(&file_name)
+                                                        .chars()
+                                                        .take(24)
+                                                        .collect::<String>();
+                                                    if !clean_name.is_empty() {
+                                                        custom_name.set(clean_name.clone());
+                                                    }
+                                                    let Ok(reader) = web_sys::FileReader::new() else { return; };
+                                                    let reader_clone = reader.clone();
+                                                    let onload = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(move || {
+                                                        if let Ok(res) = reader_clone.result() {
+                                                            if let Some(data_url) = res.as_string() {
+                                                                custom_img_url.set(Some(data_url.clone()));
+                                                                companion_char.set("custom".to_string());
+                                                                if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                                    if s.set_item("yc_wellness_custom_img", &data_url).is_ok() {
+                                                                        let _ = s.set_item("yc_wellness_character", "custom");
+                                                                        let _ = s.set_item("yc_wellness_custom_name", &custom_name.get_untracked());
+                                                                        auth.show_toast("Custom companion saved locally!");
+                                                                    } else {
+                                                                        auth.show_toast("Image too large for browser storage — try a smaller file.");
                                                                     }
                                                                 }
-                                                            });
-                                                            reader.set_onload(Some(onload.as_ref().unchecked_ref()));
-                                                            let _ = reader.read_as_data_url(&file);
-                                                            onload.forget();
+                                                            }
                                                         }
-                                                    }
-                                                />
-                                            </label>
-                                            <Show when=move || custom_img_url.get().is_some()>
-                                                <button
-                                                    type="button"
-                                                    class="yc-btn yc-btn-sm yc-btn-ghost"
-                                                    on:click=move |_| {
-                                                        custom_img_url.set(None);
-                                                        if companion_char.get_untracked() == "custom" {
-                                                            companion_char.set("sprout".to_string());
-                                                        }
-                                                        #[cfg(feature = "hydrate")]
-                                                        if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
-                                                            let _ = s.remove_item("yc_wellness_custom_img");
-                                                            let _ = s.set_item("yc_wellness_character", "sprout");
-                                                        }
-                                                        auth.show_toast("Custom companion removed.");
-                                                    }
-                                                >"Remove"</button>
-                                            </Show>
-                                        </div>
-                                    </div>
+                                                    });
+                                                    reader.set_onload(Some(onload.as_ref().unchecked_ref()));
+                                                    let _ = reader.read_as_data_url(&file);
+                                                    onload.forget();
+                                                }
+                                            }
+                                        />
+                                    </label>
                                 </div>
-                                </Show>
 
                                 <div class="yc-eyebrow yc-mt-3">"Screen entrance animation"</div>
                                 <div class="yc-companion-picker yc-mt-1">
