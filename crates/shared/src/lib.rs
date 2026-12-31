@@ -1,5 +1,6 @@
 //! Shared domain models, DTOs, validation, and pure calculations for YearCraft.
 
+pub mod accuracy;
 pub mod calc;
 pub mod cash;
 pub mod planning;

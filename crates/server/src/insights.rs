@@ -183,10 +183,33 @@ async fn analyse(
         sleep.sources = sleep_ids;
     }
     if prefs.finance_enabled {
-        rows.extend(crate::cash::alerts(
-            &crate::cash::book(pool, user_id).await?,
-            &currency,
-        ));
+        crate::cash::history_context(pool, user_id, today, &currency, &mut rows).await?;
+        let book = crate::cash::book(pool, user_id).await?;
+        let forecast = book.forecast(Decimal::ZERO);
+        let debt: Decimal = book.debts.iter().map(|d| d.outstanding).sum();
+        let money = |v| yearcraft_shared::format_money(v, &currency);
+        for r in rows
+            .iter_mut()
+            .filter(|r| r.key.starts_with("fin:deadline:"))
+        {
+            if forecast.opening.is_some() {
+                r.supporting_data.push_str(&format!(" The 30-day low after reserves and scheduled cash flows is {} before new savings.",money(forecast.low)));
+            } else {
+                r.supporting_data
+                    .push_str(" No account balance was recorded. Available cash is unknown.");
+            }
+            if debt > Decimal::ZERO {
+                r.supporting_data.push_str(&format!(" Outstanding principal is {}. Only separately scheduled payments enter the forecast.",money(debt)));
+            }
+            r.sources.extend(
+                book.accounts
+                    .iter()
+                    .map(|a| a.id)
+                    .chain(book.debts.iter().map(|d| d.id))
+                    .chain(book.rules.iter().map(|r| r.id)),
+            );
+        }
+        rows.extend(crate::cash::alerts(&book, &currency));
     }
     if prefs.scheduling_enabled {
         rows.extend(crate::schedule::suggestions(pool, user_id, today).await?);

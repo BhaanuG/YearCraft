@@ -233,6 +233,57 @@ pub async fn save(pool: &PgPool, user: Uuid, change: CashChange) -> Result<(), E
     Ok(())
 }
 
+pub async fn history_context(
+    pool: &PgPool,
+    id: Uuid,
+    today: NaiveDate,
+    currency: &str,
+    rows: &mut [Recommendation],
+) -> Result<(), Error> {
+    if !rows.iter().any(|r| r.key.starts_with("fin:deadline:")) {
+        return Ok(());
+    }
+    let months = sqlx::query_as::<_, (NaiveDate, Decimal, Decimal)>(
+        "SELECT date_trunc('month',occurred_on::timestamp)::date,
+         sum(amount) FILTER(WHERE is_income),sum(amount) FILTER(WHERE NOT is_income)
+         FROM transactions WHERE user_id=$1
+         AND occurred_on>=date_trunc('month',$2::date::timestamp)-interval '6 months'
+         AND occurred_on<date_trunc('month',$2::date::timestamp)
+         GROUP BY 1 HAVING bool_or(is_income) AND bool_or(NOT is_income) ORDER BY 1",
+    )
+    .bind(id)
+    .bind(today)
+    .fetch_all(pool)
+    .await?;
+    let net = months
+        .iter()
+        .map(|(d, i, e)| (*d, Some(*i - *e)))
+        .collect::<Vec<_>>();
+    let context = if let Some(outlook) = yearcraft_shared::accuracy::monthly(&net, today) {
+        let money = |v| format_money(v, currency);
+        let mut values = months.iter().map(|(_, i, e)| *i - *e).collect::<Vec<_>>();
+        values.sort();
+        let method = if outlook.median_won {
+            "three-month median"
+        } else {
+            "last month"
+        };
+        let income = months.iter().map(|m| m.1).min().unwrap_or_default();
+        let high = months.iter().map(|m| m.1).max().unwrap_or_default();
+        let delta = months[5].2 - months[4].2;
+        format!(" Limited evidence from six closed months with both income and expenses. Income ranged from {} to {}. Spending changed by {} in the last month. Net-flow scenarios: low {}, central {} ({method}), high {}. Three prior one-month tests: median absolute-error average {}, last-month baseline {}. Low and high repeat observed extremes, not probability bounds. Do not add these to scheduled flows or treat them as spendable cash.",money(income),money(high),money(delta),money(values[0]),money(outlook.central),money(values[5]),money(outlook.median.mae),money(outlook.last.mae))
+    } else {
+        " Insufficient evidence for scenarios. Six consecutive closed months with recorded income and expenses are required.".into()
+    };
+    for r in rows
+        .iter_mut()
+        .filter(|r| r.key.starts_with("fin:deadline:"))
+    {
+        r.supporting_data.push_str(&context);
+    }
+    Ok(())
+}
+
 pub fn alerts(book: &CashBook, currency: &str) -> Vec<Recommendation> {
     let mut rows = vec![];
     let f = book.forecast(Decimal::ZERO);

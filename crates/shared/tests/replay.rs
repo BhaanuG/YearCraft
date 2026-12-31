@@ -2,53 +2,32 @@
 use chrono::NaiveDate;
 use rust_decimal::Decimal as D;
 use uuid::Uuid;
+use yearcraft_shared::accuracy::{monthly, replay, Point};
 use yearcraft_shared::{cash::*, intelligence::*, planning, study::*, HabitItem};
-type Point = (NaiveDate, Option<D>);
-#[derive(Debug, PartialEq)]
-struct Score {
-    scored: usize,
-    skipped: usize,
-    mae: D,
-    bias: D,
-}
-fn replay(
-    rows: &[Point],
-    max_age: i64,
-    forecast: impl Fn(&[Point], NaiveDate) -> Option<D>,
-) -> Option<Score> {
-    if rows.windows(2).any(|w| w[0].0 >= w[1].0) {
-        return None;
-    }
-    let (mut total, mut absolute, mut scored) = (D::ZERO, D::ZERO, 0usize);
-    for (i, &(day, actual)) in rows.iter().enumerate() {
-        let Some(value) = actual else { continue };
-        let prior = &rows[..i];
-        let Some(last) = prior.iter().rev().find(|r| r.1.is_some()) else {
-            continue;
-        };
-        if (day - last.0).num_days() > max_age {
-            continue;
-        }
-        let Some(predicted) = forecast(prior, day) else {
-            continue;
-        };
-        let error = predicted.checked_sub(value)?;
-        total = total.checked_add(error)?;
-        absolute = absolute.checked_add(error.abs())?;
-        scored += 1;
-    }
-    if scored < 3 {
-        return None;
-    }
-    Some(Score {
-        scored,
-        skipped: rows.len() - scored,
-        mae: absolute / D::from(scored),
-        bias: total / D::from(scored),
-    })
-}
 fn date(m: u32, d: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(2028, m, d).unwrap()
+}
+#[test]
+fn irregular_cash_flow_and_baseline_fallback() {
+    let points = |values: [i32; 6]| {
+        values
+            .into_iter()
+            .enumerate()
+            .map(|(i, v)| (date(i as u32 + 1, 1), Some(D::from(v))))
+            .collect::<Vec<_>>()
+    };
+    let mut rows = points([100, 100, 100, 150, 100, 100]);
+    let result = monthly(&rows, date(7, 10)).unwrap();
+    assert!(result.median_won);
+    assert_eq!(result.median.mae.round_dp(2), D::new(1667, 2));
+    assert_eq!(result.median.rmse.round_dp(2), D::new(2887, 2));
+    assert_eq!(result.last.mae.round_dp(2), D::new(3333, 2));
+    assert!(monthly(&rows, date(8, 1)).is_none());
+    rows[2].1 = None;
+    assert!(monthly(&rows, date(7, 1)).is_none());
+    let rising = monthly(&points([100, 110, 120, 130, 140, 150]), date(7, 1)).unwrap();
+    assert!(!rising.median_won);
+    assert_eq!(rising.central, D::from(150));
 }
 #[test]
 fn monthly_savings_without_future_leakage() {
@@ -75,6 +54,14 @@ fn monthly_savings_without_future_leakage() {
     };
     // Predicted 42000, 51000, 63000. July lacks a fresh baseline.
     let score = replay(&rows, 31, predict).unwrap();
+    assert_eq!(score.rmse.round_dp(2), D::new(129099, 2));
+    assert_eq!(
+        replay(&rows, 31, |past, _| past.last()?.1)
+            .unwrap()
+            .mae
+            .round_dp(2),
+        D::new(1033333, 2)
+    );
     assert_eq!(
         (
             score.scored,

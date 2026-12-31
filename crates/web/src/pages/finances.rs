@@ -455,6 +455,14 @@ pub fn FinancesPage() -> impl IntoView {
                         <div class="yc-subtle yc-num">{format!("Remaining: {}", format_money(res.remaining_needed, &cur))}</div>
                     </div>
                 </div>
+                <p role="status">{if res.is_on_track {
+                    "The planned deposits cover the target under these assumptions.".to_owned()
+                } else {
+                    let extra=format_money(res.required_monthly_contribution-monthly,&cur);
+                    let alternative=res.projected_months_at_current_rate.map(|n|format!(" Alternatively, keep this pace for {n} months in total.")).unwrap_or_default();
+                    format!("If essential costs and other goals are covered, compare an additional {extra} per month.{alternative}")
+                }}</p>
+                <p class="yc-subtle">"Illustration only. Assumes equal deposits, no withdrawals, fees or returns. Check available cash before changing your plan."</p>
             }.into_any()
         }}
     </Card><CashPlanner currency reload/>}
