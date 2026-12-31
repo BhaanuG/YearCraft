@@ -3431,7 +3431,8 @@ label:has(> input[type="checkbox"]) {
 }
 
 /* ---- Finances quick presets & category breakdown ---- */
-.yc-fin-layout {
+.yc-fin-layout,
+.yc-today-grid {
   align-items: start;
 }
 .yc-fin-chips {
