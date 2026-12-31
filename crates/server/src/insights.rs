@@ -129,12 +129,11 @@ async fn maintain_predictions(
     .execute(pool)
     .await?;
 
-    // Remove pending savings predictions if the source goal was deleted or target_date removed.
+    // Remove savings predictions if the source goal was deleted or target_date changed/removed.
     sqlx::query(
         "DELETE FROM intelligence_predictions p
          WHERE p.user_id = $1
            AND p.category = 'savings'
-           AND p.status = 'pending'
            AND NOT EXISTS (
                SELECT 1 FROM savings_goals g
                WHERE g.user_id = $1 AND g.id::text = p.subject_key AND g.target_date = p.horizon_date
@@ -214,7 +213,7 @@ async fn maintain_predictions(
            AND g.target_amount > 0
            AND EXISTS (
                SELECT 1 FROM intelligence_jobs j
-               WHERE j.user_id = $1 AND j.lease = $2::uuid AND j.retry_at > clock_timestamp()
+               WHERE j.user_id = $1 AND j.lease = $3::uuid AND j.retry_at > clock_timestamp()
            )
            AND EXISTS (
                SELECT 1 FROM intelligence_prefs ip
@@ -907,4 +906,117 @@ async fn queue_recovery() {
         assert_eq!(remaining(owner).await.unwrap(), 0);
         assert!(!refresh(&pool, Some(owner)).await.unwrap());
     }
+}
+
+#[tokio::test]
+#[ignore]
+async fn savings_prediction_lease_consent_and_deletion() {
+    assert_eq!(std::env::var("YEARCRAFT_DISPOSABLE_DB").as_deref(), Ok("1"));
+    let pool = db::create_pool(&std::env::var("DATABASE_URL").unwrap(), 5)
+        .await
+        .unwrap();
+    db::run_migrations(&pool).await.unwrap();
+
+    let email = format!("pred-{}@example.com", Uuid::new_v4());
+    let user = db::create_user_with_preferences(&pool, &email, "test-hash", "Pred")
+        .await
+        .unwrap();
+    let uid = user.id;
+    let today = chrono::Utc::now().date_naive();
+    let target_date = today + chrono::Duration::days(60);
+
+    // Enable global + finance intelligence consent.
+    sqlx::query(
+        "INSERT INTO intelligence_prefs(user_id, enabled, finance_enabled)
+         VALUES($1, true, true)
+         ON CONFLICT (user_id) DO UPDATE SET enabled = true, finance_enabled = true",
+    )
+    .bind(uid)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // Seed savings goal (target = 80,000; current = 32,000) and one real contribution (10,000).
+    let goal = db::upsert_primary_savings_goal(
+        &pool,
+        uid,
+        "Laptop",
+        Decimal::from(80_000),
+        Some(Decimal::from(32_000)),
+        Some(target_date),
+        false,
+    )
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO cash_movements(user_id, id, kind, goal_id, amount)
+         VALUES($1, $2, 'contribution', $3, 10000)",
+    )
+    .bind(uid)
+    .bind(Uuid::new_v4())
+    .bind(goal.id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // Create active lease.
+    let active_lease = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO intelligence_jobs(user_id, lease, retry_at)
+         VALUES($1, $2, now() + interval '45 seconds')
+         ON CONFLICT (user_id) DO UPDATE SET lease = $2, retry_at = now() + interval '45 seconds'",
+    )
+    .bind(uid)
+    .bind(active_lease)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // 1. Invalid lease MUST NOT insert any prediction.
+    maintain_predictions(&pool, uid, Uuid::new_v4(), today)
+        .await
+        .unwrap();
+    let count = |owner| {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM intelligence_predictions WHERE user_id = $1 AND category = 'savings'",
+        )
+        .bind(owner)
+        .fetch_one(&pool)
+    };
+    assert_eq!(count(uid).await.unwrap(), 0);
+
+    // 2. Active lease + consent + contribution persists a pace-based forecast (NOT target 80,000).
+    maintain_predictions(&pool, uid, active_lease, today)
+        .await
+        .unwrap();
+    let (model, predicted): (String, Decimal) = sqlx::query_as(
+        "SELECT model_version, predicted_value FROM intelligence_predictions
+         WHERE user_id = $1 AND category = 'savings'",
+    )
+    .bind(uid)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(model, "savings-pace-v1");
+    assert_ne!(predicted, Decimal::from(80_000));
+    assert_eq!(predicted, Decimal::from(52_000));
+
+    // 3. Consent withdrawal purges derived predictions and blocks re-insertion.
+    sqlx::query("UPDATE intelligence_prefs SET finance_enabled = false WHERE user_id = $1")
+        .bind(uid)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count(uid).await.unwrap(), 0);
+    maintain_predictions(&pool, uid, active_lease, today)
+        .await
+        .unwrap();
+    assert_eq!(count(uid).await.unwrap(), 0);
+
+    // 4. Deleting the user cascades cleanly.
+    sqlx::query("DELETE FROM users WHERE id = $1")
+        .bind(uid)
+        .execute(&pool)
+        .await
+        .unwrap();
 }

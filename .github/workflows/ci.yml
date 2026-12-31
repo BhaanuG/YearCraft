@@ -87,6 +87,7 @@ jobs:
           DATABASE_URL: postgres://postgres:local_ci@localhost/postgres
         run: |
           cargo test -p yearcraft-server queue_recovery -- --ignored
+          cargo test -p yearcraft-server savings_prediction_lease_consent_and_deletion -- --ignored
           cargo test --workspace
       - name: Diff whitespace check
         run: git diff --check
