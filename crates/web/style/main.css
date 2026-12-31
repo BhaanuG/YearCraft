@@ -3429,3 +3429,49 @@ label:has(> input[type="checkbox"]) {
     grid-template-columns: 1fr;
   }
 }
+
+/* ---- Finances quick presets & category breakdown ---- */
+.yc-fin-layout {
+  align-items: start;
+}
+.yc-fin-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.yc-fin-chip {
+  appearance: none;
+  border: 1px solid var(--yc-border);
+  background: var(--yc-surface-subtle);
+  color: var(--yc-ink-secondary);
+  border-radius: 999px;
+  padding: 4px 11px;
+  font-size: 0.78rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.yc-fin-chip:hover {
+  border-color: color-mix(in srgb, var(--yc-accent) 50%, var(--yc-border));
+  background: var(--yc-accent-soft);
+  color: var(--yc-accent);
+}
+.yc-fin-cat-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.yc-fin-bar-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--yc-border) 75%, transparent);
+  overflow: hidden;
+}
+.yc-fin-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--yc-accent);
+  transition: width 0.25s ease;
+}

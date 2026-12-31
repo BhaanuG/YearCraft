@@ -237,60 +237,186 @@ pub fn FinancesPage() -> impl IntoView {
     </div>
 
     <div class="yc-fin-layout">
-        <Card>
-            <h2>"Transactions"</h2>
-            <form class="yc-fin-tx-form yc-mt-2" on:submit=add_tx>
-                <label class="yc-field">
-                    <span>"Category"</span>
-                    <input type="text" class="yc-input" placeholder="e.g. Salary, Groceries" prop:value=category on:input=move |ev| set_category.set(event_target_value(&ev))/>
-                </label>
-                <label class="yc-field">
-                    <span>"Amount"</span>
-                    <input type="text" class="yc-input yc-num" placeholder="0.00" prop:value=amount_str on:input=move |ev| set_amount_str.set(event_target_value(&ev))/>
-                </label>
-                <label class="yc-field">
-                    <span>"Type"</span>
-                    <select class="yc-select" on:change=move |ev| set_is_income.set(event_target_value(&ev) == "income")>
-                        <option value="income">"Income"</option>
-                        <option value="expense">"Expense"</option>
-                    </select>
-                </label>
-                <button type="submit" class="yc-btn yc-btn-primary">"Add"</button>
-            </form>
-            <div class="yc-mt-2">
-                <Show
-                    when=move || !txs.get().is_empty()
-                    fallback=|| view! { <div class="yc-empty">"No transactions recorded yet."</div> }
-                >
-                    <ul class="yc-list">
-                        <For each=move || txs.get() key=|tx| tx.id let:tx>
-                            <li class="yc-task-row">
-                                <div>
-                                    <div style="font-weight:500">{tx.category.clone()}</div>
-                                    <div class="yc-subtle yc-num">{tx.occurred_on.format("%d %b %Y").to_string()}</div>
-                                </div>
-                                <div class="yc-row">
-                                    <span class=if tx.is_income { "yc-amount-in" } else { "yc-amount-out" }>
-                                        {move || {
-                                            let f = format_money(tx.amount, &currency.get());
-                                            if tx.is_income { format!("+{f}") } else { format!("−{f}") }
-                                        }}
-                                    </span>
-                                    <button type="button" class="yc-icon-btn" on:click=move |_| {
-                                        let tid = tx.id;
-                                        api::spawn(async move {
-                                            if api::send_empty("DELETE", &format!("/api/finances/transactions/{tid}")).await.is_ok() {
-                                                reload.update(|n|*n+=1);set_txs.update(|l| l.retain(|x| x.id != tid));
-                                            }
-                                        });
-                                    }>"×"</button>
-                                </div>
-                            </li>
-                        </For>
-                    </ul>
-                </Show>
-            </div>
-        </Card>
+        <div class="yc-stack" style="gap:18px;min-width:0">
+            <Card>
+                <h2>"Transactions"</h2>
+                <form class="yc-fin-tx-form yc-mt-2" on:submit=add_tx>
+                    <label class="yc-field">
+                        <span>"Category"</span>
+                        <input type="text" class="yc-input" placeholder="e.g. Salary, Groceries" prop:value=category on:input=move |ev| set_category.set(event_target_value(&ev))/>
+                    </label>
+                    <label class="yc-field">
+                        <span>"Amount"</span>
+                        <input type="text" class="yc-input yc-num" placeholder="0.00" prop:value=amount_str on:input=move |ev| set_amount_str.set(event_target_value(&ev))/>
+                    </label>
+                    <label class="yc-field">
+                        <span>"Type"</span>
+                        <select class="yc-select" prop:value=move || if is_income.get() { "income" } else { "expense" } on:change=move |ev| set_is_income.set(event_target_value(&ev) == "income")>
+                            <option value="income">"Income"</option>
+                            <option value="expense">"Expense"</option>
+                        </select>
+                    </label>
+                    <button type="submit" class="yc-btn yc-btn-primary">"Add"</button>
+                </form>
+
+                <div class="yc-fin-chips yc-mt-2" aria-label="Quick category presets">
+                    {[
+                        ("Salary", true),
+                        ("Freelance", true),
+                        ("Groceries", false),
+                        ("Rent", false),
+                        ("Transport", false),
+                        ("Dining", false),
+                        ("Utilities", false),
+                        ("Health", false),
+                    ].into_iter().map(|(label, inc)| view! {
+                        <button
+                            type="button"
+                            class="yc-fin-chip"
+                            on:click=move |_| {
+                                set_category.set(label.to_string());
+                                set_is_income.set(inc);
+                            }
+                        >{label}</button>
+                    }).collect_view()}
+                </div>
+
+                <div class="yc-mt-2">
+                    <Show
+                        when=move || !txs.get().is_empty()
+                        fallback=|| view! { <div class="yc-empty">"No transactions recorded yet."</div> }
+                    >
+                        <ul class="yc-list">
+                            <For each=move || txs.get() key=|tx| tx.id let:tx>
+                                <li class="yc-task-row">
+                                    <div>
+                                        <div style="font-weight:500">{tx.category.clone()}</div>
+                                        <div class="yc-subtle yc-num">{tx.occurred_on.format("%d %b %Y").to_string()}</div>
+                                    </div>
+                                    <div class="yc-row">
+                                        <span class=if tx.is_income { "yc-amount-in" } else { "yc-amount-out" }>
+                                            {move || {
+                                                let f = format_money(tx.amount, &currency.get());
+                                                if tx.is_income { format!("+{f}") } else { format!("−{f}") }
+                                            }}
+                                        </span>
+                                        <button type="button" class="yc-icon-btn" on:click=move |_| {
+                                            let tid = tx.id;
+                                            api::spawn(async move {
+                                                if api::send_empty("DELETE", &format!("/api/finances/transactions/{tid}")).await.is_ok() {
+                                                    reload.update(|n|*n+=1);set_txs.update(|l| l.retain(|x| x.id != tid));
+                                                }
+                                            });
+                                        }>"×"</button>
+                                    </div>
+                                </li>
+                            </For>
+                        </ul>
+                    </Show>
+                </div>
+            </Card>
+
+            <Card>
+                <div class="yc-card-head">
+                    <div>
+                        <div class="yc-eyebrow">"Breakdown"</div>
+                        <h2>"Spending by Category"</h2>
+                    </div>
+                    <span class="yc-badge yc-badge-accent yc-num">{move || {
+                        let (inc, exp, _) = totals();
+                        let rate = if inc > Decimal::ZERO {
+                            (((inc - exp) * Decimal::from(100)) / inc).round_dp(1)
+                        } else {
+                            Decimal::ZERO
+                        };
+                        format!("Savings rate: {rate}%")
+                    }}</span>
+                </div>
+                {move || {
+                    let cur = currency.get();
+                    let mut by_cat = std::collections::BTreeMap::<String, Decimal>::new();
+                    let mut exp_total = Decimal::ZERO;
+                    for tx in txs.get() {
+                        if !tx.is_income {
+                            *by_cat.entry(tx.category).or_insert(Decimal::ZERO) += tx.amount;
+                            exp_total += tx.amount;
+                        }
+                    }
+                    if by_cat.is_empty() {
+                        return view! {
+                            <div class="yc-insights-status yc-mt-2">
+                                "Log an expense above to see your category breakdown and savings share."
+                            </div>
+                        }.into_any();
+                    }
+                    let mut rows: Vec<(String, Decimal)> = by_cat.into_iter().collect();
+                    rows.sort_by(|a, b| b.1.cmp(&a.1));
+                    let hundred = Decimal::from(100);
+                    view! {
+                        <div class="yc-stack yc-mt-2" style="gap:10px">
+                            {rows.into_iter().take(6).map(|(cat, amt)| {
+                                let pct = if exp_total > Decimal::ZERO {
+                                    ((amt * hundred) / exp_total).round_dp(0)
+                                } else {
+                                    Decimal::ZERO
+                                };
+                                let width_css = format!("width:{pct}%");
+                                view! {
+                                    <div class="yc-fin-cat-row">
+                                        <div class="yc-row-between" style="font-size:0.86rem">
+                                            <span style="font-weight:500">{cat}</span>
+                                            <span class="yc-subtle yc-num">{format!("{} · {}%", format_money(amt, &cur), pct)}</span>
+                                        </div>
+                                        <div class="yc-fin-bar-track">
+                                            <span class="yc-fin-bar-fill" style=width_css></span>
+                                        </div>
+                                    </div>
+                                }
+                            }).collect_view()}
+                        </div>
+                    }.into_any()
+                }}
+            </Card>
+
+            <Card>
+                <div class="yc-card-head">
+                    <div>
+                        <div class="yc-eyebrow">"Guide · 50 / 30 / 20"</div>
+                        <h2>"Suggested Income Split"</h2>
+                    </div>
+                    <span class="yc-badge">"Read-only"</span>
+                </div>
+                <p class="yc-subtle">
+                    "Reference split calculated from your recorded income using exact decimal math."
+                </p>
+                {move || {
+                    let (inc, _, _) = totals();
+                    let cur = currency.get();
+                    let needs = (inc * Decimal::new(50, 2)).round_dp(2);
+                    let wants = (inc * Decimal::new(30, 2)).round_dp(2);
+                    let save = (inc * Decimal::new(20, 2)).round_dp(2);
+                    view! {
+                        <div class="yc-kpi-grid yc-mt-2">
+                            <div class="yc-home-step">
+                                <div class="yc-eyebrow">"Needs · 50%"</div>
+                                <div class="yc-kpi-value" style="font-size:1.15rem">{format_money(needs, &cur)}</div>
+                                <div class="yc-subtle">"Rent, food, bills"</div>
+                            </div>
+                            <div class="yc-home-step">
+                                <div class="yc-eyebrow">"Wants · 30%"</div>
+                                <div class="yc-kpi-value" style="font-size:1.15rem">{format_money(wants, &cur)}</div>
+                                <div class="yc-subtle">"Dining, travel, fun"</div>
+                            </div>
+                            <div class="yc-home-step">
+                                <div class="yc-eyebrow">"Savings · 20%"</div>
+                                <div class="yc-kpi-value yc-amount-in" style="font-size:1.15rem">{format_money(save, &cur)}</div>
+                                <div class="yc-subtle">"Goals & buffer"</div>
+                            </div>
+                        </div>
+                    }
+                }}
+            </Card>
+        </div>
 
         <Card>
             <div class="yc-row-between">
