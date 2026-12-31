@@ -78,19 +78,28 @@ pub fn scenario(
         || !(-5040..=5040).contains(&weekly_extra)
         || !(0..=7).contains(&sessions)
         || !(0..=720).contains(&minutes)
+        || available < 0
+        || committed < 0
         || effort < 0
     {
         return None;
     }
-    let baseline = available * days / 7 - committed;
-    let changed = baseline + weekly_extra * days / 7
-        - daily * days
-        - ((sessions * days + 6) / 7) * minutes
-        - effort;
+    let baseline = available.checked_mul(days)? / 7 - committed;
+    let changed = baseline
+        .checked_add(weekly_extra * days / 7)?
+        .checked_sub(daily * days)?
+        .checked_sub(((sessions * days + 6) / 7) * minutes)?
+        .checked_sub(effort)?;
     Some((baseline, changed))
 }
 #[test]
 fn bounded_feedback_and_scenario() {
+    assert_eq!(scenario(700, 120, 3, 30, 0, (2, 20), 60), Some((180, 10)));
+    assert_eq!(scenario(i64::MAX, 0, 7, 0, 0, (0, 0), 0), None);
+    assert_eq!(scenario(0, 100, 7, 0, 0, (0, 0), i64::MAX), None);
+    assert_eq!(scenario(0, -1, 7, 0, 0, (0, 0), 0), None);
+    assert_eq!(weight(1, 1, 1, 1), 0);
+    assert_eq!(weight(1, 1, 1, 0), -2);
     assert_eq!(weight(2, 0, 0, 2), 0);
     assert_eq!(weight(4, 0, 0, 2), 5);
     assert_eq!(weight(0, 9, 2, 0), -5);

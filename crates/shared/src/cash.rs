@@ -165,6 +165,27 @@ impl CashBook {
     }
 }
 #[test]
+fn leap_installment_boundaries() {
+    let day = |month, date| NaiveDate::from_ymd_opt(2028, month, date).unwrap();
+    let remaining = Decimal::from(100);
+    assert_eq!(
+        installment(day(1, 15), day(3, 31), remaining),
+        (3, Decimal::new(3334, 2))
+    );
+    assert_eq!(
+        installment(day(1, 15), day(2, 29), remaining),
+        (2, Decimal::from(50))
+    );
+    assert_eq!(
+        installment(day(1, 15), day(2, 28), remaining),
+        (1, remaining)
+    );
+    assert_eq!(
+        installment(day(2, 29), day(2, 28), remaining),
+        (0, Decimal::ZERO)
+    );
+}
+#[test]
 fn leap_payment_before_income() {
     let today = NaiveDate::from_ymd_opt(2028, 2, 1).unwrap();
     let rule = Rule {
