@@ -2,7 +2,7 @@ services:
   - type: web
     name: yearcraft-staging
     runtime: docker
-    branch: p3/workflows
+    branch: release/unified-rc
     plan: free
     autoDeployTrigger: "off"
     healthCheckPath: /readyz
