@@ -42,5 +42,46 @@ async function benchmark(){
     console.log('P4',JSON.stringify({count,requests:times.length,errors,p50:Math.round(times[Math.ceil(times.length*.5)-1]),p95:Math.round(times[Math.ceil(times.length*.95)-1]),rps:Math.round(times.length*1000/ms),cpuMs:Math.round((ticks()-cpu)*1000/hz),rssKiB:Number(rss),connections:Number(sql("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid()"))}));
     assert.equal(errors,0);
   }
+  const origin='http://127.0.0.1:3000';
+  const start=performance.now(),cpu=ticks(),latency=[];
+  const date=new Date().toISOString().slice(0,10);
+  let cycles=0;
+  await Promise.all(users.slice(0,12).map(async ([owner,token])=>{
+    const request=async(path,method='GET',data)=>{
+      const t=performance.now();
+      const r=await fetch(origin+'/api/'+path,{method,headers:{Cookie:'yc_session='+token,Origin:origin,'Content-Type':'application/json'},
+        body:JSON.stringify(data),redirect:'error',signal:AbortSignal.timeout(15000)});
+      const body=await r.text();
+      latency.push(performance.now()-t);
+      assert(r.ok,method+' '+path.split('/')[0]+' returned '+r.status);
+      return body?JSON.parse(body):null;
+    };
+    const habit=await request('habits','POST',{name:'Read'});
+    let round=0;
+    while(performance.now()-start<60000){
+      const title='Session '+(++round);
+      const task=await request('tasks','POST',{title,due_date:date});
+      assert.equal(task.user_id,owner);
+      await request('tasks/'+task.id,'PATCH',{completed:true});
+      await request('calendar/events','POST',{title,event_date:date,start_time:'08:30:00',category:'reminder'});
+      await request('finances/transactions','POST',{amount:'5.21',category:'Lunch',is_income:false,occurred_on:date});
+      await request('habits/'+habit.id+'/toggle','PUT',{logged_on:date,completed:round%2===1});
+      await request('health-logs/water','PUT',{logged_on:date,water_glasses:round%10});
+      const note={id:require('node:crypto').randomUUID(),title,body:'Synthetic recovery',collection:'CI',pinned:false,favorite:false,archived:false,revision:0};
+      for(let i=0;i<2;i++)assert.equal(await request('notes','PUT',[owner,note]),1);
+      const book=await request('notes');
+      assert.equal(book.owner,owner);
+      assert.equal(book.notes.filter(n=>n.id===note.id).length,1);
+      await request('dashboard');
+      assert(Array.isArray(await request('intelligence/recommendations')));
+      cycles++;
+      await new Promise(resolve=>setTimeout(resolve,1500));
+    }
+  }));
+  latency.sort((a,b)=>a-b);
+  const ms=performance.now()-start;
+  const rss=fs.readFileSync('/proc/'+process.argv[2]+'/status','utf8').match(/VmRSS:\s+(\d+)/)[1];
+  console.log('Mixed',JSON.stringify({cycles,requests:latency.length,ms:Math.round(ms),p50:Math.round(latency[Math.floor(latency.length/2)]),
+    p95:Math.round(latency[Math.ceil(.95*latency.length)-1]),cpuMs:Math.round((ticks()-cpu)*1000/hz),rssKiB:Number(rss)}));
 }
 benchmark().catch(e=>{console.error(e.message);process.exitCode=1});

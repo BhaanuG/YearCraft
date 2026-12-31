@@ -120,6 +120,20 @@ jobs:
           docker unpause "$PG_CONTAINER"
           test "$code" = 503
           curl --fail --retry 5 http://127.0.0.1:3000/readyz
+          kill "$server"
+          wait "$server" || true
+          # Simulate a suspended instance whose claim expired three days ago.
+          owner=$(psql "$DATABASE_URL" -XAtq -v ON_ERROR_STOP=1 -c "UPDATE intelligence_jobs SET due_at=now()-interval '3 days', retry_at=now()-interval '3 days', lease=gen_random_uuid(),dirty=ARRAY['all'],last_success_at=NULL WHERE user_id=(SELECT user_id FROM intelligence_jobs ORDER BY user_id LIMIT 1) RETURNING user_id")
+          [[ $owner =~ ^[0-9a-f-]{36}$ ]]
+          target/debug/yearcraft-server &
+          server=$!
+          curl --fail --retry-connrefused --retry 8 http://127.0.0.1:3000/readyz
+          for attempt in {1..30}; do
+            done_count=$(psql "$DATABASE_URL" -XAtq -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM intelligence_jobs WHERE user_id='$owner' AND last_success_at IS NOT NULL AND lease IS NULL AND cardinality(dirty)=0")
+            if [[ $done_count == 1 ]]; then break; fi
+            sleep 1
+          done
+          test "$done_count" = 1
       - name: Keep synthetic browser verification screenshots
         if: always()
         uses: actions/upload-artifact@v4
