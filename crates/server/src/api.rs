@@ -2722,8 +2722,10 @@ pub async fn get_predictions(State(state): State<AppState>, headers: HeaderMap) 
             FROM (
                 SELECT category,
                        model_version,
+                       'currency' AS unit,
                        count(*) FILTER (WHERE status = 'evaluated') AS evaluated_count,
                        count(*) FILTER (WHERE status = 'pending') AS pending_count,
+                       count(*) FILTER (WHERE status = 'expired') AS expired_count,
                        round(avg(abs(signed_error)) FILTER (WHERE status = 'evaluated'), 2) AS mae,
                        round(sqrt(avg(signed_error * signed_error) FILTER (WHERE status = 'evaluated')), 2) AS rmse,
                        round(avg(signed_error) FILTER (WHERE status = 'evaluated'), 2) AS bias,
@@ -2732,6 +2734,21 @@ pub async fn get_predictions(State(state): State<AppState>, headers: HeaderMap) 
                 FROM intelligence_predictions
                 WHERE user_id = $1
                 GROUP BY category, model_version
+                UNION ALL
+                SELECT 'task_effort' AS category,
+                       e.model AS model_version,
+                       'minutes' AS unit,
+                       count(*) AS evaluated_count,
+                       (SELECT count(*) FROM effort_forecasts ef WHERE ef.user_id = $1) - count(*) AS pending_count,
+                       0::bigint AS expired_count,
+                       round(avg(abs(e.predicted - e.observed))::numeric, 2) AS mae,
+                       round(sqrt(avg(power((e.predicted - e.observed)::numeric, 2))), 2) AS rmse,
+                       round(avg(e.predicted - e.observed)::numeric, 2) AS bias,
+                       CASE WHEN count(*) < 3 THEN 'insufficient_data'
+                            ELSE 'limited_evidence' END AS evidence_quality
+                FROM effort_results e
+                WHERE e.user_id = $1
+                GROUP BY e.model
             ) s
         ), '[]'::jsonb),
         'recent', coalesce((

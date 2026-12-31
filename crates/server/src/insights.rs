@@ -99,7 +99,7 @@ async fn process(pool: &PgPool, id: Uuid, lease: Uuid, areas: &[String]) -> Resu
     .bind(id)
     .fetch_one(pool)
     .await?;
-    let _ = maintain_predictions(pool, id, today).await;
+    let _ = maintain_predictions(pool, id, lease, today).await;
     let recs = analyse(pool, id, today, areas).await?;
     sqlx::query_scalar("SELECT publish_insights($1,$2,$3,$4,$5)")
         .bind(id)
@@ -111,9 +111,16 @@ async fn process(pool: &PgPool, id: Uuid, lease: Uuid, areas: &[String]) -> Resu
         .await
 }
 
-/// Bounded prediction lifecycle maintenance: prune stale rows (>180d), expire overdue
-/// pending forecasts (>31d past horizon), and evaluate matured savings-goal predictions.
-async fn maintain_predictions(pool: &PgPool, user_id: Uuid, today: NaiveDate) -> Result<(), Error> {
+/// Bounded prediction lifecycle maintenance: prune stale rows (>180d), remove predictions
+/// whose source savings goal was deleted, expire missed horizons (never fabricate late outcomes),
+/// compute real pace-based savings forecasts (never storing target as forecast), and guard all
+/// writes with the active job lease and current consent state.
+async fn maintain_predictions(
+    pool: &PgPool,
+    user_id: Uuid,
+    lease: Uuid,
+    today: NaiveDate,
+) -> Result<(), Error> {
     sqlx::query(
         "DELETE FROM intelligence_predictions
          WHERE user_id = $1 AND issued_at < now() - interval '180 days'",
@@ -122,56 +129,134 @@ async fn maintain_predictions(pool: &PgPool, user_id: Uuid, today: NaiveDate) ->
     .execute(pool)
     .await?;
 
+    // Remove pending savings predictions if the source goal was deleted or target_date removed.
+    sqlx::query(
+        "DELETE FROM intelligence_predictions p
+         WHERE p.user_id = $1
+           AND p.category = 'savings'
+           AND p.status = 'pending'
+           AND NOT EXISTS (
+               SELECT 1 FROM savings_goals g
+               WHERE g.user_id = $1 AND g.id::text = p.subject_key AND g.target_date = p.horizon_date
+           )",
+    )
+    .bind(user_id)
+    .execute(pool)
+    .await?;
+
+    // Mark any pending prediction whose horizon window passed without a timely snapshot as expired.
+    // Never fabricate a late outcome from whatever balance exists weeks later.
     sqlx::query(
         "UPDATE intelligence_predictions
          SET status = 'expired'
-         WHERE user_id = $1 AND status = 'pending' AND horizon_date < $2::date - 31",
+         WHERE user_id = $1
+           AND status = 'pending'
+           AND category = 'savings'
+           AND $2::date > horizon_date + 3",
     )
     .bind(user_id)
     .bind(today)
     .execute(pool)
     .await?;
 
-    // Only record/evaluate savings predictions when global + finance consent are active.
-    let prefs = db::get_intelligence_prefs(pool, user_id).await?;
-    if prefs.enabled && prefs.finance_enabled {
-        sqlx::query(
-            "INSERT INTO intelligence_predictions
-             (user_id, category, subject_key, model_version, horizon_date, predicted_value, evidence_quality, assumptions)
-             SELECT $1, 'savings', g.id::text, 'savings-target-v1', g.target_date, g.target_amount,
-                    'limited_evidence',
-                    'Compares recorded saved balance against the stated goal target on its deadline date.'
-             FROM savings_goals g
-             WHERE g.user_id = $1
-               AND g.target_date IS NOT NULL
-               AND g.target_date > $2::date
-               AND g.target_amount > 0
-             ON CONFLICT (user_id, category, subject_key, horizon_date) DO NOTHING",
-        )
-        .bind(user_id)
-        .bind(today)
-        .execute(pool)
-        .await?;
+    // Also expire generic pending rows more than 31 days past horizon.
+    sqlx::query(
+        "UPDATE intelligence_predictions
+         SET status = 'expired'
+         WHERE user_id = $1
+           AND status = 'pending'
+           AND horizon_date < $2::date - 31",
+    )
+    .bind(user_id)
+    .bind(today)
+    .execute(pool)
+    .await?;
 
-        sqlx::query(
-            "UPDATE intelligence_predictions p
-             SET actual_value = g.current_amount,
-                 signed_error = p.predicted_value - g.current_amount,
-                 evaluated_at = now(),
-                 status = 'evaluated'
-             FROM savings_goals g
-             WHERE p.user_id = $1
-               AND g.user_id = $1
-               AND p.category = 'savings'
-               AND p.status = 'pending'
-               AND p.subject_key = g.id::text
-               AND p.horizon_date <= $2::date",
-        )
-        .bind(user_id)
-        .bind(today)
-        .execute(pool)
-        .await?;
-    }
+    // Record pace-based savings forecasts (`savings-pace-v1`) ONLY from real contribution history,
+    // guarded against concurrent lease loss or consent withdrawal. Target amount is stored strictly
+    // in `assumptions`, NEVER as `predicted_value`.
+    sqlx::query(
+        "WITH contrib AS (
+            SELECT goal_id,
+                   count(*)::int AS n,
+                   sum(amount) AS total_amt,
+                   min(created_at)::date AS first_day
+            FROM cash_movements
+            WHERE user_id = $1
+              AND kind = 'contribution'
+              AND goal_id IS NOT NULL
+              AND created_at >= now() - interval '180 days'
+            GROUP BY goal_id
+         )
+         INSERT INTO intelligence_predictions
+         (user_id, category, subject_key, model_version, horizon_date, predicted_value, evidence_quality, assumptions)
+         SELECT $1,
+                'savings',
+                g.id::text,
+                'savings-pace-v1',
+                g.target_date,
+                round(
+                    g.current_amount
+                    + (c.total_amt / greatest((($2::date - c.first_day)::numeric / 30.0), 1.0))
+                      * greatest(((g.target_date - $2::date)::numeric / 30.0), 0.0),
+                    2
+                ),
+                CASE WHEN c.n >= 3 THEN 'limited_evidence' ELSE 'insufficient_data' END,
+                format(
+                    'Target: %s. Forecast = current balance (%s) + observed monthly contribution pace from %s recorded contribution(s) x remaining months. Assumes unchanged pace and no withdrawals.',
+                    g.target_amount, g.current_amount, c.n
+                )
+         FROM savings_goals g
+         JOIN contrib c ON c.goal_id = g.id
+         WHERE g.user_id = $1
+           AND g.target_date IS NOT NULL
+           AND g.target_date > $2::date
+           AND g.target_amount > 0
+           AND EXISTS (
+               SELECT 1 FROM intelligence_jobs j
+               WHERE j.user_id = $1 AND j.lease = $2::uuid AND j.retry_at > clock_timestamp()
+           )
+           AND EXISTS (
+               SELECT 1 FROM intelligence_prefs ip
+               WHERE ip.user_id = $1 AND ip.enabled AND ip.finance_enabled
+           )
+         ON CONFLICT (user_id, category, subject_key, horizon_date) DO NOTHING",
+    )
+    .bind(user_id)
+    .bind(today)
+    .bind(lease)
+    .execute(pool)
+    .await?;
+
+    // Evaluate savings forecasts strictly within the original horizon window (0..=+3 days).
+    sqlx::query(
+        "UPDATE intelligence_predictions p
+         SET actual_value = g.current_amount,
+             signed_error = p.predicted_value - g.current_amount,
+             evaluated_at = now(),
+             status = 'evaluated'
+         FROM savings_goals g
+         WHERE p.user_id = $1
+           AND g.user_id = $1
+           AND p.category = 'savings'
+           AND p.status = 'pending'
+           AND p.subject_key = g.id::text
+           AND $2::date BETWEEN p.horizon_date AND p.horizon_date + 3
+           AND EXISTS (
+               SELECT 1 FROM intelligence_jobs j
+               WHERE j.user_id = $1 AND j.lease = $3::uuid AND j.retry_at > clock_timestamp()
+           )
+           AND EXISTS (
+               SELECT 1 FROM intelligence_prefs ip
+               WHERE ip.user_id = $1 AND ip.enabled AND ip.finance_enabled
+           )",
+    )
+    .bind(user_id)
+    .bind(today)
+    .bind(lease)
+    .execute(pool)
+    .await?;
+
     Ok(())
 }
 

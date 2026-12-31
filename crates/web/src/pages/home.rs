@@ -650,23 +650,26 @@ pub fn Insights(full: bool) -> impl IntoView {
                                         {summaries.into_iter().map(|s| {
                                             let cat = s.get("category").and_then(|v| v.as_str()).unwrap_or("—").replace('_', " ");
                                             let model = s.get("model_version").and_then(|v| v.as_str()).unwrap_or("—").to_string();
+                                            let unit = s.get("unit").and_then(|v| v.as_str()).unwrap_or("currency").to_string();
                                             let eval_n = s.get("evaluated_count").and_then(|v| v.as_i64()).unwrap_or(0);
-                                            let pend_n = s.get("pending_count").and_then(|v| v.as_i64()).unwrap_or(0);
+                                            let pend_n = s.get("pending_count").and_then(|v| v.as_i64()).unwrap_or(0).max(0);
+                                            let exp_n = s.get("expired_count").and_then(|v| v.as_i64()).unwrap_or(0);
                                             let ev = s.get("evidence_quality").and_then(|v| v.as_str()).unwrap_or("insufficient_data").replace('_', " ");
                                             let mae = s.get("mae").map(|v| v.to_string()).filter(|x| x != "null").unwrap_or_else(|| "—".into());
                                             let rmse = s.get("rmse").map(|v| v.to_string()).filter(|x| x != "null").unwrap_or_else(|| "—".into());
                                             let bias = s.get("bias").map(|v| v.to_string()).filter(|x| x != "null").unwrap_or_else(|| "—".into());
+                                            let unit_lbl = if unit == "minutes" { " min" } else { "" };
                                             view! {
                                                 <div class="yc-home-step">
                                                     <div class="yc-row-between" style="flex-wrap:wrap;gap:8px">
-                                                        <strong style="text-transform:capitalize">{cat}</strong>
+                                                        <strong style="text-transform:capitalize">{format!("{cat} ({unit})")}</strong>
                                                         <div class="yc-row" style="gap:6px">
                                                             <span class="yc-badge">{model}</span>
                                                             <span class="yc-badge yc-badge-accent">{ev}</span>
                                                         </div>
                                                     </div>
                                                     <div class="yc-subtle yc-num yc-mt-1">
-                                                        {format!("Evaluated: {eval_n} · Pending: {pend_n} · MAE: {mae} · RMSE: {rmse} · Bias: {bias}")}
+                                                        {format!("Evaluated: {eval_n} · Pending: {pend_n} · Expired: {exp_n} · MAE: {mae}{unit_lbl} · RMSE: {rmse}{unit_lbl} · Bias: {bias}{unit_lbl}")}
                                                     </div>
                                                 </div>
                                             }
