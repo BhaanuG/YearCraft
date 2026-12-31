@@ -744,8 +744,18 @@ pub fn WellnessCompanion() -> impl IntoView {
                         if let Some(en) = s.get_item("yc_wellness_entrance").ok().flatten() {
                             set_entrance.set(en);
                         }
-                        set_custom_img.set(s.get_item("yc_wellness_custom_img").ok().flatten().filter(|v| !v.is_empty()));
-                        set_custom_path.set(s.get_item("yc_wellness_custom_path").ok().flatten().filter(|v| !v.is_empty()));
+                        set_custom_img.set(
+                            s.get_item("yc_wellness_custom_img")
+                                .ok()
+                                .flatten()
+                                .filter(|v| !v.is_empty()),
+                        );
+                        set_custom_path.set(
+                            s.get_item("yc_wellness_custom_path")
+                                .ok()
+                                .flatten()
+                                .filter(|v| !v.is_empty()),
+                        );
                         if let Some(m) = s.get_item("yc_wellness_3d").ok().flatten() {
                             set_motion_3d.set(m);
                         }
@@ -799,8 +809,18 @@ pub fn WellnessCompanion() -> impl IntoView {
                         if let Some(en) = s.get_item("yc_wellness_entrance").ok().flatten() {
                             set_entrance.set(en);
                         }
-                        set_custom_img.set(s.get_item("yc_wellness_custom_img").ok().flatten().filter(|v| !v.is_empty()));
-                        set_custom_path.set(s.get_item("yc_wellness_custom_path").ok().flatten().filter(|v| !v.is_empty()));
+                        set_custom_img.set(
+                            s.get_item("yc_wellness_custom_img")
+                                .ok()
+                                .flatten()
+                                .filter(|v| !v.is_empty()),
+                        );
+                        set_custom_path.set(
+                            s.get_item("yc_wellness_custom_path")
+                                .ok()
+                                .flatten()
+                                .filter(|v| !v.is_empty()),
+                        );
                         if let Some(m) = s.get_item("yc_wellness_3d").ok().flatten() {
                             set_motion_3d.set(m);
                         }
