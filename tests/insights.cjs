@@ -640,9 +640,26 @@ const assert = require('node:assert/strict');
       await page.getByRole('checkbox',{name:'Select Research seeds',exact:true}).check();
       const organizeForm=page.locator('details').filter({has:page.getByText('Organize tasks',{exact:true})}).locator('fieldset');
       await audit(page,organizeForm);
-      const savedTheme=await page.evaluate(()=>{const r=document.documentElement;const prev={theme:r.getAttribute('data-theme'),sec:r.style.getPropertyValue('--yc-ink-secondary')};r.setAttribute('data-theme','light');r.style.removeProperty('--yc-ink-secondary');return prev;});
+      await page.emulateMedia({reducedMotion:'reduce'});
+      const savedTheme=await page.evaluate(async ()=>{
+        const r=document.documentElement;
+        const inline={};
+        for(const name of Array.from(r.style)){
+          if(name.startsWith('--yc-')){inline[name]=r.style.getPropertyValue(name);r.style.removeProperty(name);}
+        }
+        const prev={theme:r.getAttribute('data-theme'),inline};
+        r.setAttribute('data-theme','light');
+        document.getAnimations({subtree:true}).forEach(a=>{try{a.finish();}catch{}});
+        await new Promise(res=>requestAnimationFrame(()=>requestAnimationFrame(res)));
+        return prev;
+      });
       await audit(page,organizeForm);
-      await page.evaluate(prev=>{const r=document.documentElement;if(prev.theme===null)r.removeAttribute('data-theme');else r.setAttribute('data-theme',prev.theme);if(prev.sec)r.style.setProperty('--yc-ink-secondary',prev.sec);},savedTheme);
+      await page.evaluate(prev=>{
+        const r=document.documentElement;
+        if(prev.theme===null)r.removeAttribute('data-theme');else r.setAttribute('data-theme',prev.theme);
+        for(const [name,val] of Object.entries(prev.inline))r.style.setProperty(name,val);
+      },savedTheme);
+      await page.emulateMedia({reducedMotion:'no-preference'});
       await page.getByLabel('Change field').selectOption({label:'Tags'});
       await page.getByLabel(/Replace tags/).fill('Garden, Garden, spring');
       await page.getByRole('button',{name:'Apply to selected'}).click();
