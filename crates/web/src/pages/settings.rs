@@ -133,7 +133,7 @@ pub fn SettingsPage() -> impl IntoView {
                 }
             });
         }
-tion     });
+    });
     let add_custom_goal = move |name: String, amount: String, unit: String| {
         let name = name.trim().to_string();
         if name.is_empty() {
@@ -1141,6 +1141,60 @@ tion     });
                     let path_mid = RwSignal::new((48_i32, 34_i32));
                     let path_step = RwSignal::new(0_u8); // 0 = set start, 1 = set mid curve
                     let just_uploaded = RwSignal::new(false);
+                    let studio_3d = RwSignal::new({
+                        #[cfg(feature = "hydrate")]
+                        {
+                            web_sys::window()
+                                .and_then(|w| w.local_storage().ok().flatten())
+                                .and_then(|s| s.get_item("yc_wellness_3d").ok().flatten())
+                                .unwrap_or_else(|| "tilt".to_string())
+                        }
+                        #[cfg(not(feature = "hydrate"))]
+                        {
+                            "tilt".to_string()
+                        }
+                    });
+                    let studio_speed = RwSignal::new({
+                        #[cfg(feature = "hydrate")]
+                        {
+                            web_sys::window()
+                                .and_then(|w| w.local_storage().ok().flatten())
+                                .and_then(|s| s.get_item("yc_wellness_speed").ok().flatten())
+                                .unwrap_or_else(|| "1.0".to_string())
+                        }
+                        #[cfg(not(feature = "hydrate"))]
+                        {
+                            "1.0".to_string()
+                        }
+                    });
+                    let studio_scale = RwSignal::new({
+                        #[cfg(feature = "hydrate")]
+                        {
+                            web_sys::window()
+                                .and_then(|w| w.local_storage().ok().flatten())
+                                .and_then(|s| s.get_item("yc_wellness_scale").ok().flatten())
+                                .unwrap_or_else(|| "1.0".to_string())
+                        }
+                        #[cfg(not(feature = "hydrate"))]
+                        {
+                            "1.0".to_string()
+                        }
+                    });
+                    let preset_name = RwSignal::new(String::new());
+                    let saved_presets = RwSignal::new({
+                        #[cfg(feature = "hydrate")]
+                        {
+                            web_sys::window()
+                                .and_then(|w| w.local_storage().ok().flatten())
+                                .and_then(|s| s.get_item("yc_wellness_studio_presets_v1").ok().flatten())
+                                .and_then(|raw| serde_json::from_str::<Vec<(String, String, String, String, String, String)>>(&raw).ok())
+                                .unwrap_or_default()
+                        }
+                        #[cfg(not(feature = "hydrate"))]
+                        {
+                            Vec::<(String, String, String, String, String, String)>::new()
+                        }
+                    });
                     let entrances: [(&'static str, &'static str, &'static str); 6] = [
                         ("walk_left", "Walk from left", "Walks in across the screen, stops, and notifies"),
                         ("drop_top", "Drop from top", "Drops smoothly from top edge with a soft bounce"),
@@ -1424,6 +1478,267 @@ tion     });
                                         </div>
                                     </div>
                                 </Show>
+
+                                <div class="yc-studio-box yc-mt-3">
+                                    <div class="yc-row-between" style="flex-wrap:wrap;gap:8px">
+                                        <div>
+                                            <div class="yc-eyebrow">"Animation Studio"</div>
+                                            <h3 class="yc-mt-1">"Design & Save 3D Companion Animations"</h3>
+                                            <p class="yc-subtle" style="font-size:0.8rem">"Customize 3D motion, speed, and size for your active companion — saved presets stay private in your browser."</p>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            class="yc-btn yc-btn-sm yc-btn-primary"
+                                            on:click=move |_| {
+                                                #[cfg(feature = "hydrate")]
+                                                if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                    let _ = s.set_item("yc_wellness_character", &companion_char.get_untracked());
+                                                    let _ = s.set_item("yc_wellness_entrance", &companion_entrance.get_untracked());
+                                                    let _ = s.set_item("yc_wellness_3d", &studio_3d.get_untracked());
+                                                    let _ = s.set_item("yc_wellness_speed", &studio_speed.get_untracked());
+                                                    let _ = s.set_item("yc_wellness_scale", &studio_scale.get_untracked());
+                                                    let _ = s.set_item("yc_wellness_preview", "1");
+                                                }
+                                                auth.show_toast("Playing live studio preview...");
+                                            }
+                                        >"Test on screen"</button>
+                                    </div>
+
+                                    <div class="yc-studio-layout yc-mt-2">
+                                        <div class="yc-studio-stage" data-3d=move || studio_3d.get() style=move || format!(
+                                            "--yc-anim-speed:{}s;--yc-anim-scale:{};",
+                                            2.0 / studio_speed.get().parse::<f32>().unwrap_or(1.0).clamp(0.4, 2.5),
+                                            studio_scale.get().parse::<f32>().unwrap_or(1.0).clamp(0.75, 1.5),
+                                        )>
+                                            <div class="yc-studio-actor">
+                                                {move || {
+                                                    if companion_char.get() == "custom" {
+                                                        if let Some(url) = custom_img_url.get() {
+                                                            return view! { <img src=url alt="Studio preview" class="yc-companion-custom-img"/> }.into_any();
+                                                        }
+                                                    }
+                                                    crate::components::companion_avatar_svg(&companion_char.get()).into_any()
+                                                }}
+                                            </div>
+                                            <span class="yc-subtle" style="font-size:0.74rem">"Live 3D Stage"</span>
+                                        </div>
+
+                                        <div class="yc-stack" style="gap:12px;min-width:0">
+                                            <div>
+                                                <div class="yc-eyebrow">"Suggested for your companion"</div>
+                                                <div class="yc-fin-chips yc-mt-1">
+                                                    {move || {
+                                                        let name_lc = custom_name.get().to_ascii_lowercase();
+                                                        let is_svg = custom_img_url.get().map(|u| u.starts_with("data:image/svg")).unwrap_or(false);
+                                                        let is_gif = custom_img_url.get().map(|u| u.starts_with("data:image/gif") || u.starts_with("data:image/webp")).unwrap_or(false);
+                                                        let suggestions: Vec<(&'static str, &'static str, &'static str, &'static str)> = if is_gif {
+                                                            vec![
+                                                                ("Smooth GIF Float", "float", "none", "1.0"),
+                                                                ("Soft GIF Tilt", "float", "tilt", "0.8"),
+                                                                ("Playful Pop", "pop", "tilt", "1.2"),
+                                                            ]
+                                                        } else if is_svg || name_lc.contains("vector") {
+                                                            vec![
+                                                                ("Crisp 3D Spin", "pop", "spin", "1.1"),
+                                                                ("3D Flip Entrance", "drop_top", "flip", "1.0"),
+                                                                ("Walk + Tilt", "walk_left", "tilt", "1.0"),
+                                                            ]
+                                                        } else if name_lc.contains("bird") || name_lc.contains("owl") || name_lc.contains("fly") {
+                                                            vec![
+                                                                ("Swoop Down", "drop_top", "sway", "0.9"),
+                                                                ("Glide Tilt", "float", "tilt", "0.8"),
+                                                                ("3D Hover", "pop", "spin", "0.7"),
+                                                            ]
+                                                        } else {
+                                                            vec![
+                                                                ("Walk + 3D Tilt", "walk_left", "tilt", "1.0"),
+                                                                ("3D Coin Spin", "pop", "spin", "1.0"),
+                                                                ("3D Flip Bounce", "drop_top", "flip", "1.1"),
+                                                                ("Calm Sway", "float", "sway", "0.8"),
+                                                            ]
+                                                        };
+                                                        suggestions.into_iter().map(|(label, ent, m3d, spd)| view! {
+                                                            <button
+                                                                type="button"
+                                                                class="yc-fin-chip"
+                                                                on:click=move |_| {
+                                                                    companion_entrance.set(ent.to_string());
+                                                                    studio_3d.set(m3d.to_string());
+                                                                    studio_speed.set(spd.to_string());
+                                                                    #[cfg(feature = "hydrate")]
+                                                                    if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                                        let _ = s.set_item("yc_wellness_entrance", ent);
+                                                                        let _ = s.set_item("yc_wellness_3d", m3d);
+                                                                        let _ = s.set_item("yc_wellness_speed", spd);
+                                                                    }
+                                                                    auth.show_toast(format!("Applied {label}."));
+                                                                }
+                                                            >{label}</button>
+                                                        }).collect_view()
+                                                    }}
+                                                </div>
+                                            </div>
+
+                                            <div class="yc-cash-grid">
+                                                <label class="yc-field">
+                                                    <span>"3D motion style"</span>
+                                                    <select
+                                                        class="yc-select"
+                                                        prop:value=studio_3d
+                                                        on:change=move |ev| {
+                                                            let v = event_target_value(&ev);
+                                                            studio_3d.set(v.clone());
+                                                            #[cfg(feature = "hydrate")]
+                                                            if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                                let _ = s.set_item("yc_wellness_3d", &v);
+                                                            }
+                                                        }
+                                                    >
+                                                        <option value="none">"None (2D flat)"</option>
+                                                        <option value="tilt">"3D Perspective Tilt"</option>
+                                                        <option value="spin">"3D Coin Spin"</option>
+                                                        <option value="flip">"3D Card Flip"</option>
+                                                        <option value="sway">"3D Gentle Sway"</option>
+                                                    </select>
+                                                </label>
+                                                <label class="yc-field">
+                                                    <span>{move || format!("Speed ({:.1}x)", studio_speed.get().parse::<f32>().unwrap_or(1.0))}</span>
+                                                    <input
+                                                        type="range"
+                                                        min="0.5"
+                                                        max="2.0"
+                                                        step="0.1"
+                                                        prop:value=studio_speed
+                                                        on:input=move |ev| {
+                                                            let v = event_target_value(&ev);
+                                                            studio_speed.set(v.clone());
+                                                            #[cfg(feature = "hydrate")]
+                                                            if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                                let _ = s.set_item("yc_wellness_speed", &v);
+                                                            }
+                                                        }
+                                                    />
+                                                </label>
+                                                <label class="yc-field">
+                                                    <span>{move || format!("Size ({:.1}x)", studio_scale.get().parse::<f32>().unwrap_or(1.0))}</span>
+                                                    <input
+                                                        type="range"
+                                                        min="0.8"
+                                                        max="1.4"
+                                                        step="0.1"
+                                                        prop:value=studio_scale
+                                                        on:input=move |ev| {
+                                                            let v = event_target_value(&ev);
+                                                            studio_scale.set(v.clone());
+                                                            #[cfg(feature = "hydrate")]
+                                                            if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                                let _ = s.set_item("yc_wellness_scale", &v);
+                                                            }
+                                                        }
+                                                    />
+                                                </label>
+                                            </div>
+
+                                            <div class="yc-row" style="gap:8px;flex-wrap:wrap">
+                                                <input
+                                                    type="text"
+                                                    class="yc-input"
+                                                    style="flex:1;min-width:150px"
+                                                    maxlength="32"
+                                                    placeholder="Preset name (e.g. Morning Spin)"
+                                                    prop:value=preset_name
+                                                    on:input=move |ev| preset_name.set(event_target_value(&ev))
+                                                />
+                                                <button
+                                                    type="button"
+                                                    class="yc-btn yc-btn-sm"
+                                                    on:click=move |_| {
+                                                        let n = preset_name.get_untracked().trim().to_string();
+                                                        let label = if n.is_empty() { "Saved Preset".to_string() } else { n };
+                                                        let entry = (
+                                                            label.clone(),
+                                                            companion_char.get_untracked(),
+                                                            companion_entrance.get_untracked(),
+                                                            studio_3d.get_untracked(),
+                                                            studio_speed.get_untracked(),
+                                                            studio_scale.get_untracked(),
+                                                        );
+                                                        saved_presets.update(|list| {
+                                                            list.insert(0, entry);
+                                                            list.truncate(12);
+                                                            #[cfg(feature = "hydrate")]
+                                                            if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                                if let Ok(json) = serde_json::to_string(list) {
+                                                                    let _ = s.set_item("yc_wellness_studio_presets_v1", &json);
+                                                                }
+                                                            }
+                                                        });
+                                                        preset_name.set(String::new());
+                                                        auth.show_toast(format!("Saved animation “{label}”."));
+                                                    }
+                                                >"Save animation"</button>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <Show when=move || !saved_presets.get().is_empty()>
+                                        <div class="yc-mt-3">
+                                            <div class="yc-eyebrow">"Your saved animations"</div>
+                                            <div class="yc-fin-chips yc-mt-1">
+                                                {move || saved_presets.get().into_iter().enumerate().map(|(idx, (pname, ch, ent, m3d, spd, sc))| {
+                                                    let ch_c = ch.clone();
+                                                    let ent_c = ent.clone();
+                                                    let m3d_c = m3d.clone();
+                                                    let spd_c = spd.clone();
+                                                    let sc_c = sc.clone();
+                                                    let pn_c = pname.clone();
+                                                    view! {
+                                                        <span class="yc-preset-pill">
+                                                            <button
+                                                                type="button"
+                                                                class="yc-preset-apply"
+                                                                on:click=move |_| {
+                                                                    companion_char.set(ch_c.clone());
+                                                                    companion_entrance.set(ent_c.clone());
+                                                                    studio_3d.set(m3d_c.clone());
+                                                                    studio_speed.set(spd_c.clone());
+                                                                    studio_scale.set(sc_c.clone());
+                                                                    #[cfg(feature = "hydrate")]
+                                                                    if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                                        let _ = s.set_item("yc_wellness_character", &ch_c);
+                                                                        let _ = s.set_item("yc_wellness_entrance", &ent_c);
+                                                                        let _ = s.set_item("yc_wellness_3d", &m3d_c);
+                                                                        let _ = s.set_item("yc_wellness_speed", &spd_c);
+                                                                        let _ = s.set_item("yc_wellness_scale", &sc_c);
+                                                                    }
+                                                                    auth.show_toast(format!("Loaded “{pn_c}”."));
+                                                                }
+                                                            >{pname}</button>
+                                                            <button
+                                                                type="button"
+                                                                class="yc-preset-del"
+                                                                aria-label="Delete saved animation"
+                                                                on:click=move |_| {
+                                                                    saved_presets.update(|list| {
+                                                                        if idx < list.len() {
+                                                                            list.remove(idx);
+                                                                        }
+                                                                        #[cfg(feature = "hydrate")]
+                                                                        if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                                            if let Ok(json) = serde_json::to_string(list) {
+                                                                                let _ = s.set_item("yc_wellness_studio_presets_v1", &json);
+                                                                            }
+                                                                        }
+                                                                    });
+                                                                }
+                                                            >"×"</button>
+                                                        </span>
+                                                    }
+                                                }).collect_view()}
+                                            </div>
+                                        </div>
+                                    </Show>
+                                </div>
 
                                 <div class="yc-cash-grid yc-mt-3">
                                     <div class="yc-field">

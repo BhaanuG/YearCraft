@@ -600,6 +600,12 @@ pub fn WellnessCompanion() -> impl IntoView {
     let (custom_img, set_custom_img) = signal(Option::<String>::None);
     #[allow(unused_variables)]
     let (custom_path, set_custom_path) = signal(Option::<String>::None);
+    #[allow(unused_variables)]
+    let (motion_3d, set_motion_3d) = signal("none".to_string());
+    #[allow(unused_variables)]
+    let (anim_speed, set_anim_speed) = signal("1.0".to_string());
+    #[allow(unused_variables)]
+    let (anim_scale, set_anim_scale) = signal("1.0".to_string());
 
     let prompts = [
         (
@@ -677,6 +683,15 @@ pub fn WellnessCompanion() -> impl IntoView {
                         }
                         set_custom_img.set(s.get_item("yc_wellness_custom_img").ok().flatten().filter(|v| !v.is_empty()));
                         set_custom_path.set(s.get_item("yc_wellness_custom_path").ok().flatten().filter(|v| !v.is_empty()));
+                        if let Some(m) = s.get_item("yc_wellness_3d").ok().flatten() {
+                            set_motion_3d.set(m);
+                        }
+                        if let Some(sp) = s.get_item("yc_wellness_speed").ok().flatten() {
+                            set_anim_speed.set(sp);
+                        }
+                        if let Some(sc) = s.get_item("yc_wellness_scale").ok().flatten() {
+                            set_anim_scale.set(sc);
+                        }
                         let _ = s.set_item("yc_wellness_last_ms", &format!("{now:.0}"));
                     }
                     set_prompt_idx.update(|i| *i = (*i + 1) % 5);
@@ -723,6 +738,15 @@ pub fn WellnessCompanion() -> impl IntoView {
                         }
                         set_custom_img.set(s.get_item("yc_wellness_custom_img").ok().flatten().filter(|v| !v.is_empty()));
                         set_custom_path.set(s.get_item("yc_wellness_custom_path").ok().flatten().filter(|v| !v.is_empty()));
+                        if let Some(m) = s.get_item("yc_wellness_3d").ok().flatten() {
+                            set_motion_3d.set(m);
+                        }
+                        if let Some(sp) = s.get_item("yc_wellness_speed").ok().flatten() {
+                            set_anim_speed.set(sp);
+                        }
+                        if let Some(sc) = s.get_item("yc_wellness_scale").ok().flatten() {
+                            set_anim_scale.set(sc);
+                        }
                         set_prompt_idx.update(|i| *i = (*i + 1) % 5);
                         set_visible.set(true);
                     }
@@ -794,8 +818,14 @@ pub fn WellnessCompanion() -> impl IntoView {
                 class="yc-companion"
                 data-char=move || character.get()
                 data-entrance=move || entrance.get()
+                data-3d=move || motion_3d.get()
                 data-state=move || prompts[prompt_idx.get()].3
                 style=move || {
+                    let mut css = format!(
+                        "--yc-anim-speed:{}s;--yc-anim-scale:{};",
+                        2.0 / anim_speed.get().parse::<f32>().unwrap_or(1.0).clamp(0.4, 2.5),
+                        anim_scale.get().parse::<f32>().unwrap_or(1.0).clamp(0.75, 1.5),
+                    );
                     if let Some(raw) = custom_path.get() {
                         let mut parts = raw.split('|');
                         let p1 = parts.next().unwrap_or("-70vw,0vh");
@@ -806,10 +836,9 @@ pub fn WellnessCompanion() -> impl IntoView {
                         let y1 = c1.next().unwrap_or("0vh");
                         let x2 = c2.next().unwrap_or("-28vw");
                         let y2 = c2.next().unwrap_or("-12vh");
-                        format!("--yc-path-x1:{x1};--yc-path-y1:{y1};--yc-path-x2:{x2};--yc-path-y2:{y2};")
-                    } else {
-                        String::new()
+                        css.push_str(&format!("--yc-path-x1:{x1};--yc-path-y1:{y1};--yc-path-x2:{x2};--yc-path-y2:{y2};"));
                     }
+                    css
                 }
                 role="status"
                 aria-live="polite"

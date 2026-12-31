@@ -3560,3 +3560,110 @@ label:has(> input[type="checkbox"]) {
   55%  { transform: translate(var(--yc-path-x2, -28vw), var(--yc-path-y2, -16vh)); }
   100% { opacity: 1; transform: translate(0, 0); }
 }
+/* ---- Companion Animation Studio & 3D Effects ---- */
+.yc-studio-box {
+  padding: 16px;
+  border-radius: 14px;
+  border: 1px solid var(--yc-border);
+  background: var(--yc-surface-subtle);
+}
+.yc-studio-layout {
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr);
+  gap: 16px;
+  align-items: center;
+}
+.yc-studio-stage {
+  height: 156px;
+  border-radius: 12px;
+  border: 1px dashed color-mix(in srgb, var(--yc-accent) 40%, var(--yc-border));
+  background: var(--yc-surface);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  perspective: 420px;
+  overflow: hidden;
+}
+.yc-studio-actor {
+  transform-style: preserve-3d;
+  display: grid;
+  place-items: center;
+}
+.yc-studio-stage[data-3d="tilt"] .yc-studio-actor,
+.yc-companion[data-3d="tilt"] .yc-companion-avatar {
+  animation: yc3dTilt var(--yc-anim-speed, 2.2s) ease-in-out infinite;
+}
+.yc-studio-stage[data-3d="spin"] .yc-studio-actor,
+.yc-companion[data-3d="spin"] .yc-companion-avatar {
+  animation: yc3dSpin var(--yc-anim-speed, 2.6s) linear infinite;
+}
+.yc-studio-stage[data-3d="flip"] .yc-studio-actor,
+.yc-companion[data-3d="flip"] .yc-companion-avatar {
+  animation: yc3dFlip var(--yc-anim-speed, 2.4s) ease-in-out infinite;
+}
+.yc-studio-stage[data-3d="sway"] .yc-studio-actor,
+.yc-companion[data-3d="sway"] .yc-companion-avatar {
+  animation: yc3dSway var(--yc-anim-speed, 2.8s) ease-in-out infinite;
+}
+.yc-studio-stage[data-3d="none"] .yc-studio-actor {
+  transform: scale(var(--yc-anim-scale, 1));
+}
+.yc-companion[data-3d="none"] .yc-companion-avatar {
+  transform: scale(var(--yc-anim-scale, 1));
+}
+@keyframes yc3dTilt {
+  0%, 100% { transform: scale(var(--yc-anim-scale, 1)) perspective(420px) rotateX(8deg) rotateY(-18deg); }
+  50%      { transform: scale(var(--yc-anim-scale, 1)) perspective(420px) rotateX(-8deg) rotateY(18deg); }
+}
+@keyframes yc3dSpin {
+  0%   { transform: scale(var(--yc-anim-scale, 1)) perspective(420px) rotateY(0deg); }
+  100% { transform: scale(var(--yc-anim-scale, 1)) perspective(420px) rotateY(360deg); }
+}
+@keyframes yc3dFlip {
+  0%, 100% { transform: scale(var(--yc-anim-scale, 1)) perspective(420px) rotateX(0deg); }
+  50%      { transform: scale(var(--yc-anim-scale, 1)) perspective(420px) rotateX(180deg); }
+}
+@keyframes yc3dSway {
+  0%, 100% { transform: scale(var(--yc-anim-scale, 1)) perspective(420px) rotateZ(-6deg) rotateY(-10deg); }
+  50%      { transform: scale(var(--yc-anim-scale, 1)) perspective(420px) rotateZ(6deg) rotateY(10deg); }
+}
+.yc-preset-pill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  border: 1px solid var(--yc-border);
+  background: var(--yc-surface);
+  overflow: hidden;
+}
+.yc-preset-apply {
+  border: 0;
+  background: transparent;
+  color: var(--yc-ink);
+  font-size: 0.78rem;
+  font-weight: 500;
+  padding: 5px 10px 5px 12px;
+  cursor: pointer;
+}
+.yc-preset-apply:hover {
+  background: var(--yc-accent-soft);
+  color: var(--yc-accent);
+}
+.yc-preset-del {
+  border: 0;
+  border-left: 1px solid var(--yc-border);
+  background: transparent;
+  color: var(--yc-ink-muted);
+  font-size: 0.85rem;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+.yc-preset-del:hover {
+  color: var(--yc-danger);
+}
+@media (max-width: 680px) {
+  .yc-studio-layout {
+    grid-template-columns: 1fr;
+  }
+}
