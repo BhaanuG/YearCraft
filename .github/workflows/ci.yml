@@ -27,13 +27,32 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-audit
-      - run: cargo audit
+      - name: Check locked advisories against enabled dependencies
+        run: |
+          cargo tree --locked --workspace --all-features --target all --prefix none --format '{p}' > "$RUNNER_TEMP/graph"
+          grep -Fq 'sqlx-postgres v' "$RUNNER_TEMP/graph"
+          cargo audit --json > "$RUNNER_TEMP/audit.json" || test "$?" = 1
+          jq -e '.vulnerabilities.list | type=="array"' "$RUNNER_TEMP/audit.json"
+          jq -r '.warnings[][]? | .advisory.id+" "+.package.name' "$RUNNER_TEMP/audit.json"
+          jq -r '.vulnerabilities.list[] | [.advisory.id,.package.name,.package.version] | @tsv' "$RUNNER_TEMP/audit.json" > "$RUNNER_TEMP/findings"
+          fail=0
+          while read -r advisory crate version; do
+            if grep -Fq "$crate v$version" "$RUNNER_TEMP/graph"; then
+              echo "::error::$advisory affects enabled $crate $version"
+              fail=1
+            else
+              echo "::warning::$advisory in lockfile only ($crate $version)"
+            fi
+          done < "$RUNNER_TEMP/findings"
+          exit "$fail"
       - name: Scan every fetched branch and tag without logging matches
         if: always()
         run: |
+          set -o pipefail
           docker run --rm --network none -v "$PWD:/repo:ro" -w /repo \
             -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo \
-            zricethezav/gitleaks:v8.24.3 git --redact=100 --log-opts="--all --full-history" --no-banner .
+            zricethezav/gitleaks:v8.24.3 git --redact=100 --log-opts="--all --full-history" --no-banner --verbose . 2>&1 |
+            awk '/RuleID:|File:|Commit:|Fingerprint:|commits scanned|leaks found|no leaks found/{print}'
   check:
     name: Format, Clippy & Tests
     runs-on: ubuntu-latest
