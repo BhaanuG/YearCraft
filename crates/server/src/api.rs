@@ -2707,6 +2707,57 @@ pub async fn send_test_push(State(state): State<AppState>, headers: HeaderMap) -
     )
         .into_response()
 }
+pub async fn get_predictions(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let sql = "SELECT jsonb_build_object(
+        'summaries', coalesce((
+            SELECT jsonb_agg(s ORDER BY s.category, s.model_version)
+            FROM (
+                SELECT category,
+                       model_version,
+                       count(*) FILTER (WHERE status = 'evaluated') AS evaluated_count,
+                       count(*) FILTER (WHERE status = 'pending') AS pending_count,
+                       round(avg(abs(signed_error)) FILTER (WHERE status = 'evaluated'), 2) AS mae,
+                       round(sqrt(avg(signed_error * signed_error) FILTER (WHERE status = 'evaluated')), 2) AS rmse,
+                       round(avg(signed_error) FILTER (WHERE status = 'evaluated'), 2) AS bias,
+                       CASE WHEN count(*) FILTER (WHERE status = 'evaluated') < 3 THEN 'insufficient_data'
+                            ELSE 'limited_evidence' END AS evidence_quality
+                FROM intelligence_predictions
+                WHERE user_id = $1
+                GROUP BY category, model_version
+            ) s
+        ), '[]'::jsonb),
+        'recent', coalesce((
+            SELECT jsonb_agg(r)
+            FROM (
+                SELECT category, subject_key, model_version, horizon_date,
+                       predicted_value, lower_bound, upper_bound,
+                       actual_value, signed_error, evidence_quality,
+                       assumptions, status
+                FROM intelligence_predictions
+                WHERE user_id = $1
+                ORDER BY issued_at DESC, horizon_date DESC
+                LIMIT 50
+            ) r
+        ), '[]'::jsonb)
+    )";
+    match sqlx::query_scalar::<_, serde_json::Value>(sql)
+        .bind(id)
+        .fetch_one(pool)
+        .await
+    {
+        Ok(data) => Json(data).into_response(),
+        Err(_) => json_error(StatusCode::SERVICE_UNAVAILABLE, "Predictions unavailable."),
+    }
+}
+
 pub async fn get_history(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let pool = match require_pool(&state) {
         Ok(p) => p,

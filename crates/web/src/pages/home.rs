@@ -353,6 +353,7 @@ pub fn Insights(full: bool) -> impl IntoView {
     let auth = expect_context::<AuthState>();
     let (recommendations, set_recommendations) = signal(Vec::<Recommendation>::new());
     let history = RwSignal::new(History::default());
+    let predictions = RwSignal::new(Option::<serde_json::Value>::None);
     let reload = RwSignal::new(0u64);
     let essential = RwSignal::new(false);
     let state = RwSignal::new("Loading insights…");
@@ -610,6 +611,70 @@ pub fn Insights(full: bool) -> impl IntoView {
                             <p class="yc-mt-1 yc-num">{format!("Last {} · {} to {} · {} tasks completed · {} focus minutes", r.period, r.starts_on, r.ends_before.pred_opt().unwrap_or(r.ends_before), r.completed_tasks, r.focus_minutes)}</p>
                             {r.milestones.map(|n| view! { <p class="yc-subtle yc-num">{format!("{n} milestones completed")}</p> })}
                         }).collect_view()}
+                    </details>
+                    <details
+                        class="yc-mt-2"
+                        on:toggle=move |_| {
+                            if predictions.get_untracked().is_none() {
+                                api::spawn(async move {
+                                    if let Ok(data) = api::get_json::<serde_json::Value>("/api/intelligence/predictions").await {
+                                        predictions.set(Some(data));
+                                    }
+                                });
+                            }
+                        }
+                    >
+                        <summary>"Prediction accuracy & evidence"</summary>
+                        <p class="yc-subtle yc-mt-1">
+                            "Signed error = predicted − actual (positive means over-predicted). YearCraft never displays fabricated accuracy percentages."
+                        </p>
+                        {move || match predictions.get() {
+                            None => view! {
+                                <div class="yc-insights-status yc-mt-2">"Loading prediction records…"</div>
+                            }.into_any(),
+                            Some(data) => {
+                                let summaries = data
+                                    .get("summaries")
+                                    .and_then(|v| v.as_array())
+                                    .cloned()
+                                    .unwrap_or_default();
+                                if summaries.is_empty() {
+                                    return view! {
+                                        <div class="yc-insights-status yc-mt-2">
+                                            "Insufficient data — no matured predictions recorded yet."
+                                        </div>
+                                    }.into_any();
+                                }
+                                view! {
+                                    <div class="yc-stack yc-mt-2" style="gap:8px">
+                                        {summaries.into_iter().map(|s| {
+                                            let cat = s.get("category").and_then(|v| v.as_str()).unwrap_or("—").replace('_', " ");
+                                            let model = s.get("model_version").and_then(|v| v.as_str()).unwrap_or("—").to_string();
+                                            let eval_n = s.get("evaluated_count").and_then(|v| v.as_i64()).unwrap_or(0);
+                                            let pend_n = s.get("pending_count").and_then(|v| v.as_i64()).unwrap_or(0);
+                                            let ev = s.get("evidence_quality").and_then(|v| v.as_str()).unwrap_or("insufficient_data").replace('_', " ");
+                                            let mae = s.get("mae").map(|v| v.to_string()).filter(|x| x != "null").unwrap_or_else(|| "—".into());
+                                            let rmse = s.get("rmse").map(|v| v.to_string()).filter(|x| x != "null").unwrap_or_else(|| "—".into());
+                                            let bias = s.get("bias").map(|v| v.to_string()).filter(|x| x != "null").unwrap_or_else(|| "—".into());
+                                            view! {
+                                                <div class="yc-home-step">
+                                                    <div class="yc-row-between" style="flex-wrap:wrap;gap:8px">
+                                                        <strong style="text-transform:capitalize">{cat}</strong>
+                                                        <div class="yc-row" style="gap:6px">
+                                                            <span class="yc-badge">{model}</span>
+                                                            <span class="yc-badge yc-badge-accent">{ev}</span>
+                                                        </div>
+                                                    </div>
+                                                    <div class="yc-subtle yc-num yc-mt-1">
+                                                        {format!("Evaluated: {eval_n} · Pending: {pend_n} · MAE: {mae} · RMSE: {rmse} · Bias: {bias}")}
+                                                    </div>
+                                                </div>
+                                            }
+                                        }).collect_view()}
+                                    </div>
+                                }.into_any()
+                            }
+                        }}
                     </details>
                     <h3 class="yc-mt-3">"Recent history"</h3>
                     <div class="yc-stack yc-mt-2" style="gap:8px">

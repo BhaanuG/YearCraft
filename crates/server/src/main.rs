@@ -392,6 +392,7 @@ async fn main() {
         .route("/api/environment/weather", get(api::get_weather))
         .route("/api/environment/geocode", get(api::geocode_city))
         .route("/api/intelligence/history", get(api::get_history))
+        .route("/api/intelligence/predictions", get(api::get_predictions))
         .route(
             "/api/intelligence/recommendations",
             get(api::get_recommendations),

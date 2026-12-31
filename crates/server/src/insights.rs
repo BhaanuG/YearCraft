@@ -99,6 +99,7 @@ async fn process(pool: &PgPool, id: Uuid, lease: Uuid, areas: &[String]) -> Resu
     .bind(id)
     .fetch_one(pool)
     .await?;
+    let _ = maintain_predictions(pool, id, today).await;
     let recs = analyse(pool, id, today, areas).await?;
     sqlx::query_scalar("SELECT publish_insights($1,$2,$3,$4,$5)")
         .bind(id)
@@ -108,6 +109,70 @@ async fn process(pool: &PgPool, id: Uuid, lease: Uuid, areas: &[String]) -> Resu
         .bind(next)
         .fetch_one(pool)
         .await
+}
+
+/// Bounded prediction lifecycle maintenance: prune stale rows (>180d), expire overdue
+/// pending forecasts (>31d past horizon), and evaluate matured savings-goal predictions.
+async fn maintain_predictions(pool: &PgPool, user_id: Uuid, today: NaiveDate) -> Result<(), Error> {
+    sqlx::query(
+        "DELETE FROM intelligence_predictions
+         WHERE user_id = $1 AND issued_at < now() - interval '180 days'",
+    )
+    .bind(user_id)
+    .execute(pool)
+    .await?;
+
+    sqlx::query(
+        "UPDATE intelligence_predictions
+         SET status = 'expired'
+         WHERE user_id = $1 AND status = 'pending' AND horizon_date < $2::date - 31",
+    )
+    .bind(user_id)
+    .bind(today)
+    .execute(pool)
+    .await?;
+
+    // Only record/evaluate savings predictions when global + finance consent are active.
+    let prefs = db::get_intelligence_prefs(pool, user_id).await?;
+    if prefs.enabled && prefs.finance_enabled {
+        sqlx::query(
+            "INSERT INTO intelligence_predictions
+             (user_id, category, subject_key, model_version, horizon_date, predicted_value, evidence_quality, assumptions)
+             SELECT $1, 'savings', g.id::text, 'savings-target-v1', g.target_date, g.target_amount,
+                    'limited_evidence',
+                    'Compares recorded saved balance against the stated goal target on its deadline date.'
+             FROM savings_goals g
+             WHERE g.user_id = $1
+               AND g.target_date IS NOT NULL
+               AND g.target_date > $2::date
+               AND g.target_amount > 0
+             ON CONFLICT (user_id, category, subject_key, horizon_date) DO NOTHING",
+        )
+        .bind(user_id)
+        .bind(today)
+        .execute(pool)
+        .await?;
+
+        sqlx::query(
+            "UPDATE intelligence_predictions p
+             SET actual_value = g.current_amount,
+                 signed_error = p.predicted_value - g.current_amount,
+                 evaluated_at = now(),
+                 status = 'evaluated'
+             FROM savings_goals g
+             WHERE p.user_id = $1
+               AND g.user_id = $1
+               AND p.category = 'savings'
+               AND p.status = 'pending'
+               AND p.subject_key = g.id::text
+               AND p.horizon_date <= $2::date",
+        )
+        .bind(user_id)
+        .bind(today)
+        .execute(pool)
+        .await?;
+    }
+    Ok(())
 }
 
 async fn analyse(
