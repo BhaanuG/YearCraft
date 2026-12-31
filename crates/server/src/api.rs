@@ -3666,3 +3666,50 @@ pub async fn note_history(
  Err(_)=>json_error(StatusCode::SERVICE_UNAVAILABLE,"Unable to load note history.")
  }
 }
+
+pub async fn occasion(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(plan): Json<yearcraft_shared::occasions::Occasion>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, owner) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    if plan.owner != owner {
+        return json_error(StatusCode::CONFLICT, "Account changed. Reload first.");
+    }
+    let dates = match plan.preview() {
+        Ok(v) => v,
+        Err(e) => return json_error(StatusCode::BAD_REQUEST, e),
+    };
+    let result=async{
+ let mut tx=pool.begin().await?;
+ for (i,(date,due)) in dates.into_iter().enumerate(){
+ let title=format!("{} · {}",plan.kind,plan.title.trim());
+ let event=sqlx::query_scalar::<_,Uuid>("INSERT INTO calendar_events(user_id,title,event_date,category,all_day,import_uid)
+ VALUES($1,$2,$3,'reminder',true,$4) ON CONFLICT DO NOTHING RETURNING id").bind(owner).bind(&title).bind(date).bind(format!("urn:yearcraft:occasion:{}:{i}",plan.id)).fetch_one(&mut *tx).await?;
+ if plan.lead>0||!plan.checklist.is_empty(){
+ let parent=sqlx::query_scalar::<_,Uuid>("INSERT INTO tasks(user_id,title,category,due_date) VALUES($1,$2,$3,$4) RETURNING id").bind(owner).bind(format!("Prepare · {title}")).bind(&plan.kind).bind(due).fetch_one(&mut *tx).await?;
+ sqlx::query("UPDATE calendar_events SET task_id=$3 WHERE user_id=$1 AND id=$2").bind(owner).bind(event).bind(parent).execute(&mut *tx).await?;
+ sqlx::query("INSERT INTO tasks(user_id,title,category,due_date,parent_id) SELECT $1,item,$2,$3,$4 FROM unnest($5::text[]) item").bind(owner).bind(&plan.kind).bind(due).bind(parent).bind(&plan.checklist).execute(&mut *tx).await?;
+ }
+ }
+ tx.commit().await
+ }.await;
+    match result {
+        Ok(()) => Json(true).into_response(),
+        Err(sqlx::Error::RowNotFound) => json_error(
+            StatusCode::CONFLICT,
+            "This plan already exists. Check Calendar before adding another.",
+        ),
+        Err(_) => json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Could not confirm the plan. Check Calendar or retry.",
+        ),
+    }
+}

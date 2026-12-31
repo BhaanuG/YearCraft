@@ -381,6 +381,7 @@ async fn main() {
         .route("/api/study", get(api::study_queue).put(api::change_study))
         .route("/api/projects", get(api::projects).put(api::save_project))
         .route("/api/search", post(api::search_records))
+        .route("/api/occasions", post(api::occasion))
         .route("/api/calendar/export.ics", get(api::calendar_file))
         .route("/api/calendar/import", post(api::import_calendar))
         .route("/api/books", get(api::books).put(api::save_book))

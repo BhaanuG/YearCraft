@@ -168,7 +168,7 @@ pub fn Capture(
         })
     };
     view! {
-    <details><summary>"Quick capture"</summary>
+    <Occasions refresh/><details><summary>"Quick capture"</summary>
     <form class="yc-inline-form" on:submit=save>
     <select class="yc-select" disabled=busy aria-label="Capture type" on:change=move |ev|{kind.set(event_target_value(&ev));message.set(String::new());text.set(String::new());amount.set(String::new());date.set(super::today_naive().to_string())}>
     <option>"Task"</option><option>"Reminder"</option><option>"Expense"</option>
@@ -183,4 +183,95 @@ pub fn Capture(
     </form>
     <p role="status">{message}</p></details>
     }
+}
+
+#[component]
+fn Occasions(refresh: RwSignal<u32>) -> impl IntoView {
+    use yearcraft_shared::occasions::{Occasion, KINDS};
+    let auth = expect_context::<crate::AuthState>();
+    let kind = RwSignal::new(KINDS[0].to_string());
+    let title = RwSignal::new(String::new());
+    let date = RwSignal::new(String::new());
+    let years = RwSignal::new("1".to_string());
+    let lead = RwSignal::new("0".to_string());
+    let lines = RwSignal::new(String::new());
+    let busy = RwSignal::new(false);
+    let message = RwSignal::new(String::new());
+    let request = RwSignal::new(None::<uuid::Uuid>);
+    let read = move || -> Option<Occasion> {
+        Some(Occasion {
+            id: request.get().unwrap_or_default(),
+            owner: auth.user_id.get()?,
+            title: title.get(),
+            kind: kind.get(),
+            date: date.get().parse().ok()?,
+            years: years.get().parse().ok()?,
+            lead: lead.get().parse().ok()?,
+            checklist: lines
+                .get()
+                .lines()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(String::from)
+                .collect(),
+        })
+    };
+    let save = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        if busy.get_untracked() {
+            return;
+        }
+        let Some(mut plan) = read() else {
+            message.set("Check your dates and numbers.".into());
+            return;
+        };
+        if let Err(e) = plan.preview() {
+            message.set(e.into());
+            return;
+        }
+        if request.get_untracked().is_none() {
+            plan.id = uuid::Uuid::new_v4();
+            request.set(Some(plan.id))
+        }
+        busy.set(true);
+        api::spawn(async move {
+            let result = api::send_json::<_, bool>("POST", "/api/occasions", &plan).await;
+            if busy.try_get_untracked().is_none()
+                || auth.user_id.get_untracked() != Some(plan.owner)
+            {
+                return;
+            }
+            match result {
+                Ok(true) => {
+                    title.set(String::new());
+                    date.set(String::new());
+                    lines.set(String::new());
+                    request.set(None);
+                    message.set("Saved to Calendar. Preparation tasks appear in Today.".into());
+                    refresh.update(|n| *n += 1)
+                }
+                Ok(false) => message.set("Check Calendar before retrying.".into()),
+                Err(e) => message.set(e),
+            }
+            busy.set(false)
+        })
+    };
+    view! {<details><summary>"Important dates and checklists"</summary>
+    <p>"Keep a short label. Avoid personal identifiers or document numbers. Each date becomes a separate all-day reminder. February 29 uses February 28 in shorter years."</p>
+    <form on:submit=save><fieldset disabled=busy><legend>"Plan a reminder"</legend>
+    <label>"Occasion"<select aria-label="Occasion" class="yc-select" bind:value=kind>{KINDS.into_iter().map(|k|view!{<option value=k>{k}</option>}).collect_view()}</select></label>
+    <label>"Reminder title"<input required maxlength="140" class="yc-input" bind:value=title/></label>
+    <label>"First reminder date"<input required type="date" class="yc-input" bind:value=date/></label>
+    <label>"Number of years including the first"<input required type="number" min="1" max="10" class="yc-input" bind:value=years/></label>
+    <label>"Prepare days before"<input type="number" required min="0" max="365" class="yc-input" bind:value=lead/></label>
+    <label>"Checklist (one item per line)"<textarea class="yc-input" rows="4" maxlength="3300" bind:value=lines/></label>
+    {move ||read().map(|plan|match plan.preview(){
+    Err(e)=>view!{<p role="alert">{e}</p>}.into_any(),
+    Ok(dates)=>view!{<ul>{dates.into_iter().map(|(day,due)|{
+    let info=if plan.lead>0||!plan.checklist.is_empty(){format!(" · preparation task and {} subtasks due {due}",plan.checklist.len())}else{String::new()};
+    view!{<li>{format!("Reminder {day}{info}")}</li>}
+    }).collect_view()}</ul>}.into_any()
+    })}
+    <button class="yc-btn" type="submit">"Confirm reminder plan"</button></fieldset></form>
+    <p role="status">{message}</p></details>}
 }

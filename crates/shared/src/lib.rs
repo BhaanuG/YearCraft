@@ -67,6 +67,7 @@ pub mod calendar_import;
 pub mod environment;
 pub mod intelligence;
 pub mod nlp;
+pub mod occasions;
 pub mod study;
 pub mod validation;
 pub mod wellness;
