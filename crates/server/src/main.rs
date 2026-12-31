@@ -67,16 +67,31 @@ async fn landscape_bg() -> impl IntoResponse {
 
 async fn web_manifest() -> impl IntoResponse {
     let manifest = r##"{
-  "name": "Year Craft — Personal Life Planner",
-  "short_name": "Year Craft",
+  "id": "/Home.rs",
+  "name": "YearCraft",
+  "short_name": "YearCraft",
   "description": "Calm personal life planner, wellness companion, and goal tracker.",
-  "start_url": "/Home",
+  "lang": "en",
+  "start_url": "/Home.rs",
   "scope": "/",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "categories": ["productivity", "lifestyle", "health", "finance"],
   "background_color": "#f7f6f2",
   "theme_color": "#2d5a43",
   "icons": [
-    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icons/apple-touch-icon.png", "sizes": "180x180", "type": "image/png", "purpose": "any" },
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "shortcuts": [
+    { "name": "Today", "short_name": "Today", "url": "/Today.rs", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }] },
+    { "name": "Focus Studio", "short_name": "Focus", "url": "/Focus.rs", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }] },
+    { "name": "Insights", "short_name": "Insights", "url": "/Insights.rs", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }] },
+    { "name": "Finances", "short_name": "Finances", "url": "/Finances.rs", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }] }
   ]
 }"##;
     (
@@ -95,14 +110,134 @@ async fn web_manifest() -> impl IntoResponse {
     )
 }
 
+async fn pwa_icon(bytes: &'static [u8]) -> impl IntoResponse {
+    (
+        axum::http::StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, HeaderValue::from_static("image/png")),
+            (
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("public, max-age=604800"),
+            ),
+        ],
+        bytes,
+    )
+}
+
+async fn offline_page() -> impl IntoResponse {
+    let html = r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
+  <meta name="theme-color" content="#2d5a43"/>
+  <title>YearCraft — Offline</title>
+  <style>
+    :root { color-scheme: light dark; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      min-height: 100dvh;
+      display: grid;
+      place-items: center;
+      padding: max(24px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+      background: #f7f6f2;
+      color: #1f1f1c;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif;
+      line-height: 1.5;
+    }
+    @media (prefers-color-scheme: dark) {
+      body { background: #121210; color: #f1efe9; }
+      .card { background: #1c1c18 !important; border-color: #2c2b25 !important; }
+      .muted { color: #b5b2a8 !important; }
+    }
+    .card {
+      width: 100%;
+      max-width: 420px;
+      background: #ffffff;
+      border: 1px solid #e5e1d8;
+      border-radius: 16px;
+      padding: 28px 24px;
+      text-align: center;
+      box-shadow: 0 8px 24px rgba(24, 24, 21, 0.08);
+    }
+    .logo {
+      width: 56px;
+      height: 56px;
+      border-radius: 14px;
+      margin: 0 auto 14px;
+      display: block;
+    }
+    h1 { font-size: 1.35rem; font-weight: 600; margin-bottom: 8px; }
+    .muted { color: #585751; font-size: 0.92rem; margin-bottom: 18px; }
+    button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+      padding: 0 22px;
+      border-radius: 10px;
+      border: none;
+      background: #2d5a43;
+      color: #f7f6f2;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .note { margin-top: 16px; font-size: 0.8rem; color: #585751; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <img class="logo" src="/icons/icon-192.png" alt="YearCraft"/>
+    <h1>You're offline</h1>
+    <p class="muted">YearCraft needs an internet connection to load your synced workspace, insights, finances, and private records safely. Sensitive account data is never cached in the service worker.</p>
+    <button type="button" onclick="location.reload()">Try again</button>
+    <p class="note">Any active Focus timer and encrypted pending note saves already stored on this device remain preserved until you reconnect.</p>
+  </main>
+</body>
+</html>"##;
+    (
+        axum::http::StatusCode::OK,
+        [
+            (
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("text/html; charset=utf-8"),
+            ),
+            (
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("public, max-age=3600"),
+            ),
+        ],
+        html,
+    )
+}
+
 async fn service_worker() -> impl IntoResponse {
-    // Safe static-shell Service Worker: NEVER caches private /api/* responses.
-    let sw = r##"const SHELL_CACHE = "yearcraft-shell-v2";
-const STATIC_ASSETS = ["/favicon.svg", "/pkg/yearcraft-web.css", "/assets/landscape-bg.webp", "/manifest.webmanifest"];
+    // Safe static-shell Service Worker: NEVER caches private /api/* or authenticated HTML responses.
+    let sw = r##"const SHELL_CACHE = "yearcraft-shell-v3";
+const STATIC_ASSETS = [
+  "/offline.html",
+  "/favicon.svg",
+  "/manifest.webmanifest",
+  "/icons/icon-192.png",
+  "/icons/icon-512.png",
+  "/icons/icon-maskable-512.png",
+  "/icons/apple-touch-icon.png",
+  "/pkg/yearcraft-web.css",
+  "/assets/landscape-bg.webp"
+];
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(SHELL_CACHE).then((c) => c.addAll(STATIC_ASSETS)).catch(() => {}));
-  self.skipWaiting();
+  event.waitUntil(
+    caches.open(SHELL_CACHE).then((c) => c.addAll(STATIC_ASSETS)).catch(() => {})
+  );
+  // Non-disruptive update: wait until user approves reload via SKIP_WAITING.
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener("activate", (event) => {
@@ -118,6 +253,13 @@ self.addEventListener("fetch", (event) => {
   const req = event.request;
   const url = new URL(req.url);
   if (req.method !== "GET" || url.origin !== self.location.origin || url.pathname.startsWith("/api/")) {
+    return;
+  }
+  // Navigation requests: always network-first (never cache authenticated HTML), fall back to branded offline shell.
+  if (req.mode === "navigate") {
+    event.respondWith(
+      fetch(req).catch(() => caches.match("/offline.html"))
+    );
     return;
   }
   // Always fetch CSS network-first so UI updates show up immediately; cache fallback for offline.
@@ -147,23 +289,29 @@ self.addEventListener("fetch", (event) => {
 });
 
 self.addEventListener("push", (event) => {
-  let data = { title: "Year Craft · Wellness", body: "Time for a gentle check-in.", url: "/Health" };
+  let data = { title: "YearCraft · Check-in", body: "Time for a gentle check-in.", url: "/Health.rs" };
   try {
     if (event.data) data = Object.assign(data, event.data.json());
   } catch (_) {}
+  const safeUrl = (typeof data.url === "string" && data.url.startsWith("/") && !data.url.startsWith("//"))
+    ? data.url
+    : "/Health.rs";
   event.waitUntil(
     self.registration.showNotification(data.title, {
       body: data.body,
-      icon: "/favicon.svg",
-      badge: "/favicon.svg",
-      data: { url: data.url || "/Health" }
+      icon: "/icons/icon-192.png",
+      badge: "/icons/icon-192.png",
+      data: { url: safeUrl }
     })
   );
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const target = (event.notification.data && event.notification.data.url) || "/Health";
+  const raw = (event.notification.data && event.notification.data.url) || "/Health.rs";
+  const target = (typeof raw === "string" && raw.startsWith("/") && !raw.startsWith("//"))
+    ? raw
+    : "/Health.rs";
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
       for (const client of list) {
@@ -185,7 +333,10 @@ self.addEventListener("notificationclick", (event) => {
                 header::CONTENT_TYPE,
                 HeaderValue::from_static("application/javascript; charset=utf-8"),
             ),
-            (header::CACHE_CONTROL, HeaderValue::from_static("no-cache")),
+            (
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("no-cache, no-store, must-revalidate"),
+            ),
         ],
         sw,
     )
@@ -593,7 +744,24 @@ async fn main() {
     let app = Router::new()
         .route("/assets/landscape-bg.webp", get(landscape_bg))
         .route("/manifest.webmanifest", get(web_manifest))
+        .route("/offline.html", get(offline_page))
         .route("/sw.js", get(service_worker))
+        .route(
+            "/icons/icon-192.png",
+            get(|| pwa_icon(include_bytes!("../assets/icons/icon-192.png"))),
+        )
+        .route(
+            "/icons/icon-512.png",
+            get(|| pwa_icon(include_bytes!("../assets/icons/icon-512.png"))),
+        )
+        .route(
+            "/icons/icon-maskable-512.png",
+            get(|| pwa_icon(include_bytes!("../assets/icons/icon-maskable-512.png"))),
+        )
+        .route(
+            "/icons/apple-touch-icon.png",
+            get(|| pwa_icon(include_bytes!("../assets/icons/apple-touch-icon.png"))),
+        )
         .route("/favicon.svg", get(favicon))
         .route("/favicon.ico", get(favicon))
         .route("/pkg/yearcraft-web.css", get(stylesheet))
