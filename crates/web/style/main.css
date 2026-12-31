@@ -3870,3 +3870,108 @@ label:has(> input[type="checkbox"]) {
   height: auto !important;
   aspect-ratio: 800 / 180;
 }
+/* ---- Custom YearCraft Month Picker Popover (replaces native Chrome month popup) ---- */
+.yc-mp-wrap {
+  position: relative;
+  display: inline-block;
+}
+.yc-mp-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 13px;
+  border-radius: 10px;
+  border: 1px solid var(--yc-border);
+  background: var(--yc-surface);
+  color: var(--yc-ink);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+}
+.yc-mp-trigger:hover {
+  border-color: color-mix(in srgb, var(--yc-accent) 48%, var(--yc-border));
+}
+.yc-mp-trigger[aria-expanded="true"] {
+  border-color: var(--yc-accent);
+  box-shadow: 0 0 0 3px var(--yc-accent-soft);
+}
+.yc-mp-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+}
+.yc-mp-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 90;
+  width: 262px;
+  padding: 14px;
+  border-radius: 16px;
+  border: 1px solid var(--yc-border);
+  background: color-mix(in srgb, var(--yc-surface) 96%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(130%);
+  backdrop-filter: blur(18px) saturate(130%);
+  box-shadow: 0 18px 42px rgba(16, 22, 18, 0.18);
+}
+.yc-mp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.yc-mp-nav {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid var(--yc-border);
+  background: var(--yc-surface-subtle);
+  color: var(--yc-ink);
+  font-size: 1.1rem;
+  line-height: 1;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+.yc-mp-nav:hover {
+  border-color: var(--yc-accent);
+  color: var(--yc-accent);
+  background: var(--yc-accent-soft);
+}
+.yc-mp-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.yc-mp-month {
+  border: 1px solid transparent;
+  border-radius: 9px;
+  padding: 8px 4px;
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 500;
+  color: var(--yc-ink-secondary);
+  background: transparent;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+.yc-mp-month:hover {
+  background: var(--yc-surface-subtle);
+  color: var(--yc-ink);
+}
+.yc-mp-month.active {
+  background: var(--yc-accent);
+  color: var(--yc-accent-text);
+  font-weight: 600;
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--yc-accent) 32%, transparent);
+}
+.yc-mp-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--yc-border);
+}
