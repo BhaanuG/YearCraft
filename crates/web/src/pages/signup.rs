@@ -61,9 +61,9 @@ pub fn SignUpPage() -> impl IntoView {
                 </div>
                 <div class="yc-divider"><span>"or register with email"</span></div>
                 <form class="yc-stack" on:submit=on_submit>
-                    <input type="text" class="yc-input" placeholder="Your name" prop:value=display_name on:input=move |ev| set_display_name.set(event_target_value(&ev))/>
-                    <input type="email" class="yc-input" placeholder="Email or Gmail address" required prop:value=email on:input=move |ev| set_email.set(event_target_value(&ev))/>
-                    <input type="password" class="yc-input" placeholder="Password (10+ characters)" required prop:value=password on:input=move |ev| set_password.set(event_target_value(&ev))/>
+                    <input aria-label="Your name" autocomplete="name" type="text" class="yc-input" placeholder="Your name" prop:value=display_name on:input=move |ev| set_display_name.set(event_target_value(&ev))/>
+                    <input aria-label="Email address" autocomplete="username" type="email" class="yc-input" placeholder="Email or Gmail address" required prop:value=email on:input=move |ev| set_email.set(event_target_value(&ev))/>
+                    <input aria-label="Password" autocomplete="new-password" type="password" class="yc-input" placeholder="Password (10+ characters)" required prop:value=password on:input=move |ev| set_password.set(event_target_value(&ev))/>
                     <Show when=move || error_msg.get().is_some()>
                         <div class="yc-error-box" role="alert">{move || error_msg.get().unwrap_or_default()}</div>
                     </Show>

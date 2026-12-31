@@ -93,8 +93,8 @@ pub fn SignInPage() -> impl IntoView {
                 </div>
                 <div class="yc-divider"><span>"or continue with email"</span></div>
                 <form class="yc-stack" on:submit=on_submit>
-                    <input type="email" class="yc-input" placeholder="Email or Gmail address" required prop:value=email on:input=move |ev| set_email.set(event_target_value(&ev))/>
-                    <input type="password" class="yc-input" placeholder="Password" required prop:value=password on:input=move |ev| set_password.set(event_target_value(&ev))/>
+                    <input aria-label="Email address" autocomplete="username" type="email" class="yc-input" placeholder="Email or Gmail address" required prop:value=email on:input=move |ev| set_email.set(event_target_value(&ev))/>
+                    <input aria-label="Password" autocomplete="current-password" type="password" class="yc-input" placeholder="Password" required prop:value=password on:input=move |ev| set_password.set(event_target_value(&ev))/>
                     <Show when=move || error_msg.get().is_some()>
                         <div class="yc-error-box" role="alert">{move || error_msg.get().unwrap_or_default()}</div>
                     </Show>
