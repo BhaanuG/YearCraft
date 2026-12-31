@@ -1182,6 +1182,168 @@ pub fn SettingsPage() -> impl IntoView {
                         }
                     });
                     let preset_name = RwSignal::new(String::new());
+                    let auto_rig_joints = RwSignal::new({
+                        #[cfg(feature = "hydrate")]
+                        {
+                            web_sys::window()
+                                .and_then(|w| w.local_storage().ok().flatten())
+                                .and_then(|s| s.get_item("yc_wellness_autorig_v1").ok().flatten())
+                                .and_then(|raw| serde_json::from_str::<crate::auto_rig::RigJoints>(&raw).ok())
+                        }
+                        #[cfg(not(feature = "hydrate"))]
+                        {
+                            None::<crate::auto_rig::RigJoints>
+                        }
+                    });
+                    let rig_action = RwSignal::new({
+                        #[cfg(feature = "hydrate")]
+                        {
+                            let raw = web_sys::window()
+                                .and_then(|w| w.local_storage().ok().flatten())
+                                .and_then(|s| s.get_item("yc_wellness_rig_action").ok().flatten())
+                                .unwrap_or_else(|| "walk".to_string());
+                            crate::auto_rig::RigAction::from_str_lossy(&raw)
+                        }
+                        #[cfg(not(feature = "hydrate"))]
+                        {
+                            crate::auto_rig::RigAction::Walk
+                        }
+                    });
+                    let rig_enabled = RwSignal::new({
+                        #[cfg(feature = "hydrate")]
+                        {
+                            web_sys::window()
+                                .and_then(|w| w.local_storage().ok().flatten())
+                                .and_then(|s| s.get_item("yc_wellness_autorig_on").ok().flatten())
+                                .map(|v| v != "0")
+                                .unwrap_or(true)
+                        }
+                        #[cfg(not(feature = "hydrate"))]
+                        {
+                            true
+                        }
+                    });
+                    let rig_show_pins = RwSignal::new(true);
+                    let rig_canvas_ref = NodeRef::<leptos::html::Canvas>::new();
+                    let run_auto_rig = move |data_url: String, announce: bool| {
+                        #[cfg(feature = "hydrate")]
+                        {
+                            let is_gif = data_url.starts_with("data:image/gif");
+                            if is_gif {
+                                auto_rig_joints.set(None);
+                                return;
+                            }
+                            crate::auto_rig::analyze_image_data_url(data_url, move |detected| {
+                                if let Some(rig) = detected {
+                                    let top_action = crate::auto_rig::suggested_actions(&rig)
+                                        .first()
+                                        .map(|(a, _)| *a)
+                                        .unwrap_or(crate::auto_rig::RigAction::Idle);
+                                    let summary = rig.summary.clone();
+                                    auto_rig_joints.set(Some(rig.clone()));
+                                    rig_action.set(top_action);
+                                    if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                        if let Ok(json) = serde_json::to_string(&rig) {
+                                            let _ = s.set_item("yc_wellness_autorig_v1", &json);
+                                        }
+                                        let _ = s.set_item("yc_wellness_rig_action", top_action.as_str());
+                                    }
+                                    if announce {
+                                        auth.show_toast(summary);
+                                    }
+                                }
+                            });
+                        }
+                        #[cfg(not(feature = "hydrate"))]
+                        {
+                            let _ = (data_url, announce);
+                        }
+                    };
+                    #[cfg(feature = "hydrate")]
+                    Effect::new(move |_| {
+                        if let Some(url) = custom_img_url.get() {
+                            if auto_rig_joints.get_untracked().is_none() && !url.starts_with("data:image/gif") {
+                                run_auto_rig(url, false);
+                            }
+                        }
+                    });
+                    #[cfg(feature = "hydrate")]
+                    {
+                        let img_cache = StoredValue::new_local(Option::<(String, web_sys::HtmlImageElement)>::None);
+                        let phase_val = StoredValue::new_local(0.0_f64);
+                        Effect::new(move |_| {
+                            let url_opt = custom_img_url.get();
+                            if let Some(url) = url_opt {
+                                let needs_load = img_cache
+                                    .try_get_value()
+                                    .flatten()
+                                    .map(|(u, _)| u != url)
+                                    .unwrap_or(true);
+                                if needs_load {
+                                    if let Ok(el) = web_sys::HtmlImageElement::new() {
+                                        el.set_src(&url);
+                                        img_cache.set_value(Some((url, el)));
+                                    }
+                                }
+                            } else {
+                                img_cache.set_value(None);
+                            }
+                        });
+                        Effect::new(move |_| {
+                            let _active = (
+                                companion_char.get(),
+                                rig_enabled.get(),
+                                rig_action.get(),
+                                rig_show_pins.get(),
+                                studio_playing.get(),
+                                studio_speed.get(),
+                                auto_rig_joints.get(),
+                            );
+                            let handle = set_interval_with_handle(
+                                move || {
+                                    let Some(canvas) = rig_canvas_ref.get_untracked() else {
+                                        return;
+                                    };
+                                    if companion_char.get_untracked() != "custom" || !rig_enabled.get_untracked() {
+                                        return;
+                                    }
+                                    let Some(rig) = auto_rig_joints.get_untracked() else {
+                                        return;
+                                    };
+                                    let Some((_, img)) = img_cache.try_get_value().flatten() else {
+                                        return;
+                                    };
+                                    if !img.complete() || img.natural_width() == 0 {
+                                        return;
+                                    }
+                                    let spd = studio_speed
+                                        .get_untracked()
+                                        .parse::<f64>()
+                                        .unwrap_or(1.0)
+                                        .clamp(0.4, 2.5);
+                                    let p = phase_val.try_get_value().unwrap_or(0.0);
+                                    if studio_playing.get_untracked() {
+                                        let next = (p + 0.085 * spd) % std::f64::consts::TAU;
+                                        phase_val.set_value(next);
+                                    }
+                                    crate::auto_rig::render_rigged_frame(
+                                        &canvas,
+                                        &img,
+                                        &rig,
+                                        rig_action.get_untracked(),
+                                        phase_val.try_get_value().unwrap_or(0.0),
+                                        rig_show_pins.get_untracked(),
+                                    );
+                                },
+                                std::time::Duration::from_millis(33),
+                            );
+                            on_cleanup(move || {
+                                if let Ok(h) = handle {
+                                    h.clear();
+                                }
+                            });
+                        });
+                    }
                     let saved_presets = RwSignal::new({
                         #[cfg(feature = "hydrate")]
                         {
@@ -1338,7 +1500,8 @@ pub fn SettingsPage() -> impl IntoView {
                                                                         {
                                                                             el.scroll_into_view();
                                                                         }
-                                                                        auth.show_toast("Image loaded! Now choose how it enters the screen.");
+                                                                        auth.show_toast("Image loaded! Analyzing limbs automatically...");
+                                                                        run_auto_rig(data_url, true);
                                                                     } else {
                                                                         auth.show_toast("Image too large for browser storage — try a smaller file.");
                                                                     }
@@ -1514,6 +1677,17 @@ pub fn SettingsPage() -> impl IntoView {
                                             <div class="yc-studio-actor">
                                                 {move || {
                                                     if companion_char.get() == "custom" {
+                                                        if rig_enabled.get() && auto_rig_joints.get().is_some() {
+                                                            return view! {
+                                                                <canvas
+                                                                    node_ref=rig_canvas_ref
+                                                                    width="180"
+                                                                    height="180"
+                                                                    class="yc-autorig-canvas"
+                                                                    aria-label="Auto-rigged companion limb animation preview"
+                                                                ></canvas>
+                                                            }.into_any();
+                                                        }
                                                         if let Some(url) = custom_img_url.get() {
                                                             return view! { <img src=url alt="Studio preview" class="yc-companion-custom-img"/> }.into_any();
                                                         }
@@ -1530,6 +1704,118 @@ pub fn SettingsPage() -> impl IntoView {
                                         </div>
 
                                         <div class="yc-stack" style="gap:12px;min-width:0">
+                                            <Show when=move || companion_char.get() == "custom" && custom_img_url.get().is_some()>
+                                                <div class="yc-autorig-panel">
+                                                    <div class="yc-row-between" style="flex-wrap:wrap;gap:6px">
+                                                        <div class="yc-eyebrow">"Auto-Rig Limb Engine (Local)"</div>
+                                                        <div class="yc-row" style="gap:6px;flex-wrap:wrap">
+                                                            <label class="yc-subtle" style="display:flex;align-items:center;gap:4px;font-size:0.76rem">
+                                                                <input
+                                                                    type="checkbox"
+                                                                    prop:checked=rig_enabled
+                                                                    on:change=move |ev| {
+                                                                        let checked = event_target_checked(&ev);
+                                                                        rig_enabled.set(checked);
+                                                                        #[cfg(feature = "hydrate")]
+                                                                        if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                                            let _ = s.set_item("yc_wellness_autorig_on", if checked { "1" } else { "0" });
+                                                                        }
+                                                                    }
+                                                                />
+                                                                "Limb rig"
+                                                            </label>
+                                                            <label class="yc-subtle" style="display:flex;align-items:center;gap:4px;font-size:0.76rem">
+                                                                <input
+                                                                    type="checkbox"
+                                                                    prop:checked=rig_show_pins
+                                                                    on:change=move |ev| rig_show_pins.set(event_target_checked(&ev))
+                                                                />
+                                                                "Show pins"
+                                                            </label>
+                                                            <button
+                                                                type="button"
+                                                                class="yc-btn yc-btn-sm yc-btn-ghost"
+                                                                style="font-size:0.74rem;padding:2px 8px"
+                                                                on:click=move |_| {
+                                                                    if let Some(url) = custom_img_url.get_untracked() {
+                                                                        run_auto_rig(url, true);
+                                                                    }
+                                                                }
+                                                            >"Re-analyze PNG"</button>
+                                                        </div>
+                                                    </div>
+                                                    {move || auto_rig_joints.get().map(|rig| {
+                                                        let summary = rig.summary.clone();
+                                                        let arch = rig.archetype.label();
+                                                        let conf = rig.confidence.clone();
+                                                        let bg_note = if rig.bg_keyed { " · flat background auto-removed" } else { "" };
+                                                        let suggestions = crate::auto_rig::suggested_actions(&rig);
+                                                        view! {
+                                                            <div class="yc-subtle yc-mt-1" style="font-size:0.78rem">
+                                                                <strong>{arch}</strong>{format!(" ({conf} confidence{bg_note}) — {summary}")}
+                                                            </div>
+                                                            <div class="yc-fin-chips yc-mt-1">
+                                                                {suggestions.into_iter().map(|(act, lbl)| view! {
+                                                                    <button
+                                                                        type="button"
+                                                                        class=move || if rig_action.get() == act { "yc-fin-chip active" } else { "yc-fin-chip" }
+                                                                        on:click=move |_| {
+                                                                            rig_action.set(act);
+                                                                            #[cfg(feature = "hydrate")]
+                                                                            if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                                                let _ = s.set_item("yc_wellness_rig_action", act.as_str());
+                                                                            }
+                                                                        }
+                                                                    >{lbl}</button>
+                                                                }).collect_view()}
+                                                            </div>
+                                                            <details class="yc-mt-2">
+                                                                <summary style="font-size:0.78rem">"Fine-tune joint pins"</summary>
+                                                                <div class="yc-cash-grid yc-mt-1">
+                                                                    <label class="yc-field">
+                                                                        <span>{format!("Neck split ({:.0}%)", rig.neck_y * 100.0)}</span>
+                                                                        <input type="range" min="0.18" max="0.50" step="0.02"
+                                                                            prop:value=move || format!("{:.2}", auto_rig_joints.get().map(|r| r.neck_y).unwrap_or(0.36))
+                                                                            on:input=move |ev| {
+                                                                                if let Ok(v) = event_target_value(&ev).parse::<f32>() {
+                                                                                    auto_rig_joints.update(|opt| { if let Some(r) = opt { r.neck_y = v; r.shoulder_y = r.shoulder_y.max(v + 0.03); } });
+                                                                                }
+                                                                            }/>
+                                                                    </label>
+                                                                    <label class="yc-field">
+                                                                        <span>{format!("Hip split ({:.0}%)", rig.hip_y * 100.0)}</span>
+                                                                        <input type="range" min="0.52" max="0.86" step="0.02"
+                                                                            prop:value=move || format!("{:.2}", auto_rig_joints.get().map(|r| r.hip_y).unwrap_or(0.72))
+                                                                            on:input=move |ev| {
+                                                                                if let Ok(v) = event_target_value(&ev).parse::<f32>() {
+                                                                                    auto_rig_joints.update(|opt| { if let Some(r) = opt { r.hip_y = v; } });
+                                                                                }
+                                                                            }/>
+                                                                    </label>
+                                                                    <label class="yc-subtle" style="display:flex;align-items:center;gap:6px;font-size:0.78rem">
+                                                                        <input type="checkbox"
+                                                                            prop:checked=move || auto_rig_joints.get().map(|r| r.has_arms).unwrap_or(true)
+                                                                            on:change=move |ev| {
+                                                                                let c = event_target_checked(&ev);
+                                                                                auto_rig_joints.update(|opt| { if let Some(r) = opt { r.has_arms = c; } });
+                                                                            }/>
+                                                                        "Animate arms / wings"
+                                                                    </label>
+                                                                    <label class="yc-subtle" style="display:flex;align-items:center;gap:6px;font-size:0.78rem">
+                                                                        <input type="checkbox"
+                                                                            prop:checked=move || auto_rig_joints.get().map(|r| r.has_legs).unwrap_or(true)
+                                                                            on:change=move |ev| {
+                                                                                let c = event_target_checked(&ev);
+                                                                                auto_rig_joints.update(|opt| { if let Some(r) = opt { r.has_legs = c; } });
+                                                                            }/>
+                                                                        "Animate legs"
+                                                                    </label>
+                                                                </div>
+                                                            </details>
+                                                        }
+                                                    })}
+                                                </div>
+                                            </Show>
                                             <div>
                                                 <div class="yc-eyebrow">"Suggested for your companion"</div>
                                                 <div class="yc-fin-chips yc-mt-1">

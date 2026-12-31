@@ -4022,3 +4022,24 @@ html, body {
   border: 1px solid var(--yc-border-strong);
   box-shadow: var(--yc-shadow-md);
 }
+
+/* ---- Local PNG Auto-Rig Limb Animation Engine ---- */
+.yc-autorig-canvas {
+  width: 150px;
+  height: 150px;
+  max-width: 100%;
+  display: block;
+  object-fit: contain;
+}
+.yc-autorig-panel {
+  border: 1px solid var(--yc-border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: var(--yc-surface-subtle);
+}
+.yc-fin-chip.active {
+  background: var(--yc-accent);
+  border-color: var(--yc-accent);
+  color: var(--yc-accent-text);
+  font-weight: 600;
+}

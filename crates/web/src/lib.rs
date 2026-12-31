@@ -1,6 +1,7 @@
 //ge ! Leptos frontend application (SSR + WASM hydration) for YearCraft.
 
 pub mod api;
+pub mod auto_rig;
 pub mod components;
 pub mod environment;
 pub mod pages;

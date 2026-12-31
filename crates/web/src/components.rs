@@ -669,6 +669,119 @@ pub fn WellnessCompanion() -> impl IntoView {
     let (anim_speed, set_anim_speed) = signal("1.0".to_string());
     #[allow(unused_variables)]
     let (anim_scale, set_anim_scale) = signal("1.0".to_string());
+    let rig_canvas_ref = NodeRef::<leptos::html::Canvas>::new();
+    #[allow(unused_variables)]
+    let (auto_rig, set_auto_rig) = signal(Option::<crate::auto_rig::RigJoints>::None);
+    #[allow(unused_variables)]
+    let (rig_enabled, set_rig_enabled) = signal(true);
+    #[allow(unused_variables)]
+    let (rig_action, set_rig_action) = signal(crate::auto_rig::RigAction::Wave);
+
+    #[cfg(feature = "hydrate")]
+    {
+        let img_cache = StoredValue::new_local(Option::<(String, web_sys::HtmlImageElement)>::None);
+        let phase_val = StoredValue::new_local(0.0_f64);
+        Effect::new(move |_| {
+            let is_vis = visible.get();
+            if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                let on = s
+                    .get_item("yc_wellness_autorig_on")
+                    .ok()
+                    .flatten()
+                    .map(|v| v != "0")
+                    .unwrap_or(true);
+                set_rig_enabled.set(on);
+                if let Ok(Some(raw)) = s.get_item("yc_wellness_autorig_v1") {
+                    set_auto_rig.set(serde_json::from_str(&raw).ok());
+                }
+                if let Ok(Some(act)) = s.get_item("yc_wellness_rig_action") {
+                    set_rig_action.set(crate::auto_rig::RigAction::from_str_lossy(&act));
+                }
+            }
+            if !is_vis {
+                return;
+            }
+            if let Some(url) = custom_img.get() {
+                let needs_load = img_cache
+                    .try_get_value()
+                    .flatten()
+                    .map(|(u, _)| u != url)
+                    .unwrap_or(true);
+                if needs_load {
+                    if let Ok(el) = web_sys::HtmlImageElement::new() {
+                        el.set_src(&url);
+                        img_cache.set_value(Some((url, el)));
+                    }
+                }
+            }
+            let handle = set_interval_with_handle(
+                move || {
+                    if !visible.get_untracked()
+                        || character.get_untracked() != "custom"
+                        || !rig_enabled.get_untracked()
+                    {
+                        return;
+                    }
+                    let Some(win) = web_sys::window() else {
+                        return;
+                    };
+                    if let Some(doc) = win.document() {
+                        if js_sys::Reflect::get(&doc, &"hidden".into())
+                            .ok()
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(false)
+                        {
+                            return;
+                        }
+                    }
+                    let reduced = win
+                        .match_media("(prefers-reduced-motion: reduce)")
+                        .ok()
+                        .flatten()
+                        .map(|m| m.matches())
+                        .unwrap_or(false);
+                    let Some(canvas) = rig_canvas_ref.get_untracked() else {
+                        return;
+                    };
+                    let Some(rig) = auto_rig.get_untracked() else {
+                        return;
+                    };
+                    let Some((_, img)) = img_cache.try_get_value().flatten() else {
+                        return;
+                    };
+                    if !img.complete() || img.natural_width() == 0 {
+                        return;
+                    }
+                    let spd = anim_speed
+                        .get_untracked()
+                        .parse::<f64>()
+                        .unwrap_or(1.0)
+                        .clamp(0.4, 2.5);
+                    let p = phase_val.try_get_value().unwrap_or(0.0);
+                    let next = if reduced {
+                        0.0
+                    } else {
+                        (p + 0.085 * spd) % std::f64::consts::TAU
+                    };
+                    phase_val.set_value(next);
+                    crate::auto_rig::render_rigged_frame(
+                        &canvas,
+                        &img,
+                        &rig,
+                        rig_action.get_untracked(),
+                        next,
+                        false,
+                    );
+                },
+                std::time::Duration::from_millis(33),
+            );
+            on_cleanup(move || {
+                if let Ok(h) = handle {
+                    h.clear();
+                }
+            });
+        });
+    }
 
     let prompts = [
         (
@@ -929,6 +1042,16 @@ pub fn WellnessCompanion() -> impl IntoView {
                 <div class="yc-companion-avatar" aria-hidden="true">
                     {move || {
                         if character.get() == "custom" {
+                            if rig_enabled.get() && auto_rig.get().is_some() {
+                                return view! {
+                                    <canvas
+                                        node_ref=rig_canvas_ref
+                                        width="96"
+                                        height="96"
+                                        style="width:56px;height:56px;display:block;object-fit:contain"
+                                    ></canvas>
+                                }.into_any();
+                            }
                             if let Some(url) = custom_img.get() {
                                 return view! {
                                     <img src=url alt="Custom companion" class="yc-companion-custom-img"/>
