@@ -403,7 +403,7 @@ pub fn FinancesPage() -> impl IntoView {
                         }.into_any();
                     }
                     let mut rows: Vec<(String, Decimal)> = by_cat.into_iter().collect();
-                    rows.sort_by(|a, b| b.1.cmp(&a.1));
+                    rows.sort_by_key(|a| std::cmp::Reverse(a.1));
                     let hundred = Decimal::from(100);
                     view! {
                         <div class="yc-stack yc-mt-2" style="gap:10px">
