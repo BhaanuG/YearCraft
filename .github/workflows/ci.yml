@@ -34,6 +34,10 @@ jobs:
           components: rustfmt, clippy
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
+      - name: Upgrade populated schema and verify restored copy
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: bash tests/rehearse.sh
       - name: Check formatting
         run: cargo fmt --all -- --check
       - name: Check WASM hydrate target
@@ -66,6 +70,8 @@ jobs:
           trap 'kill "$server" || true' EXIT
           curl --retry 12 --retry-connrefused --retry-delay 1 --fail http://127.0.0.1:3000/healthz
           NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tests/insights.cjs
+          stat --format='Hydration WASM bytes %s' target/site/pkg/yearcraft_web_bg.wasm
+          node tests/capacity.cjs "$server"
       - name: Keep synthetic browser verification screenshots
         if: always()
         uses: actions/upload-artifact@v4
