@@ -3352,4 +3352,80 @@ label:has(> input[type="checkbox"]) {
     padding: 16px 14px 36px !important;
   }
 }
- 
+
+/* ---- Insights & Next Steps structured accordions & filter bar ---- */
+.yc-insights-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.yc-insights-panel details {
+  border: 1px solid var(--yc-border);
+  border-radius: 12px;
+  padding: 11px 14px;
+  background: var(--yc-surface-subtle);
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+.yc-insights-panel details + details {
+  margin-top: 8px;
+}
+.yc-insights-panel details[open] {
+  border-color: color-mix(in srgb, var(--yc-accent) 32%, var(--yc-border));
+  background: var(--yc-surface);
+  padding-bottom: 14px;
+}
+.yc-insights-panel details > summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--yc-ink);
+}
+.yc-insights-panel details > summary::-webkit-details-marker {
+  display: none;
+}
+.yc-insights-panel details > summary::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-right: 1.8px solid var(--yc-ink-muted);
+  border-bottom: 1.8px solid var(--yc-ink-muted);
+  transform: rotate(-45deg);
+  flex-shrink: 0;
+  transition: transform 0.18s ease, border-color 0.18s ease;
+}
+.yc-insights-panel details[open] > summary::before {
+  transform: rotate(45deg);
+  border-color: var(--yc-accent);
+}
+.yc-insights-panel details > summary:hover {
+  color: var(--yc-accent);
+}
+.yc-insights-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(160px, 220px));
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--yc-border);
+}
+.yc-insights-status {
+  padding: 18px 16px;
+  border-radius: 12px;
+  border: 1px dashed var(--yc-border);
+  background: var(--yc-surface-subtle);
+  color: var(--yc-ink-secondary);
+  font-size: 0.88rem;
+  text-align: center;
+}
+.yc-insights-history {
+  padding-top: 14px;
+  border-top: 1px solid var(--yc-border);
+}
+@media (max-width: 560px) {
+  .yc-insights-filters {
+    grid-template-columns: 1fr;
+  }
+}
