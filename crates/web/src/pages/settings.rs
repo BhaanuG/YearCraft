@@ -702,8 +702,14 @@ pub fn SettingsPage() -> impl IntoView {
                                     class=move || if env_ctx.prefs.get().location_mode == "auto" { "yc-seg-btn active" } else { "yc-seg-btn" }
                                     on:click=move |_| {
                                         let mut p = env_ctx.prefs.get_untracked();
+                                        p.location_mode = "auto".into();
                                         p.mode = "auto_time_weather".into();
+                                        let has_coords = p.approx_lat.is_some() && p.approx_lon.is_some();
+                                        env_ctx.weather_error.set(None);
                                         persist_env(p);
+                                        if has_coords {
+                                            environment::fetch_weather_if_needed(env_ctx, true);
+                                        }
                                         environment::request_browser_geolocation(env_ctx, move |updated| {
                                             persist_env(updated);
                                         });
@@ -717,7 +723,8 @@ pub fn SettingsPage() -> impl IntoView {
                                         let mut p = env_ctx.prefs.get_untracked();
                                         p.location_mode = "manual".into();
                                         p.mode = "auto_time_weather".into();
-                                        env_ctx.geo_status.set("Manual sync — click Sync now whenever you want to update.".into());
+                                        env_ctx.weather_error.set(None);
+                                        env_ctx.geo_status.set("Manual sync — choose a city or click Sync now whenever you want to update.".into());
                                         persist_env(p);
                                     }
                                 >"Manual sync"</button>
@@ -731,6 +738,10 @@ pub fn SettingsPage() -> impl IntoView {
                                         p.approx_lat = None;
                                         p.approx_lon = None;
                                         p.city_label = String::new();
+                                        #[cfg(feature = "hydrate")]
+                                        if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                            let _ = s.remove_item("yc_weather_cache_v1");
+                                        }
                                         env_ctx.weather.set(None);
                                         env_ctx.weather_error.set(None);
                                         env_ctx.geo_status.set("Location & weather sync turned off.".into());
@@ -743,11 +754,15 @@ pub fn SettingsPage() -> impl IntoView {
                                     type="button"
                                     class="yc-btn yc-btn-sm yc-btn-primary"
                                     on:click=move |_| {
-                                        if env_ctx.prefs.get_untracked().approx_lat.is_none() {
+                                        env_ctx.weather_error.set(None);
+                                        let p = env_ctx.prefs.get_untracked();
+                                        if p.approx_lat.is_none() || p.approx_lon.is_none() {
+                                            env_ctx.geo_status.set("Requesting approximate location...".into());
                                             environment::request_browser_geolocation(env_ctx, move |updated| {
                                                 persist_env(updated);
                                             });
                                         } else {
+                                            env_ctx.geo_status.set("Refreshing weather for your saved location...".into());
                                             environment::fetch_weather_if_needed(env_ctx, true);
                                         }
                                         auth.show_toast("Syncing location & weather...");
