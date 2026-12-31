@@ -261,19 +261,126 @@ pub async fn history_context(
         .collect::<Vec<_>>();
     let context = if let Some(outlook) = yearcraft_shared::accuracy::monthly(&net, today) {
         let money = |v| format_money(v, currency);
-        let mut values = months.iter().map(|(_, i, e)| *i - *e).collect::<Vec<_>>();
-        values.sort();
         let method = if outlook.median_won {
             "three-month median"
         } else {
             "last month"
         };
+        let model_version = if outlook.median_won {
+            "cash-median3-v1"
+        } else {
+            "cash-last-baseline-v1"
+        };
+        let residuals = net
+            .windows(4)
+            .filter_map(|w| {
+                let mut prev = [w[0].1?, w[1].1?, w[2].1?];
+                let pred = if outlook.median_won {
+                    prev.sort();
+                    prev[1]
+                } else {
+                    w[2].1?
+                };
+                Some(w[3].1? - pred)
+            })
+            .collect::<Vec<_>>();
+        let band = yearcraft_shared::accuracy::scenario_band(
+            outlook.central,
+            &residuals,
+            yearcraft_shared::accuracy::OutcomeDirection::HigherIsBetter,
+        );
         let income = months.iter().map(|m| m.1).min().unwrap_or_default();
         let high = months.iter().map(|m| m.1).max().unwrap_or_default();
         let delta = months[5].2 - months[4].2;
-        format!(" Limited evidence from six closed months with both income and expenses. Income ranged from {} to {}. Spending changed by {} in the last month. Net-flow scenarios: low {}, central {} ({method}), high {}. Three prior one-month tests: median absolute-error average {}, last-month baseline {}. Low and high repeat observed extremes, not probability bounds. Do not add these to scheduled flows or treat them as spendable cash.",money(income),money(high),money(delta),money(values[0]),money(outlook.central),money(values[5]),money(outlook.median.mae),money(outlook.last.mae))
+        let ev_quality = match outlook.evidence {
+            yearcraft_shared::accuracy::EvidenceQuality::EstablishedPattern => {
+                "established_pattern"
+            }
+            yearcraft_shared::accuracy::EvidenceQuality::LimitedEvidence => "limited_evidence",
+            yearcraft_shared::accuracy::EvidenceQuality::InsufficientData => "insufficient_data",
+        };
+        let (lo_bound, hi_bound, scenario_text) = match band {
+            Some(b) => (
+                Some(b.conservative),
+                Some(b.optimistic),
+                format!(
+                    "Residual-ordered scenarios: conservative {}, expected {} ({method}), optimistic {}.",
+                    money(b.conservative),
+                    money(b.expected),
+                    money(b.optimistic)
+                ),
+            ),
+            None => (
+                None,
+                None,
+                format!("Expected net flow: {} ({method}).", money(outlook.central)),
+            ),
+        };
+        let assumptions = format!(
+            "Six consecutive closed months with income and expenses; {method} chosen only when MAE improved and RMSE did not worsen vs last-month baseline."
+        );
+        // Persist current month's forecast idempotently (owner-scoped, no duplicate rows).
+        if let Some(horizon_date) = chrono::Datelike::with_day(&today, 1) {
+            let _ = sqlx::query(
+                "INSERT INTO intelligence_predictions
+                 (user_id, category, subject_key, model_version, horizon_date, predicted_value, lower_bound, upper_bound, evidence_quality, assumptions)
+                 VALUES ($1, 'cash_flow', 'monthly_net', $2, $3, $4, $5, $6, $7, $8)
+                 ON CONFLICT (user_id, category, subject_key, horizon_date) DO NOTHING",
+            )
+            .bind(id)
+            .bind(model_version)
+            .bind(horizon_date)
+            .bind(outlook.central.round_dp(2))
+            .bind(lo_bound.map(|v| v.round_dp(2)))
+            .bind(hi_bound.map(|v| v.round_dp(2)))
+            .bind(ev_quality)
+            .bind(&assumptions)
+            .execute(pool)
+            .await;
+        }
+        // Evaluate any matured prior closed-month predictions (zero future-data leakage).
+        let _ = sqlx::query(
+            "WITH actuals AS (
+                SELECT date_trunc('month', occurred_on::timestamp)::date AS m,
+                       sum(CASE WHEN is_income THEN amount ELSE -amount END) AS net
+                FROM transactions
+                WHERE user_id = $1
+                  AND occurred_on < date_trunc('month', $2::date::timestamp)
+                GROUP BY 1
+                HAVING bool_or(is_income) AND bool_or(NOT is_income)
+             )
+             UPDATE intelligence_predictions p
+             SET actual_value = a.net,
+                 signed_error = p.predicted_value - a.net,
+                 evaluated_at = now(),
+                 status = 'evaluated'
+             FROM actuals a
+             WHERE p.user_id = $1
+               AND p.category = 'cash_flow'
+               AND p.subject_key = 'monthly_net'
+               AND p.status = 'pending'
+               AND p.horizon_date = a.m",
+        )
+        .bind(id)
+        .bind(today)
+        .execute(pool)
+        .await;
+        format!(
+            " {} from six closed months with both income and expenses. Income ranged from {} to {}. Spending changed by {} in the last month. {} Three matched rolling tests: MAE {} vs baseline {}, RMSE {} vs {}, bias {}. Empirical residual bounds are not probability guarantees; do not treat them as spendable cash.",
+            outlook.evidence.label(),
+            money(income),
+            money(high),
+            money(delta),
+            scenario_text,
+            money(outlook.median.mae),
+            money(outlook.last.mae),
+            money(outlook.median.rmse),
+            money(outlook.last.rmse),
+            money(if outlook.median_won { outlook.median.bias } else { outlook.last.bias })
+        )
     } else {
-        " Insufficient evidence for scenarios. Six consecutive closed months with recorded income and expenses are required.".into()
+        " Insufficient data for scenarios. Six consecutive closed months with recorded income and expenses are required."
+            .into()
     };
     for r in rows
         .iter_mut()

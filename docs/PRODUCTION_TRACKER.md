@@ -206,3 +206,9 @@ Partial habits use the saved daily target. The 28-day counts do not infer misses
 - `interval_coverage` returns `IntervalStats` separating malformed intervals (`lower > upper`) from legitimate forecast misses; `coverage_pct` excludes invalid bounds and returns `None` when no valid intervals exist.
 - All arithmetic in `accuracy.rs` uses checked `Decimal` operations (`checked_add`, `checked_sub`, `checked_mul`, `checked_div`).
 - Synthetic replay reference checks passed (`crates/shared/tests/replay.rs`): 6/6 green. These are synthetic checks, not real-world user accuracy percentages.
+
+### Persistent prediction tracking and automatic maturation evaluation (migration 039)
+- Added `migrations/20270101000039_prediction_outcomes.sql` creating `intelligence_predictions` (owner-scoped with `ON DELETE CASCADE`, `category`, `subject_key`, `model_version`, `issued_at`, `horizon_date`, `predicted_value`, ordered `lower_bound <= upper_bound`, `evidence_quality`, `assumptions`, `actual_value`, `signed_error`, `evaluated_at`, `status`).
+- Unique index `(user_id, category, subject_key, horizon_date)` prevents duplicate predictions and duplicate evaluations.
+- Triggers `trg_forget_disabled_predictions` and `trg_forget_reset_predictions` automatically purge affected prediction rows when global or category consent is withdrawn or when personalization is reset.
+- Wired `crates/server/src/cash.rs::history_context` to persist monthly net cash-flow forecasts (`cash-median3-v1` vs `cash-last-baseline-v1`), compute residual-ordered `conservative / expected / optimistic` `Decimal` scenarios (`HigherIsBetter`), evaluate matured prior closed months with zero future leakage, and surface MAE, RMSE, bias, and `EvidenceQuality` labels directly in recommendation supporting data.
