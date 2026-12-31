@@ -179,3 +179,6 @@ Home offers annual reminders for birthdays, anniversaries, expiries, warranties 
 
 ### Completion sprint evidence
 - Run cargo test -p yearcraft-shared --test replay for chronological holdout scoring and independent reference cases. For 32,000 → 41,000 → 53,000 → 63,000 at a planned 10,000 per month, signed errors are +1,000, −2,000 and 0. MAE is 1,000 and bias is −333.33. The first point and stale July observation are excluded. These are synthetic values only. Other cases check financial pressure, schedule capacity, study intervals, habit skips, sleep thresholds and feedback weights against known answers.
+
+- 8ce7088 adds migration 37 for successful publication timestamps and drains overdue work sequentially with 100 ms yields. Idle checks remain one minute apart. Tests cover concurrent claims, stale leases and recovery. Period catch-up summarizes the latest closed interval of each type.
+- RustSec checks the workspace lock against the all-feature, all-target dependency graph. RUSTSEC-2026-0459 and RUSTSEC-2023-0071 occur only in optional SQLx lock entries. Recheck at every build. History scan exceptions cover two historical font lists identified by commit, rule, file and line. No broad path exclusions. AES-GCM evidence is attached to [the open human review](https://github.com/BhaanuG/YearCraft/pull/2#discussion_r5106093934).
