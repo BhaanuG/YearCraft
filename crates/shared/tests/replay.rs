@@ -3,8 +3,8 @@ use chrono::NaiveDate;
 use rust_decimal::Decimal as D;
 use uuid::Uuid;
 use yearcraft_shared::accuracy::{
-    adaptive_beats_baseline, interval_coverage, monthly, replay, scenario_band, EvidenceQuality,
-    Point,
+    adaptive_beats_baseline, assess_evidence, interval_coverage, monthly, replay, scenario_band,
+    EvidenceInput, EvidenceQuality, OutcomeDirection, Point,
 };
 use yearcraft_shared::{cash::*, intelligence::*, planning, study::*, HabitItem};
 fn date(m: u32, d: u32) -> NaiveDate {
@@ -223,6 +223,7 @@ fn checkins_and_sleep_thresholds() {
 
 #[test]
 fn evidence_quality_scenario_bands_and_interval_coverage() {
+    // Sample count alone never promotes 6+ observations to EstablishedPattern.
     assert_eq!(
         EvidenceQuality::from_samples(0),
         EvidenceQuality::InsufficientData
@@ -236,40 +237,95 @@ fn evidence_quality_scenario_bands_and_interval_coverage() {
         EvidenceQuality::LimitedEvidence
     );
     assert_eq!(
-        EvidenceQuality::from_samples(5),
+        EvidenceQuality::from_samples(6),
+        EvidenceQuality::LimitedEvidence
+    );
+
+    // Multi-factor assessment requires sample size, completeness, recency, error bound, and baseline check.
+    let strong = EvidenceInput {
+        scored: 6,
+        total_expected: 6,
+        days_since_last: 2,
+        max_age_days: 31,
+        mae: D::from(10),
+        scale: D::from(100),
+        beats_or_matches_baseline: true,
+    };
+    assert_eq!(
+        assess_evidence(&strong),
+        EvidenceQuality::EstablishedPattern
+    );
+    assert_eq!(
+        assess_evidence(&EvidenceInput {
+            days_since_last: 45,
+            ..strong
+        }),
+        EvidenceQuality::InsufficientData
+    );
+    assert_eq!(
+        assess_evidence(&EvidenceInput {
+            total_expected: 10,
+            ..strong
+        }),
         EvidenceQuality::LimitedEvidence
     );
     assert_eq!(
-        EvidenceQuality::from_samples(6),
-        EvidenceQuality::EstablishedPattern
+        assess_evidence(&EvidenceInput {
+            mae: D::from(40),
+            ..strong
+        }),
+        EvidenceQuality::LimitedEvidence
     );
 
-    assert!(scenario_band(D::from(1000), &[D::from(-50), D::from(50)]).is_none());
-    let band = scenario_band(D::from(1000), &[D::from(-100), D::from(0), D::from(150)]).unwrap();
+    // Scenario bands strictly respect direction and keep expected between conservative & optimistic.
+    assert!(scenario_band(
+        D::from(1000),
+        &[D::from(-50), D::from(50)],
+        OutcomeDirection::HigherIsBetter
+    )
+    .is_none());
+    let sav = scenario_band(
+        D::from(1000),
+        &[D::from(20), D::from(50), D::from(150)],
+        OutcomeDirection::HigherIsBetter,
+    )
+    .unwrap();
+    assert!(sav.conservative <= sav.expected && sav.expected <= sav.optimistic);
     assert_eq!(
-        (
-            band.conservative,
-            band.expected,
-            band.optimistic,
-            band.evidence
-        ),
-        (
-            D::from(900),
-            D::from(1000),
-            D::from(1150),
-            EvidenceQuality::LimitedEvidence
-        )
+        (sav.conservative, sav.expected, sav.optimistic),
+        (D::from(1000), D::from(1000), D::from(1150))
     );
 
+    let exp = scenario_band(
+        D::from(1000),
+        &[D::from(-100), D::from(0), D::from(150)],
+        OutcomeDirection::LowerIsBetter,
+    )
+    .unwrap();
+    assert!(exp.conservative >= exp.expected && exp.expected >= exp.optimistic);
+    assert_eq!(
+        (exp.conservative, exp.expected, exp.optimistic),
+        (D::from(1150), D::from(1000), D::from(900))
+    );
+
+    // Interval stats separate invalid bounds (lo > hi) from legitimate forecast misses.
     assert_eq!(interval_coverage(&[]), None);
-    let cov = interval_coverage(&[
+    let stats = interval_coverage(&[
         (D::from(900), D::from(1100), D::from(950)),
         (D::from(900), D::from(1100), D::from(1150)),
+        (D::from(1200), D::from(1100), D::from(1150)), // invalid interval
         (D::from(900), D::from(1100), D::from(1000)),
     ])
     .unwrap();
-    assert_eq!(cov.round_dp(2), D::new(6667, 2));
+    assert_eq!(
+        (stats.total, stats.covered, stats.misses, stats.invalid),
+        (4, 2, 1, 1)
+    );
+    assert_eq!(stats.coverage_pct.unwrap().round_dp(2), D::new(6667, 2));
 
+    // Adaptive vs baseline MUST match identical observation dates, not merely counts.
+    let same_dates = vec![date(4, 1), date(5, 1), date(6, 1)];
+    let diff_dates = vec![date(3, 1), date(5, 1), date(6, 1)];
     let base = yearcraft_shared::accuracy::Score {
         scored: 3,
         skipped: 0,
@@ -277,6 +333,7 @@ fn evidence_quality_scenario_bands_and_interval_coverage() {
         rmse: D::from(25),
         bias: D::ZERO,
         evidence: EvidenceQuality::LimitedEvidence,
+        fold_dates: same_dates.clone(),
     };
     let better = yearcraft_shared::accuracy::Score {
         scored: 3,
@@ -285,16 +342,18 @@ fn evidence_quality_scenario_bands_and_interval_coverage() {
         rmse: D::from(25),
         bias: D::ZERO,
         evidence: EvidenceQuality::LimitedEvidence,
+        fold_dates: same_dates,
     };
-    let worse_rmse = yearcraft_shared::accuracy::Score {
+    let mismatched = yearcraft_shared::accuracy::Score {
         scored: 3,
         skipped: 0,
-        mae: D::from(15),
-        rmse: D::from(30),
+        mae: D::from(10),
+        rmse: D::from(15),
         bias: D::ZERO,
         evidence: EvidenceQuality::LimitedEvidence,
+        fold_dates: diff_dates,
     };
     assert!(adaptive_beats_baseline(&better, &base));
-    assert!(!adaptive_beats_baseline(&worse_rmse, &base));
+    assert!(!adaptive_beats_baseline(&mismatched, &base));
     assert!(!adaptive_beats_baseline(&base, &base));
 }

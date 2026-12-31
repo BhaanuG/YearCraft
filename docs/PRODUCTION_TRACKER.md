@@ -199,9 +199,10 @@ Feedback blends bounded 90-day and 30-day scores equally only after three recent
 ### Context for habits, study and wellness
 Partial habits use the saved daily target. The 28-day counts do not infer misses. Same-date study reviews prioritize earlier study cutoffs then weaker ratings. Consecutive Hard ratings shorten a proposed interval to one day within the cutoff, subject to approval. No retention probability is inferred. Existing consented sleep advice can compare medians for sleep, water and steps over 5–7 matched weekdays. Default zeros excluded. These are descriptive comparisons only. No new mood, energy or causal model. Synthetic unit coverage includes a missing day, zero, outlier, partial targets and consecutive ratings. Savings browser regression passed CI run 52919709529.
 
-### Evidence quality, empirical scenario bands and baseline retention
-- `crates/shared/src/accuracy.rs` now classifies every scored backtest with `EvidenceQuality` (`InsufficientData` for 0–2, `LimitedEvidence` for 3–5, `EstablishedPattern` for 6+).
-- `scenario_band(central, residuals)` derives conservative / expected / optimistic `Decimal` scenarios strictly from prior out-of-sample residuals (`actual - predicted`), returning `None` below 3 observations so missing data is never turned into fabricated ranges.
-- `interval_coverage` computes exact empirical coverage percentages and returns `None` when empty.
-- `adaptive_beats_baseline` retains the simpler baseline unless the adaptive method runs on identical folds (`scored >= 3`), strictly lowers MAE, and does not increase RMSE.
-- Synthetic replay reference (`crates/shared/tests/replay.rs`): `[−100, 0, +150]` around `1,000` yields `900 / 1,000 / 1,150` (`LimitedEvidence`); 2-of-3 coverage yields `66.67%`. These are synthetic regression checks only, not real-world user accuracy claims.
+### Analytical corrections (fold alignment, direction, intervals & multi-factor evidence)
+- `Score` now records exact `fold_dates: Vec<NaiveDate>`. `adaptive_beats_baseline` verifies identical chronological evaluation dates (not just sample counts), `scored >= 3`, strictly lower MAE, and non-increasing RMSE.
+- `EvidenceQuality::from_samples` never promotes 6+ observations to `EstablishedPattern` on count alone. `assess_evidence` additionally checks completeness (`>= 80%`), recency (`days_since_last <= max_age_days`), relative error (`mae / scale <= 35%`), and baseline parity.
+- `scenario_band` accepts `OutcomeDirection` (`HigherIsBetter` vs `LowerIsBetter`) and clamps residual signs so `expected` always lies between `conservative` and `optimistic`.
+- `interval_coverage` returns `IntervalStats` separating malformed intervals (`lower > upper`) from legitimate forecast misses; `coverage_pct` excludes invalid bounds and returns `None` when no valid intervals exist.
+- All arithmetic in `accuracy.rs` uses checked `Decimal` operations (`checked_add`, `checked_sub`, `checked_mul`, `checked_div`).
+- Synthetic replay reference checks passed (`crates/shared/tests/replay.rs`): 6/6 green. These are synthetic checks, not real-world user accuracy percentages.
