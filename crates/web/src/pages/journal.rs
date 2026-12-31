@@ -184,11 +184,31 @@ fn Notes() -> impl IntoView {
     let loaded = RwSignal::new(false);
     #[cfg(feature = "hydrate")]
     let key = RwSignal::new(None::<[u8; 32]>);
+    let pending = RwSignal::new(Vec::<(String, Note)>::new());
+    let selected = RwSignal::new(None::<String>);
     let discard = move || {
-        #[cfg(feature = "hydrate")]
-        super::draft::clear();
+        if let Some(id) = selected.get_untracked() {
+            #[cfg(feature = "hydrate")]
+            super::draft::remove(&id);
+            pending.update(|q| q.retain(|(k, _)| k != &id));
+            selected.set(None)
+        }
+    };
+    let resume = move |id: String, n: Note| {
+        selected.set(Some(id));
+        title.set(n.title);
+        body.set(n.body);
+        collection.set(n.collection);
+        favorite.set(n.favorite);
+        pinned.set(n.pinned);
+        archived.set(n.archived);
+        editing.set(Some((n.id, n.revision)));
+        status.set(
+            "Recovered an unconfirmed save. Review it and save again, or discard edits.".into(),
+        )
     };
     let close = move || {
+        selected.set(None);
         editing.set(None);
         title.set(String::new());
         body.set(String::new());
@@ -199,6 +219,7 @@ fn Notes() -> impl IntoView {
     };
     Effect::new(move |_| {
         auth.user_id.track();
+        pending.set(Vec::new());
         close();
         rows.set(Vec::new());
         query.set(String::new());
@@ -227,18 +248,12 @@ fn Notes() -> impl IntoView {
                     #[cfg(feature = "hydrate")]
                     {
                         key.set(Some(book.key));
-                        if let Some(n) = super::draft::recover(&book.key) {
-                            title.set(n.title);
-                            body.set(n.body);
-                            collection.set(n.collection);
-                            favorite.set(n.favorite);
-                            pinned.set(n.pinned);
-                            archived.set(n.archived);
-                            editing.set(Some((n.id, n.revision)));
-                            status.set("Recovered an unconfirmed save. Review it and save again, or discard edits.".into())
-                        } else {
-                            discard()
+                        let queue = super::draft::recover(&book.key);
+                        if queue.len() == 1 {
+                            let (id, n) = queue[0].clone();
+                            resume(id, n)
                         }
+                        pending.set(queue);
                     }
                 }
                 Ok(_) => status.set("Your account changed. Reload the page.".into()),
@@ -272,10 +287,18 @@ fn Notes() -> impl IntoView {
         status.set("Saving…".into());
         api::spawn(async move {
             #[cfg(feature = "hydrate")]
-            let backed = key
-                .get_untracked()
-                .and_then(|k| super::draft::persist(&k, &n))
-                .is_some();
+            let backed = if let Some(key) = key.get_untracked() {
+                if let Some(slot) = super::draft::persist(&key, &n) {
+                    discard();
+                    selected.set(Some(slot.clone()));
+                    pending.update(|q| q.push((slot, n.clone())));
+                    true
+                } else {
+                    false
+                }
+            } else {
+                false
+            };
             #[cfg(not(feature = "hydrate"))]
             let backed = false;
             let result = api::send_json::<_, i64>("PUT", "/api/notes", &(owner, &n)).await;
@@ -296,17 +319,21 @@ fn Notes() -> impl IntoView {
                     close();
                     status.set("Note saved.".into())
                 }
-                Err(e) => status.set(format!("{e} {}",if backed{"Encrypted recovery available in this tab during this session. Retry when connected."}else{"Keep this tab open. Local recovery unavailable."})),
+                Err(e) => status.set(format!("{e} {}",if backed{"Encrypted recovery available in this browser during this session. Retry when connected."}else{"Keep this tab open. Local recovery unavailable."})),
             }
             busy.set(false)
         })
     };
     view! {<Card><details><summary>"Private notes"</summary>
-    <p>"Notes stay out of general search and recommendations. Press Save to keep a recovery copy during connection failures. Reopen notes in this tab with the same session to retry. Closing the tab or signing out loses unsynced edits."</p>
+    <p>"Notes stay out of general search and recommendations. Save queues an encrypted copy on this browser until confirmed. Reopen notes online in the same session to retry. Signing out or losing your session makes unsynced edits unavailable."</p>
     <p role="status">{status}</p>
     <Show when=move ||editing.with(Option::is_none)>
     <button class="yc-btn" disabled=busy on:click=load>{move ||if loaded.get(){"Reload notes"}else{"Open notes"}}</button>
     <Show when=move ||loaded.get()>
+    {move ||pending.get().into_iter().map(|(slot,n)|{
+       let label=format!("Review pending save · {}",n.title);
+       view!{<button class="yc-btn" disabled=busy on:click=move |_|resume(slot.clone(),n.clone())>{label}</button>}
+    }).collect_view()}
     <button class="yc-btn" disabled=busy on:click=move |_|{editing.set(Some((uuid::Uuid::new_v4(),0)));status.set(String::new())}>"New note"</button>
     <label>"Search private notes"<input type="search" class="yc-input" bind:value=query/></label>
     <label>"Show notes"<select aria-label="Show notes" class="yc-select" bind:value=filter><option>"Active"</option><option>"Favorites"</option><option>"Archive"</option></select></label>
@@ -330,6 +357,9 @@ fn Notes() -> impl IntoView {
     <label><input type="checkbox" bind:checked=favorite/>"Favorite note"</label>
     <label><input type="checkbox" bind:checked=archived/>"Archive note"</label>
     <button class="yc-btn">"Save note"</button>
+    <Show when=move ||selected.with(Option::is_some)>
+    <button type="button" class="yc-btn" on:click=move |_|{close();status.set("Last attempted save queued. Review pending saves before signing out.".into())}>"Leave queued"</button>
+    </Show>
     <Show when=move ||editing.get().is_some_and(|(_,v)|v>0)>
     <button type="button" class="yc-btn" on:click=move |_|{editing.set(Some((uuid::Uuid::new_v4(),0)));status.set("Save to create a separate copy.".into())}>"Keep as a new note"</button></Show>
     <button class="yc-btn" type="button" on:click=move |_|{discard();close();status.set(String::new())}>"Discard edits"</button>
