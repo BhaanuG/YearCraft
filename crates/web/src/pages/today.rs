@@ -715,6 +715,12 @@ fn Routine(
     updating: RwSignal<bool>,
 ) -> impl IntoView {
     let id = habit.id;
+    let prompt = RwSignal::new(
+        habit
+            .prompt_at
+            .map(|t| t.format("%H:%M").to_string())
+            .unwrap_or_default(),
+    );
     let name = RwSignal::new(habit.routine.clone());
     let days = RwSignal::new(habit.weekdays.clone());
     let position = RwSignal::new(habit.sort_order.to_string());
@@ -734,6 +740,7 @@ fn Routine(
         }
         updating.set(true);
         let body = yearcraft_shared::RoutinePlan {
+            prompt_at: chrono::NaiveTime::parse_from_str(&prompt.get_untracked(), "%H:%M").ok(),
             quantity_target: quantity.get_untracked().parse().ok(),
             unit: (!unit.get_untracked().trim().is_empty()).then(|| unit.get_untracked()),
             routine: name.get_untracked(),
@@ -791,7 +798,9 @@ fn Routine(
         <label>"Available days (1 Monday to 7 Sunday)"<input class="yc-input" pattern="[1-7]{1,7}" required bind:value=days/></label>
         <label>"Daily quantity (optional)"<input class="yc-input" type="number" min="1" max="1000000" bind:value=quantity/></label>
     <label>"Unit (such as pages)"<input class="yc-input" maxlength="24" bind:value=unit/></label>
-    <label>"Target in seven days"<input class="yc-input" type="number" min="1" max="7" required bind:value=target/></label>
+    <label class="yc-field"><span>"Show in briefing from (optional, local time)"</span><input class="yc-input" type="time" bind:value=prompt/></label>
+        <p>"Checked when the briefing loads. Clear the time for any time of day. No alarm is sent."</p>
+        <label>"Target in seven days"<input class="yc-input" type="number" min="1" max="7" required bind:value=target/></label>
         <p>"Use the same name to group activities. Skips and rest days stay out of reminders."</p>
         <button class="yc-btn" disabled=updating>"Save routine"</button>
         </form></details>}

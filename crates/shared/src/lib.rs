@@ -361,6 +361,7 @@ pub struct UpdateTaskRequest {
 /// A trackable daily habit.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HabitItem {
+    pub prompt_at: Option<NaiveTime>,
     pub quantity_target: Option<i32>,
     pub unit: Option<String>,
     pub quantity: Option<i32>,
@@ -406,6 +407,7 @@ pub struct ToggleHabitRequest {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RoutinePlan {
+    pub prompt_at: Option<NaiveTime>,
     pub quantity_target: Option<i32>,
     pub unit: Option<String>,
     pub routine: String,

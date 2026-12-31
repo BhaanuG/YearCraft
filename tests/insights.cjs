@@ -519,6 +519,7 @@ const assert = require('node:assert/strict');
       const habitRow=page.locator('.yc-task-row').filter({has:page.getByRole('checkbox',{name:'Walk',exact:true})});
       await habitRow.locator('summary').click();
       await habitRow.getByLabel('Routine name').fill('Morning');
+      await habitRow.getByLabel(/Show in briefing from/).fill('00:00');
       await habitRow.getByLabel('Order in routine').fill('1');
       await habitRow.getByLabel('Target in seven days').fill('3');
       await habitRow.getByText('Save routine',{exact:true}).click();
@@ -526,6 +527,7 @@ const assert = require('node:assert/strict');
       await habitRow.getByRole('button',{name:'Skip today'}).click();
       await habitRow.getByText(/Morning · 1 · Skipped/).waitFor();
       const skipped=(await get('/api/habits')).find(h=>h.id===walk.id);
+      assert.equal(skipped.prompt_at,'00:00:00');
       assert(skipped.skipped_today&&!skipped.completed_today&&skipped.recent_skips===1);
       assert(!(await get('/api/day-plan')).brief.some(s=>s.includes('Optional habit · Walk')));
       await habitRow.getByRole('button',{name:'Undo skip'}).click();
@@ -828,7 +830,7 @@ const assert = require('node:assert/strict');
           await p.goto('/Today.rs',{waitUntil:'domcontentloaded'});
           await p.getByText('Private notes',{exact:true}).click();
           await p.getByRole('button',{name:'Open notes'}).click();
-          await p.getByRole('button',{name:'New note',exact:true}).waitFor();
+
           return p;
         };
         try{
@@ -849,6 +851,7 @@ const assert = require('node:assert/strict');
           assert.equal((await ctx.request.get('/api/notes')).status(),401);
           await register('Switched');
           const switched=await openNotes();
+          await switched.getByRole('button',{name:'New note',exact:true}).waitFor();
           assert.equal(await switched.getByText(/Recovered an unconfirmed save/).count(),0);
           assert.deepEqual((await (await ctx.request.get('/api/notes')).json()).notes,[]);
         }finally{await ctx.close();}

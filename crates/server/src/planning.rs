@@ -82,7 +82,7 @@ pub async fn patterns(
 }
 pub async fn day(pool: &PgPool, id: Uuid) -> Result<DayPlan, Error> {
     let prefs = yearcraft_db::get_intelligence_prefs(pool, id).await?;
-    let (today,zone,hour)=sqlx::query_as::<_,(NaiveDate,String,i32)>("SELECT (now() AT TIME ZONE zone)::date,zone,extract(hour FROM now() AT TIME ZONE zone)::int FROM (SELECT coalesce(e.timezone,p.timezone,'UTC') zone FROM user_preferences p LEFT JOIN user_environment_prefs e USING(user_id) WHERE user_id=$1) z").bind(id).fetch_one(pool).await?;
+    let (today,zone,hour,local_time)=sqlx::query_as::<_,(NaiveDate,String,i32,chrono::NaiveTime)>("SELECT (now() AT TIME ZONE zone)::date,zone,extract(hour FROM now() AT TIME ZONE zone)::int,(now() AT TIME ZONE zone)::time FROM (SELECT coalesce(e.timezone,p.timezone,'UTC') zone FROM user_preferences p LEFT JOIN user_environment_prefs e USING(user_id) WHERE user_id=$1) z").bind(id).fetch_one(pool).await?;
     let options = sqlx::query_scalar::<_, sqlx::types::Json<Options>>(
         "SELECT to_jsonb(p) FROM planning_preferences p WHERE user_id=$1",
     )
@@ -224,9 +224,15 @@ pub async fn day(pool: &PgPool, id: Uuid) -> Result<DayPlan, Error> {
         if let Some(h) = yearcraft_db::list_habits(pool, id, today)
             .await?
             .into_iter()
-            .find(|h| h.active && h.needs_checkin())
+            .filter(|h| {
+                h.active && h.needs_checkin() && h.prompt_at.is_none_or(|t| t <= local_time)
+            })
+            .min_by_key(|h| (h.prompt_at.is_none(), h.prompt_at))
         {
             let mut prompt = format!("Optional habit · {}", h.name);
+            if let Some(time) = h.prompt_at {
+                prompt.push_str(&format!(" · from {}", time.format("%H:%M")));
+            }
             if let Some(target) = h.recorded_target.or(h.quantity_target) {
                 let unit = h
                     .recorded_unit

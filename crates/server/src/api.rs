@@ -3281,7 +3281,10 @@ pub async fn plan_habit(
     let mut days = plan.weekdays.chars().collect::<Vec<_>>();
     days.sort_unstable();
     days.dedup();
-    if plan.quantity_target.is_some() != plan.unit.is_some()
+    if plan
+        .prompt_at
+        .is_some_and(|t| chrono::Timelike::second(&t) != 0 || chrono::Timelike::nanosecond(&t) != 0)
+        || plan.quantity_target.is_some() != plan.unit.is_some()
         || plan
             .quantity_target
             .is_some_and(|v| !(1..=1_000_000).contains(&v))
@@ -3306,8 +3309,8 @@ pub async fn plan_habit(
             "Use distinct weekdays from 1 to 7 and a target within the selected days.",
         );
     }
-    match sqlx::query("UPDATE habits SET weekdays=$3,routine=$4,sort_order=$5,target_per_week=$6,quantity_target=$7,unit=$8 WHERE user_id=$1 AND id=$2 AND active")
- .bind(id).bind(habit).bind(days.into_iter().collect::<String>()).bind(plan.routine.trim()).bind(plan.position).bind(plan.target).bind(plan.quantity_target).bind(plan.unit.as_deref().map(str::trim)).execute(pool).await{
+    match sqlx::query("UPDATE habits SET weekdays=$3,routine=$4,sort_order=$5,target_per_week=$6,quantity_target=$7,unit=$8,prompt_at=$9 WHERE user_id=$1 AND id=$2 AND active")
+ .bind(id).bind(habit).bind(days.into_iter().collect::<String>()).bind(plan.routine.trim()).bind(plan.position).bind(plan.target).bind(plan.quantity_target).bind(plan.unit.as_deref().map(str::trim)).bind(plan.prompt_at).execute(pool).await{
  Ok(res) if res.rows_affected()==1=>Json(json!({"ok":true})).into_response(),
  Ok(_)=>json_error(StatusCode::NOT_FOUND,"Habit unavailable."),
  Err(_)=>json_error(StatusCode::SERVICE_UNAVAILABLE,"Could not save routine.")

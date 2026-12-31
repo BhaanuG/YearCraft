@@ -1089,7 +1089,7 @@ pub async fn list_habits(
 ) -> Result<Vec<yearcraft_shared::HabitItem>, sqlx::Error> {
     let rows = sqlx::query(
         r#"
-        SELECT id, user_id, name, icon, color, target_per_week, active, sort_order,routine,weekdays,quantity_target,unit,stats.quantity,stats.recorded_target,stats.recorded_unit,
+        SELECT id, user_id, name, icon, color, target_per_week, active, sort_order,routine,weekdays,prompt_at,quantity_target,unit,stats.quantity,stats.recorded_target,stats.recorded_unit,
                strpos(weekdays,extract(isodow FROM $2::date)::int::text)>0 AS scheduled,
                coalesce(stats.rest,false) AS rest,stats.skips,stats.done
         FROM habits LEFT JOIN LATERAL (
@@ -1159,6 +1159,7 @@ pub async fn list_habits(
                 unit: r.get("unit"),
                 recorded_target: r.get("recorded_target"),
                 recorded_unit: r.get("recorded_unit"),
+                prompt_at: r.get("prompt_at"),
                 routine: r.get("routine"),
                 weekdays: r.get("weekdays"),
                 scheduled_today: r.get("scheduled"),
