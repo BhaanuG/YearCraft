@@ -1,3 +1,5 @@
+#![recursion_limit = "256"]
+
 //ge ! Leptos frontend application (SSR + WASM hydration) for YearCraft.
 
 pub mod api;

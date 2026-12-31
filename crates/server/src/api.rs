@@ -2681,7 +2681,7 @@ pub async fn send_test_push(State(state): State<AppState>, headers: HeaderMap) -
     let payload = json!({
         "title": "Year Craft · Test Notification",
         "body": "Sprout says hello! Background Web Push is working.",
-        "url": "/Health"
+        "url": "/Health.rs"
     })
     .to_string();
 
