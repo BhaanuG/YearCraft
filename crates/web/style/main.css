@@ -3679,3 +3679,69 @@ label:has(> input[type="checkbox"]) {
   50%      { transform: scale(var(--yc-anim-scale, 1)) perspective(420px) translateY(0) rotateY(22deg) rotateX(10deg); }
   75%      { transform: scale(var(--yc-anim-scale, 1)) perspective(420px) translateY(-6px) rotateY(0deg) rotateX(6deg); }
 }
+/* ---- Global refined styling for fieldsets, inline labels, and accordions inside cards ---- */
+.yc-card fieldset:not(.yc-settings-fieldset):not(.yc-palettes) {
+  border: 1px solid var(--yc-border);
+  border-radius: 12px;
+  padding: 14px 16px 16px;
+  margin-top: 12px;
+  background: var(--yc-surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.yc-card fieldset:not(.yc-settings-fieldset):not(.yc-palettes) > legend {
+  padding: 0 8px;
+  margin-left: -4px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--yc-ink-muted);
+}
+.yc-card fieldset:not(.yc-settings-fieldset) > label:not(:has(> input[type="checkbox"])),
+.yc-card details > label:not(:has(> input[type="checkbox"])) {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--yc-ink-secondary);
+}
+.yc-card fieldset .yc-btn {
+  align-self: flex-start;
+}
+.yc-card details > summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  color: var(--yc-ink);
+  padding: 2px 0;
+}
+.yc-card details > summary::-webkit-details-marker {
+  display: none;
+}
+.yc-card details > summary::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-right: 1.8px solid var(--yc-ink-muted);
+  border-bottom: 1.8px solid var(--yc-ink-muted);
+  transform: rotate(-45deg);
+  flex-shrink: 0;
+  transition: transform 0.16s ease, border-color 0.16s ease;
+}
+.yc-card details[open] > summary::before {
+  transform: rotate(45deg);
+  border-color: var(--yc-accent);
+}
+.yc-card details > summary:hover {
+  color: var(--yc-accent);
+}
+.yc-card details[open] > summary + * {
+  margin-top: 8px;
+}
