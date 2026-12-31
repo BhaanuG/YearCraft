@@ -495,12 +495,12 @@ fn WellnessPrivacy(refresh: RwSignal<u32>) -> impl IntoView {
         });
     };
     view! {<Card><details><summary>"Delete wellness history"</summary>
-    <form on:submit=submit><fieldset disabled=busy><legend>"Choose one category and an inclusive date range"</legend>
-    <label class="yc-field">"History category"<select class="yc-select" bind:value=category on:change=reset>
+    <form on:submit=submit style="background:var(--yc-surface);color:var(--yc-ink);padding:1rem"><fieldset disabled=busy><legend style="color:var(--yc-ink)">"Choose one category and an inclusive date range"</legend>
+    <label class="yc-field" style="color:var(--yc-ink)">"History category"<select class="yc-select" bind:value=category on:change=reset>
     {["Sleep","Daily health","Mood","Workouts","Meals","Reminder history"].into_iter().map(|s|view!{<option>{s}</option>}).collect_view()}</select></label>
-    <label class="yc-field">"Delete from"<input required class="yc-input" type="date" bind:value=start on:change=reset/></label>
-    <label class="yc-field">"Delete through"<input required class="yc-input" type="date" bind:value=end on:change=reset/></label>
-    <p>"Daily health includes sleep, water, steps and health notes. Sleep alone keeps the other fields. Either clears wellness insights and their feedback, linked notices and affected sleep summaries. Reflections stay private and unchanged."</p>
+    <label class="yc-field" style="color:var(--yc-ink)">"Delete from"<input required class="yc-input" type="date" bind:value=start on:change=reset/></label>
+    <label class="yc-field" style="color:var(--yc-ink)">"Delete through"<input required class="yc-input" type="date" bind:value=end on:change=reset/></label>
+    <p style="color:var(--yc-ink)">"Daily health includes sleep, water, steps and health notes. Sleep alone keeps the other fields. Either clears wellness insights and their feedback, linked notices and affected sleep summaries. Reflections stay private and unchanged."</p>
     <label><input type="checkbox" bind:checked=confirmed required/>{move ||format!(" Permanently erase {} from {} through {}. This cannot be undone.",category.get(),start.get(),end.get())}</label>
     <button type="submit" class="yc-btn" disabled=move ||!confirmed.get()>"Confirm deletion"</button></fieldset>
     <p role="status">{status}</p></form></details></Card>}
