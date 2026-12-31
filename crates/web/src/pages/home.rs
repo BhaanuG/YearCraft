@@ -635,6 +635,7 @@ fn insight_link(path: &str) -> String {
 
 #[component]
 fn HomeSetup(hidden: Vec<String>, first: bool, refresh: RwSignal<u32>) -> impl IntoView {
+    let auth = expect_context::<AuthState>();
     let selected = RwSignal::new(hidden);
     let saving = RwSignal::new(false);
     let error = RwSignal::new(String::new());
@@ -647,6 +648,7 @@ fn HomeSetup(hidden: Vec<String>, first: bool, refresh: RwSignal<u32>) -> impl I
         api::spawn(async move {
             match api::send_json::<_, serde_json::Value>("PUT", "/api/dashboard", &list).await {
                 Ok(_) => {
+                    auth.hidden_modules.set(list);
                     error.set("Home choices saved.".into());
                     refresh.update(|n| *n += 1)
                 }
@@ -664,14 +666,14 @@ fn HomeSetup(hidden: Vec<String>, first: bool, refresh: RwSignal<u32>) -> impl I
        <li><a href="/Finances.rs">"Choose your ledger currency before recording money"</a></li>
     <li><a href="/Settings.rs">"Check time zone and intelligence permissions"</a></li>
        </ul>
-       <fieldset disabled=saving><legend>"Show on Home"</legend>
+       <fieldset disabled=saving><legend>"Show on Home and in navigation"</legend>
        {yearcraft_shared::HOME_SECTIONS.into_iter().map(|name|view!{
        <label><input type="checkbox" prop:checked=move ||selected.with(|v|!v.iter().any(|s|s==name)) on:change=move |ev|{
        let visible=event_target_checked(&ev);
        selected.update(|list|{list.retain(|v|v!=name);if !visible{list.push(name.to_string())}})
        }/>{name}</label>
        }).collect_view()}
-       <p>"This only changes the overview. Records, navigation and analysis permissions stay unchanged."</p>
+       <p>"Matching navigation links and overview sections are hidden. Today remains available for tasks, habits and journal. Records, direct links and analysis permissions stay unchanged."</p>
        <button type="button" class="yc-btn" on:click=save>"Save Home choices"</button>
        </fieldset><p role="status">{error}</p>
        </details>}

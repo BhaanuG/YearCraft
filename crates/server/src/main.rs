@@ -428,6 +428,7 @@ async fn main() {
             get(api::get_health_log).put(api::upsert_health_log),
         )
         .route("/api/health-logs/water", put(api::upsert_water))
+        .route("/api/wellness/erase", post(api::erase_wellness))
         .route(
             "/api/workouts",
             get(api::list_workouts).post(api::create_workout),

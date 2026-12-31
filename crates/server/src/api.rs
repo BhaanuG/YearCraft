@@ -770,6 +770,65 @@ pub async fn get_health_log(
     }
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EraseWellness {
+    owner: uuid::Uuid,
+    start: NaiveDate,
+    end: NaiveDate,
+    category: String,
+    confirmed: bool,
+}
+
+pub async fn erase_wellness(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<EraseWellness>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    if id != req.owner || !req.confirmed || req.start > req.end {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "Check the account, dates and confirmation.",
+        );
+    }
+    let sql=match req.category.as_str(){
+        "Daily health" => "DELETE FROM health_logs WHERE user_id=$1 AND logged_on BETWEEN $2 AND $3",
+        "Sleep" => "UPDATE health_logs SET sleep_hours=NULL,sleep_quality=NULL,updated_at=now() WHERE user_id=$1 AND logged_on BETWEEN $2 AND $3 AND (sleep_hours IS NOT NULL OR sleep_quality IS NOT NULL)",
+        "Mood" => "DELETE FROM daily_moods WHERE user_id=$1 AND logged_on BETWEEN $2 AND $3",
+        "Workouts" => "DELETE FROM workouts WHERE user_id=$1 AND logged_on BETWEEN $2 AND $3",
+        "Meals" => "DELETE FROM meals WHERE user_id=$1 AND logged_on BETWEEN $2 AND $3",
+        "Reminder history" => "DELETE FROM wellness_reminder_events w USING user_preferences p LEFT JOIN user_environment_prefs e ON e.user_id=p.user_id WHERE w.user_id=$1 AND p.user_id=$1 AND (w.created_at AT TIME ZONE coalesce(e.timezone,p.timezone,'UTC'))::date BETWEEN $2 AND $3",
+        _=>return json_error(StatusCode::BAD_REQUEST,"Choose a wellness category.")
+    };
+    let result:Result<u64,sqlx::Error>=async{
+        let mut tx=pool.begin().await?;
+        let count=sqlx::query(sql).bind(id).bind(req.start).bind(req.end).execute(&mut *tx).await?.rows_affected();
+        if count>0 && matches!(req.category.as_str(),"Sleep"|"Daily health"){
+            // Source triggers fence workers and clear the snapshot. Notices cascade from insights.
+            sqlx::query("DELETE FROM insights WHERE user_id=$1 AND category='wellness'").bind(id).execute(&mut *tx).await?;
+            sqlx::query("DELETE FROM recommendation_feedback WHERE user_id=$1 AND rec_key LIKE 'wellness:%'").bind(id).execute(&mut *tx).await?;
+            sqlx::query("UPDATE period_reviews SET details=details-'Average sleep hours' WHERE user_id=$1 AND starts_on<=$3 AND ends_before>$2").bind(id).bind(req.start).bind(req.end).execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+        Ok(count)
+    }.await;
+    match result {
+        Ok(n) => Json(n).into_response(),
+        Err(_) => json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Could not confirm deletion. Check your history before retrying.",
+        ),
+    }
+}
+
 pub async fn upsert_health_log(
     State(state): State<AppState>,
     headers: HeaderMap,

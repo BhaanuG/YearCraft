@@ -212,7 +212,7 @@ pub async fn get_preferences(
         r#"
         SELECT user_id, display_name, year_word, primary_color, secondary_color,
                theme_mode, scene_preference, reduced_motion, timezone,
-               onboarding_completed, notifications_enabled
+               onboarding_completed, notifications_enabled, hidden_home
         FROM user_preferences
         WHERE user_id = $1
         "#,
@@ -231,6 +231,7 @@ pub async fn get_preferences(
         scene_preference: r.get("scene_preference"),
         reduced_motion: r.get("reduced_motion"),
         timezone: r.get("timezone"),
+        hidden_home: r.get("hidden_home"),
         onboarding_completed: r.get("onboarding_completed"),
         notifications_enabled: r.get("notifications_enabled"),
     }))
@@ -1005,7 +1006,7 @@ pub async fn update_preferences(
         WHERE user_id = $1
         RETURNING user_id, display_name, year_word, primary_color, secondary_color,
                   theme_mode, scene_preference, reduced_motion, timezone,
-                  onboarding_completed, notifications_enabled
+                  onboarding_completed, notifications_enabled, hidden_home
         "#,
     )
     .bind(user_id)
@@ -1030,6 +1031,7 @@ pub async fn update_preferences(
         scene_preference: r.get("scene_preference"),
         reduced_motion: r.get("reduced_motion"),
         timezone: r.get("timezone"),
+        hidden_home: r.get("hidden_home"),
         onboarding_completed: r.get("onboarding_completed"),
         notifications_enabled: r.get("notifications_enabled"),
     })

@@ -329,6 +329,17 @@ const assert = require('node:assert/strict');
       const parallel=await Promise.all([1,2].map(async()=> (await importFile(other.request,fileText)).json()));
       assert.deepEqual(parallel.sort(),[0,1]);
       assert(!(await get('/api/calendar/events')).some(e=>e.title==='Spring fair'));
+
+      const erase={owner:noteOwner,start:'2028-02-29',end:'2028-02-29',category:'Sleep',confirmed:true};
+      const eraseRequest=(client,data)=>client.post('/api/wellness/erase',{headers,data});
+      const healthSeed={water_glasses:4,steps:103,sleep_hours:'6.5',sleep_quality:4};
+      for(const logged_on of ['2028-02-28','2028-02-29']){
+        assert((await page.request.put('/api/health-logs',{headers,data:{...healthSeed,logged_on}})).ok());
+      }
+      assert.equal((await eraseRequest(other.request,erase)).status(),400);
+      for(const invalid of [{confirmed:false},{category:'unknown'},{end:'2028-02-28'}]){
+        assert.equal((await eraseRequest(page.request,{...erase,...invalid})).status(),400);
+      }
       assert.equal((await other.request.delete('/api/account',{headers})).status(),200);
       await other.close();
       await post('/api/tasks',{title:'Competing deadline',due_date:deadline});
@@ -809,6 +820,29 @@ const assert = require('node:assert/strict');
       assert(personal.daily_moods.some(row=>row.note==='quiet afternoon'));
       assert.deepEqual(personal.hidden_home,['Journal']);
       assert.equal(personal.movements.length,2);
+      assert((await page.request.put('/api/dashboard',{headers,data:['Journal','Wellness']})).ok());
+      await page.goto('/Health.rs',{waitUntil:'domcontentloaded'});
+      const privacy=page.getByText('Delete wellness history',{exact:true});
+      await privacy.focus();
+      await page.keyboard.press('Enter');
+      await page.getByLabel('Delete from').fill(erase.start);
+      await page.getByLabel('Delete through').fill(erase.end);
+      const confirmErase=page.getByRole('button',{name:'Confirm deletion'});
+      assert(await confirmErase.isDisabled());
+      await page.getByLabel(/Permanently erase Sleep/).check();
+      await confirmErase.click();
+      await page.getByText('Records affected: 1.',{exact:true}).waitFor();
+      const healthAfter=await get('/api/health-logs?date=2028-02-29');
+      assert.equal(healthAfter.sleep_hours,null);
+      assert.equal(healthAfter.water_glasses,4);
+      assert.equal(healthAfter.steps,103);
+      assert.equal((await get('/api/health-logs?date=2028-02-28')).sleep_quality,4);
+      assert.equal(await (await eraseRequest(page.request,erase)).json(),0);
+      const healthLink=page.locator('.yc-nav-link').filter({hasText:'Health'});
+      assert.equal(await healthLink.count(),0);
+      assert((await page.request.put('/api/dashboard',{headers,data:['Journal']})).ok());
+      await page.reload({waitUntil:'domcontentloaded'});
+      await healthLink.first().waitFor({state:'attached'});
       const removed=await page.request.delete('/api/account',{headers:{Origin:origin}});
       assert.equal(removed.status(),200);
       for(const endpoint of ['/api/notes','/api/study','/api/account/export','/api/dashboard']){

@@ -26,6 +26,7 @@ use yearcraft_shared::{PersonalTargets, UserPreferences};
 
 #[derive(Clone, Copy)]
 pub struct AuthState {
+    pub hidden_modules: RwSignal<Vec<String>>,
     pub user_id: RwSignal<Option<Uuid>>,
     pub display_name: RwSignal<String>,
     pub year_word: RwSignal<String>,
@@ -52,6 +53,7 @@ impl AuthState {
             theme_mode: RwSignal::new("system".to_string()),
             scene_preference: RwSignal::new("auto".to_string()),
             reduced_motion: RwSignal::new(false),
+            hidden_modules: RwSignal::new(Vec::new()),
             targets: RwSignal::new(PersonalTargets::default()),
             auth_checked: RwSignal::new(false),
             auth_modal_open: RwSignal::new(false),
@@ -76,6 +78,7 @@ impl AuthState {
             } else {
                 prefs.scene_preference
             });
+        self.hidden_modules.set(prefs.hidden_home);
         self.reduced_motion.set(prefs.reduced_motion);
         api::apply_theme_to_dom(
             &self.theme_mode.get_untracked(),

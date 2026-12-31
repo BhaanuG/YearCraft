@@ -124,6 +124,13 @@ fn nav_icon(name: &'static str) -> impl IntoView {
 pub fn Sidebar() -> impl IntoView {
     let auth = expect_context::<AuthState>();
 
+    let visible = move |label: &str| {
+        let name = if label == "Health" { "Wellness" } else { label };
+        auth.user_id.get().is_none()
+            || auth
+                .hidden_modules
+                .with(|hidden| !hidden.iter().any(|s| s == name))
+    };
     let daily = [
         ("/Home.rs", "Home", "home"),
         ("/Today.rs", "Today", "today"),
@@ -226,7 +233,7 @@ pub fn Sidebar() -> impl IntoView {
 
             <div class="yc-nav-group">
                 <div class="yc-nav-group-label">"Daily"</div>
-                {daily.into_iter().map(|(href, label, icon)| view! {
+                {move || daily.into_iter().filter(|(_,name,_)|visible(name)).map(|(href, label, icon)| view! {
                     <A href=move || make_href(href) attr:class="yc-nav-link">
                         {nav_icon(icon)}
                         <span>{label}</span>
@@ -236,7 +243,7 @@ pub fn Sidebar() -> impl IntoView {
 
             <div class="yc-nav-group">
                 <div class="yc-nav-group-label">"Growth"</div>
-                {growth.into_iter().map(|(href, label, icon)| view! {
+                {move || growth.into_iter().filter(|(_,name,_)|visible(name)).map(|(href, label, icon)| view! {
                     <A href=move || make_href(href) attr:class="yc-nav-link">
                         {nav_icon(icon)}
                         <span>{label}</span>
@@ -246,7 +253,7 @@ pub fn Sidebar() -> impl IntoView {
 
             <div class="yc-nav-group">
                 <div class="yc-nav-group-label">"Life & Studio"</div>
-                {studio.into_iter().map(|(href, label, icon)| view! {
+                {move || studio.into_iter().filter(|(_,name,_)|visible(name)).map(|(href, label, icon)| view! {
                     <A href=move || make_href(href) attr:class="yc-nav-link">
                         {nav_icon(icon)}
                         <span>{label}</span>

@@ -295,6 +295,7 @@ pub struct UserPublic {
 /// User-level preferences collected during onboarding and editable in Settings.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UserPreferences {
+    pub hidden_home: Vec<String>,
     pub user_id: Uuid,
     pub display_name: String,
     pub year_word: String,
@@ -855,8 +856,21 @@ pub struct ImportRequest {
     pub approved: Option<Vec<LedgerRow>>,
 }
 
-pub const HOME_SECTIONS: [&str; 8] = [
-    "Tasks", "Habits", "Finances", "Goals", "Calendar", "Wellness", "Journal", "Insights",
+pub const HOME_SECTIONS: [&str; 14] = [
+    "Tasks",
+    "Habits",
+    "Finances",
+    "Goals",
+    "Calendar",
+    "Wellness",
+    "Journal",
+    "Insights",
+    "Focus",
+    "Library",
+    "Content",
+    "Vision",
+    "Year in Dots",
+    "Reset",
 ];
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Notebook {
