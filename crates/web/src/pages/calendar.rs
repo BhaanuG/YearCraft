@@ -336,12 +336,13 @@ pub fn CalendarPage() -> impl IntoView {
                                         }}
                                         <span>{ev_item.start_time.zip(ev_item.end_time).map(|(a,b)|format!("{}–{}{} · ",a.format("%H:%M"),b.format("%H:%M"),if b<a{" (+1 day)"}else{""})).or_else(|| ev_item.start_time.map(|a| format!("{} · ", a.format("%H:%M"))))}{ev_item.title.clone()}</span>
                                     </div>
-                                    <button type="button" class="yc-icon-btn" on:click=move |_| {
+                                    <MoveEvent item=ev_item.clone() events set_events/>
+                                    <button type="button" class="yc-icon-btn" aria-label=format!("Delete {}",ev_item.title) on:click=move |_| {
                                         let eid = ev_item.id;
                                         api::spawn(async move {
                                             if api::send_empty("DELETE", &format!("/api/calendar/events/{eid}")).await.is_ok() {
                                                 set_events.update(|l| l.retain(|x| x.id != eid));
-                                            }
+                                            }else{auth.show_toast("Could not delete this event. Reload to check.")}
                                         });
                                     }>"×"</button>
                                 </li>
@@ -526,4 +527,66 @@ fn CalendarImport(set_events: WriteSignal<Vec<CalendarEvent>>) -> impl IntoView 
     }
     })}
     </details>}
+}
+
+#[component]
+fn MoveEvent(
+    item: CalendarEvent,
+    events: ReadSignal<Vec<CalendarEvent>>,
+    set_events: WriteSignal<Vec<CalendarEvent>>,
+) -> impl IntoView {
+    let auth = expect_context::<AuthState>();
+    let id = item.id;
+    let before = item.event_date;
+    let next = RwSignal::new(before.to_string());
+    let error = RwSignal::new(String::new());
+    let busy = RwSignal::new(false);
+    let submit = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let Ok(day) = next.get().parse::<NaiveDate>() else {
+            error.set("Choose a valid date.".into());
+            return;
+        };
+        if busy.get_untracked() || day == before {
+            return;
+        }
+        busy.set(true);
+        api::spawn(async move {
+            let request = (before, day);
+            match api::send_json::<_, bool>(
+                "PATCH",
+                &format!("/api/calendar/events/{id}"),
+                &request,
+            )
+            .await
+            {
+                Ok(true) => {
+                    auth.show_toast(format!("Moved to {day}."));
+                    set_events.update(|items| {
+                        if let Some(e) = items.iter_mut().find(|e| e.id == id) {
+                            e.event_date = day;
+                        }
+                        items.sort_by_key(|e| (e.event_date, e.start_time));
+                    })
+                }
+                other => {
+                    error.set(
+                        other
+                            .err()
+                            .unwrap_or_else(|| "Reload to check the move.".into()),
+                    );
+                    busy.set(false)
+                }
+            }
+        })
+    };
+    view! {<details><summary>{format!("Move {}",item.title)}</summary>
+    <form on:submit=submit><label>"Move to date"<input type="date" class="yc-input" required disabled=busy bind:value=next/></label>
+    <p>"Only this event moves. Times, task deadlines and other occurrences stay unchanged."</p>
+    {move ||next.get().parse::<NaiveDate>().ok().filter(|d|*d!=before).map(|day|{
+    let count=events.with(|list|list.iter().filter(|e|e.id!=id&&e.event_date==day).count());
+    view!{<p role="status">{format!("{before} → {day} · {count} other entries on that date")}</p>
+    <button class="yc-btn" disabled=busy>"Confirm date change"</button>}
+    })}
+    <p role="alert">{error}</p></form></details>}
 }

@@ -421,7 +421,7 @@ async fn main() {
         )
         .route(
             "/api/calendar/events/:id",
-            delete(api::delete_calendar_event),
+            delete(api::delete_calendar_event).patch(api::move_event),
         )
         .route(
             "/api/health-logs",

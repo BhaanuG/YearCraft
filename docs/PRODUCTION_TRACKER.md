@@ -16,7 +16,7 @@ Last updated: 2026-12-30
 | 3 | Design System & Public/Private Shell | Verified | Warm Paper & Botanical Ink identity preserved; public shell separated from private workspace; peaceful 3D CSS ambient backdrop on public Home. |
 | 4.1 | Home Dashboard (Signed-In) | Verified (Core) | Authenticated `/Home` powered by `GET /api/dashboard` (tasks, habits, exact balance, goal ascent, upcoming events, wellness, journal excerpt); public `/Home` stays calm consumer landing page (no infra jargon). |
 | 4.2 | Today Workspace | Verified (Core) | Fixed hydration overwrite bug via `PUT /api/health-logs/water` (`upsert_water_only`); Enter-key forms, task completion, habit streaks, mood, water, and journal persist in Neon. |
-| 4.3 | Calendar | In Progress | Split month grid + daily agenda persisted in Neon. Task deadlines / goal milestones calendar overlay queued next. |
+| 4.3 | Calendar | In Progress | Month grid and agenda with event, task and goal dates. See P3 checklist for remaining interactions. |
 | 4.4 | Health & Wellness | Verified (Core) | Activity rings, hydration, sleep (Enter submits), steps, workouts, meals/groceries persisted in Neon. |
 | 4.5 | Goals & Milestones | Verified (Core) | Full `goal_milestones` CRUD (`POST/PATCH/DELETE`) wired on `/Goals/:id` alongside mountain ascent progression. |
 | 4.6 | Year in Dots | Verified (Core) | 1–31 aligned header, leap-year support, interactive click-to-edit mood per day persisted via `PUT /api/mood`. |
@@ -28,7 +28,7 @@ Last updated: 2026-12-30
 | 5 | External OAuth & Media Uploads | Blocked (External) | Google/GitHub/Apple OAuth buttons honestly report missing `.env` credentials; Cloudinary/object storage credentials not configured. Never mocked. |
 | 6 | Security Hardening | Verified (Core) | Argon2id password hashing, SHA-256 session token hashes, `HttpOnly; SameSite=Lax` cookies, CSRF Origin check, auth rate limit, CSP, `X-Frame-Options: DENY`, CSV formula-injection neutralization, strict `user_id` isolation & IDOR tests. |
 | 7 | Automated Tests | See the current milestone | [Testing guide](../TESTING.md) and GitHub Actions provide per-revision results. |
-| 8 | Performance & Release Build | Verified (Dev/WASM) | Release `yearcraft-web.wasm` verified at `1.52 MB` (`opt-level = 'z'`, LTO, `panic = "abort"`) — 40x smaller than `61.7 MB` debug WASM. |
+| 8 | Performance & Release Build | Verified (Dev/WASM) | Historical builds predate P3. Measure optimized asset sizes again before release. |
 | 9 | Production Deployment | Blocked (External) | `Dockerfile`, CI workflow (incl. WASM + CodeQL), and `docs/sql/least_privilege_role.sql` ready. Local host lacks Docker CLI; production host selection, `yearcraft_app` role creation & `neondb_owner` rotation require user approval. |
 
 ## Current intelligence milestone
@@ -76,19 +76,19 @@ P1.2 passed CI at fece506 including simultaneous contribution retries. P1.3 uses
 - Settings → Environment pairs Mountain, Fern, Alpine and Terracotta with the existing light, dark and adaptive modes. Existing accounts default to Mountain.
 - Migration 20270101000021 adds account-owned data with cascade deletion. Stale revisions return conflict. Acceptance coverage in tests/insights.cjs exercises progress, reload, account isolation, check-ins, wellness withdrawal and palette persistence against the disposable CI database. Browser evidence depends on that workflow passing.
 ## P3 workflow checklist
-Source inventory covers the route registry, page modules, migrations and existing product requirements. Checkmarks require end-to-end evidence. Unchecked rows include partial capabilities.
+Use the exact PR head in [PR #2 checks](https://github.com/BhaanuG/YearCraft/pull/2/checks) for integration decisions. The historical runs below only cover their own revisions. The draft remains open.
 
-| Order | Workflow and existing foundation | Acceptance still to verify |
+| Workflow | Implemented and exercised | Open acceptance or scope limit |
 |---|---|---|
-| 1 | [ ] Today, planning, Focus and task links | Reload inbox, filter by due date and status, replay completion without duplicate successors, preserve deadlines through leap months. Add nested tasks, reusable templates, bulk edits, categories and recoverable deletion. |
-| 2 | [ ] Calendar month and day, projects and milestones | Compare agenda, week and year against the same commitments. Test keyboard moves, conflicts, ICS round trip, project board and archived history. |
-| 3 | [ ] Search and capture | Scope each result to the owner, filter modules, require explicit private text search, capture from keyboard and reopen the source. |
-| 4 | [ ] Learning, career and administration | Persist course and application stages, schedule revision, exam and renewal reminders, link tasks and test a missed deadline. |
-| 5 | [ ] Habit logs and wellness | Preserve scheduled rest vs skips, reorder routines, export and delete only selected wellness data. |
-| 6 | [ ] Finance and obligations | Reconcile transfers and debts against net worth, reject mixed currencies, preview CSV with duplicate rows and verify Decimal totals. |
-| 7 | [ ] Journal, vision, mountain and year history | Recover unsaved edits and old revisions, control links, access leap days by keyboard and reconcile achievements with source records. |
-| 8 | [ ] Setup, preferences and companion sync | Skip optional setup, hide modules, replay offline changes exactly once and clear private state on account switch across supported clients. |
-| 9 | [ ] Release checks | Inspect authenticated phone, tablet, laptop and desktop renders, keyboard, reduced motion, consent, authorization, CI and CodeQL against integrated main. |
+| Tasks and Focus | Inbox, recurring successors, nesting, dependencies, templates, bulk organization, keyboard capture, live focus and timer recovery | Cancellation before deletion only. No post-delete restore. |
+| Calendar and projects | Calendar agenda ranges, task and goal deadlines, ICS preview and round trip, boards, archived projects, milestones | Date moves affect one entry. Check for conflicts before confirming. No drag and drop, time editing or ongoing external calendar sync. |
+| Search | Owner-filtered records, category filters, explicit journal lookup, private notes search, capture of tasks, reminders and expenses | No cross-module search of private notes. This is intentional. |
+| Learning and administration | Applications, interviews, reminders, revision scheduling and cross-account denial | Course totals and annual reminders require the corresponding head journey. No automatic reminders for existing unlinked records. |
+| Habits and wellness | Ordered routines, rolling targets, amounts, skips, rest days, calendar gap prompts, account export | Independent selection and deletion of health history and timed habit reminders remain open. |
+| Finance | Transfer and debt balances, CSV preview, reserve checks, one ledger currency and retry protection | Principal only. No automated interest or financial transfers outside the app. |
+| Knowledge and journey | Journal revisions, linked notes, goal pins, actual milestones, leap-day edits | Journal drafts require an online save. Time capsules and user-curated timeline remain open. |
+| Setup and offline | Optional Home setup and visibility, session-bound encrypted note queue, Focus timer | No offline cold start, global offline queue or cross-device offline merge. Navigation-wide visibility needs agreement with the shared interface owner. |
+| Release | Authentication, disposable PostgreSQL checks, browser automation and CodeQL | Inspect current run artifacts, manual screen reader behavior, contrast, touch and physical devices. No production deployment. |
 
 Task series use the prior due date as the anchor. Completing a dated repeating task creates one next occurrence, preserving project, goal, priority and estimate. Overdue series advance one occurrence at a time. Reopening retains the successor. Existing free-text notes never activate a series. Today offers a cancellable pending delete before permanent confirmation. See migration 22 and tests/insights.cjs.
 ### P3 integration evidence
@@ -96,7 +96,7 @@ Task series use the prior due date as the anchor. Completing a dated repeating t
 At `8845118`, [workspace, PostgreSQL, WASM and browser checks](https://github.com/BhaanuG/YearCraft/actions/runs/52811925859) and [CodeQL](https://github.com/BhaanuG/YearCraft/actions/runs/52811925250) passed. The next browser run at `3e0cc15` timed out selecting a linked goal. The Vision Board and study selectors now have explicit accessible names. Check the latest PR run for coverage of those workflows.
 - Branch p3/workflows, draft PR #2. Task work in cca4f25 passed local formatting, strict Clippy and workspace tests. Confirm browser and database results on the head of the PR before integration.
 - Home expands account-scoped literal search across task text, projects, goals, calendar, active habits, finances and reading records. Journal text requires selecting Journal. Shows 50 matches, with module links, goal detail links and inline journal retrieval. Search uses a POST body. Home capture reuses the task parser, all-day reminder and Decimal expense endpoints.
-- Calendar agenda groups scheduled entries and open deadlines for a selected day, ISO week, month, year or future range. Event-only ICS export uses floating times and UTF-8 line folding. Reminders do not block availability. Calendar import and appointment moves remain open.
+- Calendar agenda groups scheduled entries and open deadlines for a selected day, ISO week, month, year or future range. Event-only ICS export uses floating times and UTF-8 line folding. Reminders do not block availability. Calendar import is documented below. Keyboard date changes compare the original date and owner and require confirmation. Other entries on the chosen day are counted, without implying an exact conflict analysis.
 - Year in Dots opens the current browser year, supports 2000–2100 and preserves existing notes on mood-only edits. Browser coverage includes 29 February 2028. See tests/insights.cjs for mobile, tablet and desktop interaction checks. Viewport coverage alone does not verify visual quality.
 ### P3 task organization
 - Migration 23 adds a parent link, category, tag list and user-owned template snapshots. Task selection replaces one field across up to 100 records per planning transaction. Parent links group tasks only. Scheduling still uses the independent prerequisite link. Deleting a parent keeps the children. Stopping repetition applies to open occurrences.

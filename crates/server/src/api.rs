@@ -3713,3 +3713,28 @@ pub async fn occasion(
         ),
     }
 }
+
+pub async fn move_event(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json((before, after)): Json<(chrono::NaiveDate, chrono::NaiveDate)>,
+) -> Response {
+    use chrono::Datelike;
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, owner) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    if before == after || !(1..=9999).contains(&after.year()) {
+        return json_error(StatusCode::BAD_REQUEST, "Choose a different calendar date.");
+    }
+    match sqlx::query("UPDATE calendar_events SET event_date=$4,updated_at=now() WHERE user_id=$1 AND id=$2 AND event_date=$3 RETURNING id").bind(owner).bind(id).bind(before).bind(after).fetch_optional(pool).await{
+ Ok(Some(_))=>Json(true).into_response(),
+ Ok(None)=>json_error(StatusCode::CONFLICT,"Event changed or unavailable. Reload your calendar."),
+ Err(_)=>json_error(StatusCode::SERVICE_UNAVAILABLE,"Could not confirm this move. Reload to check.")
+ }
+}
