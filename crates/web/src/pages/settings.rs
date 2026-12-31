@@ -1191,10 +1191,19 @@ pub fn SettingsPage() -> impl IntoView {
                                                 data-char=id
                                                 aria-pressed=move || (companion_char.get() == id).to_string()
                                                 on:click=move |_| {
+                                                    let default_entrance = match id {
+                                                        "sprout" => "float",
+                                                        "rabbit" => "hop_right",
+                                                        "lion" => "pop",
+                                                        "panda" | "owl" => "drop_top",
+                                                        _ => "walk_left",
+                                                    };
                                                     companion_char.set(id.to_string());
+                                                    companion_entrance.set(default_entrance.to_string());
                                                     #[cfg(feature = "hydrate")]
                                                     if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
                                                         let _ = s.set_item("yc_wellness_character", id);
+                                                        let _ = s.set_item("yc_wellness_entrance", default_entrance);
                                                     }
                                                     auth.show_toast(format!("{name} selected for reminders."));
                                                 }

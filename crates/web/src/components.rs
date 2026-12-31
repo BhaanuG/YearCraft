@@ -430,111 +430,155 @@ pub fn AuthModal() -> impl IntoView {
     }
 }
 
-/// Handcrafted minimalist botanical SVG avatar for each reminder companion character.
+/// Handcrafted minimalist full-body botanical SVG character for each reminder companion.
 pub fn companion_avatar_svg(kind: &str) -> impl IntoView {
     match kind {
         "rabbit" => view! {
-            <svg viewBox="0 0 64 64" width="52" height="52" aria-hidden="true">
-                <ellipse cx="23" cy="18" rx="6" ry="15" fill="#e8e2d8" stroke="#9e9689" stroke-width="1.5"/>
-                <ellipse cx="23" cy="19" rx="3" ry="10" fill="#e0b5b5"/>
-                <ellipse cx="41" cy="18" rx="6" ry="15" fill="#e8e2d8" stroke="#9e9689" stroke-width="1.5"/>
-                <ellipse cx="41" cy="19" rx="3" ry="10" fill="#e0b5b5"/>
-                <circle cx="32" cy="39" r="18" fill="#efeae1" stroke="#9e9689" stroke-width="1.5"/>
-                <circle cx="25" cy="37" r="2.5" fill="#2c2a26"/>
-                <circle cx="39" cy="37" r="2.5" fill="#2c2a26"/>
-                <ellipse cx="32" cy="42" rx="3" ry="2.2" fill="#d99a9a"/>
-                <path d="M27 46 Q32 49 37 46" fill="none" stroke="#5b544c" stroke-width="2" stroke-linecap="round"/>
+            <svg viewBox="0 0 80 80" width="60" height="60" aria-hidden="true">
+                <circle cx="54" cy="59" r="6" fill="#f7f4ee" stroke="#b5ada0" stroke-width="1.2"/>
+                <ellipse cx="40" cy="55" rx="15" ry="16" fill="#efeae1" stroke="#9e9689" stroke-width="1.4"/>
+                <ellipse cx="40" cy="58" rx="9" ry="10" fill="#faf7f2"/>
+                <ellipse cx="32" cy="70" rx="6.5" ry="4" fill="#e8e2d8" stroke="#9e9689" stroke-width="1.2"/>
+                <ellipse cx="48" cy="70" rx="6.5" ry="4" fill="#e8e2d8" stroke="#9e9689" stroke-width="1.2"/>
+                <ellipse cx="29" cy="53" rx="4" ry="8" transform="rotate(14 29 53)" fill="#efeae1" stroke="#9e9689" stroke-width="1.2"/>
+                <ellipse cx="51" cy="53" rx="4" ry="8" transform="rotate(-14 51 53)" fill="#efeae1" stroke="#9e9689" stroke-width="1.2"/>
+                <ellipse cx="33" cy="14" rx="4.8" ry="12" transform="rotate(-8 33 14)" fill="#e8e2d8" stroke="#9e9689" stroke-width="1.3"/>
+                <ellipse cx="33" cy="15" rx="2.3" ry="8" transform="rotate(-8 33 15)" fill="#e0b5b5"/>
+                <ellipse cx="47" cy="14" rx="4.8" ry="12" transform="rotate(8 47 14)" fill="#e8e2d8" stroke="#9e9689" stroke-width="1.3"/>
+                <ellipse cx="47" cy="15" rx="2.3" ry="8" transform="rotate(8 47 15)" fill="#e0b5b5"/>
+                <circle cx="40" cy="31" r="13.5" fill="#efeae1" stroke="#9e9689" stroke-width="1.4"/>
+                <circle cx="35" cy="29.5" r="2.1" fill="#2c2a26"/>
+                <circle cx="45" cy="29.5" r="2.1" fill="#2c2a26"/>
+                <ellipse cx="40" cy="33.5" rx="2.6" ry="1.9" fill="#d99a9a"/>
+                <path d="M36 37 Q40 39.5 44 37" fill="none" stroke="#5b544c" stroke-width="1.6" stroke-linecap="round"/>
             </svg>
         }.into_any(),
         "lion" => view! {
-            <svg viewBox="0 0 64 64" width="52" height="52" aria-hidden="true">
-                <circle cx="32" cy="36" r="22" fill="#a86a32"/>
-                <circle cx="17" cy="24" r="6" fill="#d49e56"/>
-                <circle cx="47" cy="24" r="6" fill="#d49e56"/>
-                <circle cx="32" cy="37" r="15" fill="#e6b874"/>
-                <circle cx="26" cy="35" r="2.4" fill="#2c2015"/>
-                <circle cx="38" cy="35" r="2.4" fill="#2c2015"/>
-                <path d="M29 40 L35 40 L32 43 Z" fill="#6b3e1d"/>
-                <path d="M27 45 Q32 49 37 45" fill="none" stroke="#6b3e1d" stroke-width="2" stroke-linecap="round"/>
+            <svg viewBox="0 0 80 80" width="60" height="60" aria-hidden="true">
+                <path d="M55 59 Q68 58 66 44" fill="none" stroke="#d49e56" stroke-width="4" stroke-linecap="round"/>
+                <circle cx="66" cy="42" r="4.5" fill="#8f5322"/>
+                <ellipse cx="40" cy="56" rx="16" ry="14" fill="#dfab62"/>
+                <ellipse cx="40" cy="58" rx="9" ry="9" fill="#f2cfa0"/>
+                <rect x="27" y="61" width="8" height="12" rx="4" fill="#d49e56"/>
+                <rect x="45" y="61" width="8" height="12" rx="4" fill="#d49e56"/>
+                <circle cx="40" cy="29" r="19" fill="#9c5f2b"/>
+                <circle cx="28" cy="18" r="5" fill="#d49e56"/>
+                <circle cx="52" cy="18" r="5" fill="#d49e56"/>
+                <circle cx="40" cy="30" r="12.5" fill="#e6b874"/>
+                <circle cx="35.5" cy="28" r="2.1" fill="#2c2015"/>
+                <circle cx="44.5" cy="28" r="2.1" fill="#2c2015"/>
+                <path d="M37.5 32.5 L42.5 32.5 L40 35.5 Z" fill="#6b3e1d"/>
+                <path d="M36 37 Q40 40 44 37" fill="none" stroke="#6b3e1d" stroke-width="1.6" stroke-linecap="round"/>
             </svg>
         }.into_any(),
         "tiger" => view! {
-            <svg viewBox="0 0 64 64" width="52" height="52" aria-hidden="true">
-                <circle cx="17" cy="22" r="6.5" fill="#d97b32"/>
-                <circle cx="47" cy="22" r="6.5" fill="#d97b32"/>
-                <circle cx="32" cy="37" r="18" fill="#e2873d"/>
-                <path d="M26 21 L29 28 M32 19 L32 27 M38 21 L35 28" stroke="#362214" stroke-width="2.6" stroke-linecap="round"/>
-                <path d="M16 36 L22 36 M42 36 L48 36 M17 41 L23 40 M41 40 L47 41" stroke="#362214" stroke-width="2.2" stroke-linecap="round"/>
-                <ellipse cx="32" cy="44" rx="8" ry="6" fill="#f7ebd8"/>
-                <circle cx="25" cy="35" r="2.5" fill="#23180f"/>
-                <circle cx="39" cy="35" r="2.5" fill="#23180f"/>
-                <path d="M29 41 L35 41 L32 44 Z" fill="#472a18"/>
-                <path d="M28 47 Q32 49.5 36 47" fill="none" stroke="#472a18" stroke-width="1.8" stroke-linecap="round"/>
+            <svg viewBox="0 0 80 80" width="60" height="60" aria-hidden="true">
+                <path d="M55 60 Q69 57 67 43" fill="none" stroke="#e2873d" stroke-width="4.5" stroke-linecap="round"/>
+                <path d="M64 53 L67 51 M66 47 L69 46" stroke="#362214" stroke-width="2" stroke-linecap="round"/>
+                <ellipse cx="40" cy="56" rx="16.5" ry="14.5" fill="#e2873d"/>
+                <ellipse cx="40" cy="59" rx="9" ry="9" fill="#f7ebd8"/>
+                <path d="M25 53 L30 55 M26 59 L31 60 M50 55 L55 53 M49 60 L54 59" stroke="#362214" stroke-width="2" stroke-linecap="round"/>
+                <rect x="27" y="62" width="8.5" height="11.5" rx="4.2" fill="#d97b32"/>
+                <rect x="44.5" y="62" width="8.5" height="11.5" rx="4.2" fill="#d97b32"/>
+                <circle cx="28" cy="18" r="5.2" fill="#d97b32"/>
+                <circle cx="52" cy="18" r="5.2" fill="#d97b32"/>
+                <circle cx="40" cy="30" r="14" fill="#e2873d"/>
+                <path d="M35 18 L37 23 M40 16.5 L40 22 M45 18 L43 23" stroke="#362214" stroke-width="2" stroke-linecap="round"/>
+                <path d="M27 29 L32 29.5 M48 29.5 L53 29" stroke="#362214" stroke-width="1.8" stroke-linecap="round"/>
+                <ellipse cx="40" cy="35" rx="6.5" ry="4.8" fill="#f7ebd8"/>
+                <circle cx="35" cy="28.5" r="2.1" fill="#23180f"/>
+                <circle cx="45" cy="28.5" r="2.1" fill="#23180f"/>
+                <path d="M38 33 L42 33 L40 35.5 Z" fill="#472a18"/>
+                <path d="M36.5 37.5 Q40 39.5 43.5 37.5" fill="none" stroke="#472a18" stroke-width="1.5" stroke-linecap="round"/>
             </svg>
         }.into_any(),
         "elephant" => view! {
-            <svg viewBox="0 0 64 64" width="52" height="52" aria-hidden="true">
-                <ellipse cx="14" cy="35" rx="10" ry="13" fill="#8fa0ad"/>
-                <ellipse cx="14" cy="35" rx="6" ry="9" fill="#c7b5bc"/>
-                <ellipse cx="50" cy="35" rx="10" ry="13" fill="#8fa0ad"/>
-                <ellipse cx="50" cy="35" rx="6" ry="9" fill="#c7b5bc"/>
-                <circle cx="32" cy="35" r="17" fill="#9fb0bd"/>
-                <circle cx="25" cy="32" r="2.4" fill="#212930"/>
-                <circle cx="39" cy="32" r="2.4" fill="#212930"/>
-                <path d="M28 38 Q32 36 36 38 L35 52 Q32 56 29 52 Z" fill="#8b9eab"/>
-                <path d="M28 45 H36 M28.5 49 H35.5" stroke="#70828f" stroke-width="1.2" stroke-linecap="round"/>
+            <svg viewBox="0 0 80 80" width="60" height="60" aria-hidden="true">
+                <path d="M56 57 Q64 59 64 65" fill="none" stroke="#7d8f9d" stroke-width="2.5" stroke-linecap="round"/>
+                <ellipse cx="40" cy="54" rx="18" ry="15" fill="#9fb0bd"/>
+                <rect x="26" y="61" width="9" height="12.5" rx="4" fill="#8b9eab"/>
+                <rect x="45" y="61" width="9" height="12.5" rx="4" fill="#8b9eab"/>
+                <ellipse cx="22" cy="30" rx="9" ry="11" fill="#8fa0ad"/>
+                <ellipse cx="22" cy="30" rx="5.5" ry="7.5" fill="#c7b5bc"/>
+                <ellipse cx="58" cy="30" rx="9" ry="11" fill="#8fa0ad"/>
+                <ellipse cx="58" cy="30" rx="5.5" ry="7.5" fill="#c7b5bc"/>
+                <circle cx="40" cy="30" r="14" fill="#9fb0bd"/>
+                <circle cx="34.5" cy="27.5" r="2.1" fill="#212930"/>
+                <circle cx="45.5" cy="27.5" r="2.1" fill="#212930"/>
+                <path d="M36 33 Q40 31 44 33 L43.5 47 Q42 52 38 49 L36.5 45 Z" fill="#8b9eab"/>
+                <path d="M37 39 H43 M37.5 43 H42.5" stroke="#70828f" stroke-width="1.2" stroke-linecap="round"/>
             </svg>
         }.into_any(),
         "panda" => view! {
-            <svg viewBox="0 0 64 64" width="52" height="52" aria-hidden="true">
-                <circle cx="17" cy="21" r="7" fill="#282b2e"/>
-                <circle cx="47" cy="21" r="7" fill="#282b2e"/>
-                <circle cx="32" cy="37" r="18" fill="#f5f4f0" stroke="#d0cdc6" stroke-width="1.5"/>
-                <ellipse cx="24" cy="35" rx="5.2" ry="6.2" transform="rotate(-12 24 35)" fill="#282b2e"/>
-                <ellipse cx="40" cy="35" rx="5.2" ry="6.2" transform="rotate(12 40 35)" fill="#282b2e"/>
-                <circle cx="24.5" cy="34.5" r="2" fill="#f5f4f0"/>
-                <circle cx="39.5" cy="34.5" r="2" fill="#f5f4f0"/>
-                <ellipse cx="32" cy="42" rx="3.4" ry="2.2" fill="#282b2e"/>
-                <path d="M27 46 Q32 49.5 37 46" fill="none" stroke="#282b2e" stroke-width="2" stroke-linecap="round"/>
+            <svg viewBox="0 0 80 80" width="60" height="60" aria-hidden="true">
+                <ellipse cx="40" cy="55" rx="18" ry="16" fill="#f5f4f0" stroke="#cfcbc3" stroke-width="1.4"/>
+                <ellipse cx="25" cy="49" rx="6" ry="10" transform="rotate(22 25 49)" fill="#282b2e"/>
+                <ellipse cx="55" cy="49" rx="6" ry="10" transform="rotate(-22 55 49)" fill="#282b2e"/>
+                <ellipse cx="30" cy="68" rx="7.5" ry="5.5" fill="#282b2e"/>
+                <ellipse cx="50" cy="68" rx="7.5" ry="5.5" fill="#282b2e"/>
+                <circle cx="28" cy="18" r="5.8" fill="#282b2e"/>
+                <circle cx="52" cy="18" r="5.8" fill="#282b2e"/>
+                <circle cx="40" cy="30" r="14.5" fill="#f5f4f0" stroke="#cfcbc3" stroke-width="1.4"/>
+                <ellipse cx="34" cy="28.5" rx="4.2" ry="5" transform="rotate(-12 34 28.5)" fill="#282b2e"/>
+                <ellipse cx="46" cy="28.5" rx="4.2" ry="5" transform="rotate(12 46 28.5)" fill="#282b2e"/>
+                <circle cx="34.4" cy="28" r="1.6" fill="#f5f4f0"/>
+                <circle cx="45.6" cy="28" r="1.6" fill="#f5f4f0"/>
+                <ellipse cx="40" cy="34" rx="2.8" ry="1.9" fill="#282b2e"/>
+                <path d="M36 37.5 Q40 40 44 37.5" fill="none" stroke="#282b2e" stroke-width="1.6" stroke-linecap="round"/>
             </svg>
         }.into_any(),
         "fox" => view! {
-            <svg viewBox="0 0 64 64" width="52" height="52" aria-hidden="true">
-                <path d="M14 29 L19 10 L30 23 Z" fill="#c95b2b"/>
-                <path d="M18 26 L21 15 L27 23 Z" fill="#f4dcc4"/>
-                <path d="M50 29 L45 10 L34 23 Z" fill="#c95b2b"/>
-                <path d="M46 26 L43 15 L37 23 Z" fill="#f4dcc4"/>
-                <path d="M12 36 Q14 22 32 22 Q50 22 52 36 Q48 51 32 54 Q16 51 12 36 Z" fill="#d96b34"/>
-                <path d="M13 38 Q22 39 32 53 Q20 51 13 38 Z" fill="#f6efe6"/>
-                <path d="M51 38 Q42 39 32 53 Q44 51 51 38 Z" fill="#f6efe6"/>
-                <circle cx="24" cy="35" r="2.5" fill="#231a15"/>
-                <circle cx="40" cy="35" r="2.5" fill="#231a15"/>
-                <ellipse cx="32" cy="46" rx="3.8" ry="2.6" fill="#2b211c"/>
+            <svg viewBox="0 0 80 80" width="60" height="60" aria-hidden="true">
+                <path d="M52 60 Q68 58 68 42 Q60 44 54 52 Z" fill="#d96b34"/>
+                <path d="M68 42 Q65 48 61 50 Q65 50 68 46 Z" fill="#f6efe6"/>
+                <ellipse cx="40" cy="56" rx="14" ry="14" fill="#d96b34"/>
+                <ellipse cx="40" cy="56" rx="8.5" ry="10.5" fill="#f6efe6"/>
+                <rect x="29" y="61" width="7" height="12" rx="3.5" fill="#3a2a23"/>
+                <rect x="44" y="61" width="7" height="12" rx="3.5" fill="#3a2a23"/>
+                <path d="M26 24 L30 9 L37 21 Z" fill="#c95b2b"/>
+                <path d="M29 22 L31 13 L35 21 Z" fill="#f4dcc4"/>
+                <path d="M54 24 L50 9 L43 21 Z" fill="#c95b2b"/>
+                <path d="M51 22 L49 13 L45 21 Z" fill="#f4dcc4"/>
+                <path d="M23 30 Q25 19 40 19 Q55 19 57 30 Q54 42 40 44 Q26 42 23 30 Z" fill="#d96b34"/>
+                <path d="M24 31 Q32 32 40 43 Q30 41 24 31 Z" fill="#f6efe6"/>
+                <path d="M56 31 Q48 32 40 43 Q50 41 56 31 Z" fill="#f6efe6"/>
+                <circle cx="34" cy="29" r="2.1" fill="#231a15"/>
+                <circle cx="46" cy="29" r="2.1" fill="#231a15"/>
+                <ellipse cx="40" cy="38" rx="3" ry="2.1" fill="#2b211c"/>
             </svg>
         }.into_any(),
         "owl" => view! {
-            <svg viewBox="0 0 64 64" width="52" height="52" aria-hidden="true">
-                <path d="M15 24 L19 11 L27 20 Z" fill="#46536b"/>
-                <path d="M49 24 L45 11 L37 20 Z" fill="#46536b"/>
-                <ellipse cx="32" cy="38" rx="19" ry="18" fill="#52607a"/>
-                <ellipse cx="32" cy="43" rx="12" ry="11" fill="#d7dce3"/>
-                <circle cx="24" cy="32" r="7.5" fill="#f2f4f7"/>
-                <circle cx="40" cy="32" r="7.5" fill="#f2f4f7"/>
-                <circle cx="24" cy="32" r="3.4" fill="#d89b32"/>
-                <circle cx="40" cy="32" r="3.4" fill="#d89b32"/>
-                <circle cx="24" cy="32" r="1.8" fill="#1d222b"/>
-                <circle cx="40" cy="32" r="1.8" fill="#1d222b"/>
-                <path d="M29 37 L35 37 L32 43 Z" fill="#d99438"/>
+            <svg viewBox="0 0 80 80" width="60" height="60" aria-hidden="true">
+                <path d="M27 72 L32 69 L37 72 M43 72 L48 69 L53 72" fill="none" stroke="#d99438" stroke-width="2.6" stroke-linecap="round"/>
+                <ellipse cx="40" cy="50" rx="19" ry="21" fill="#52607a"/>
+                <ellipse cx="40" cy="54" rx="12" ry="13.5" fill="#d7dce3"/>
+                <path d="M22 44 Q18 56 26 63 Q27 52 22 44 Z" fill="#3f4b63"/>
+                <path d="M58 44 Q62 56 54 63 Q53 52 58 44 Z" fill="#3f4b63"/>
+                <path d="M27 24 L30 12 L37 21 Z" fill="#46536b"/>
+                <path d="M53 24 L50 12 L43 21 Z" fill="#46536b"/>
+                <circle cx="33" cy="32" r="6.8" fill="#f2f4f7"/>
+                <circle cx="47" cy="32" r="6.8" fill="#f2f4f7"/>
+                <circle cx="33" cy="32" r="3" fill="#d89b32"/>
+                <circle cx="47" cy="32" r="3" fill="#d89b32"/>
+                <circle cx="33" cy="32" r="1.6" fill="#1d222b"/>
+                <circle cx="47" cy="32" r="1.6" fill="#1d222b"/>
+                <path d="M37 36.5 L43 36.5 L40 42 Z" fill="#d99438"/>
+                <path d="M34 52 Q37 54 40 52 Q43 54 46 52 M36 58 Q40 60 44 58" fill="none" stroke="#9aa5b4" stroke-width="1.4" stroke-linecap="round"/>
             </svg>
         }.into_any(),
         _ => view! {
-            <svg viewBox="0 0 64 64" width="52" height="52" aria-hidden="true">
-                <circle cx="32" cy="36" r="19" fill="#2d5a43"/>
-                <path d="M32 17 C24 8, 12 12, 16 22 C22 21, 28 20, 32 17 Z" fill="#6da588"/>
-                <path d="M32 17 C40 8, 52 12, 48 22 C42 21, 36 20, 32 17 Z" fill="#528c6e"/>
-                <circle cx="25" cy="35" r="2.6" fill="#f7f6f2"/>
-                <circle cx="39" cy="35" r="2.6" fill="#f7f6f2"/>
-                <path d="M27 42 Q32 46 37 42" fill="none" stroke="#f7f6f2" stroke-width="2.4" stroke-linecap="round"/>
+            <svg viewBox="0 0 80 80" width="60" height="60" aria-hidden="true">
+                <path d="M27 55 L32 72 H48 L53 55 Z" fill="#c77e56" stroke="#9c5e3c" stroke-width="1.3"/>
+                <rect x="24" y="51" width="32" height="6" rx="2.5" fill="#d48d65" stroke="#9c5e3c" stroke-width="1.2"/>
+                <path d="M40 51 V28" stroke="#2d5a43" stroke-width="3.6" stroke-linecap="round"/>
+                <path d="M40 28 C30 14, 15 17, 19 30 C27 29, 34 29, 40 28 Z" fill="#6da588"/>
+                <path d="M40 28 C50 14, 65 17, 61 30 C53 29, 46 29, 40 28 Z" fill="#528c6e"/>
+                <circle cx="40" cy="40" r="13.5" fill="#2d5a43"/>
+                <circle cx="35" cy="39" r="2.2" fill="#f7f6f2"/>
+                <circle cx="45" cy="39" r="2.2" fill="#f7f6f2"/>
+                <path d="M35.5 44 Q40 47.5 44.5 44" fill="none" stroke="#f7f6f2" stroke-width="2" stroke-linecap="round"/>
+                <path d="M26 42 Q20 39 18 35" fill="none" stroke="#528c6e" stroke-width="3" stroke-linecap="round"/>
+                <path d="M54 42 Q60 39 62 35" fill="none" stroke="#528c6e" stroke-width="3" stroke-linecap="round"/>
             </svg>
         }.into_any(),
     }

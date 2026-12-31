@@ -1,4 +1,4 @@
-ns are [package]
+[package]
 name = "yearcraft-web"
 version.workspace = true
 edition.workspace = true
