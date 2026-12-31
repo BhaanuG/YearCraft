@@ -45,7 +45,7 @@ impl Recall {
 
 impl Topic {
     pub fn next(&self, today: NaiveDate, rating: Recall) -> Option<(i16, NaiveDate)> {
-        if !self.completed {
+        if !self.completed || !(0..=5).contains(&self.study_stage) {
             return None;
         }
         let stage = match rating {

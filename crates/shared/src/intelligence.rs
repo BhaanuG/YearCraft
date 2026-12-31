@@ -364,10 +364,10 @@ pub fn generate_recommendations(input: &IntelligenceInput<'_>) -> Vec<Recommenda
     }
 
     // 5. Wellness: only when consent is enabled AND minimum sample size (>= 5) is met
-    if input.prefs.wellness_enabled && input.sleep_sample_count >= 5 {
+    if input.prefs.wellness_enabled && (5..=14).contains(&input.sleep_sample_count) {
         if let Some(avg_sleep) = input.avg_sleep_hours {
             let threshold = Decimal::from(65) / Decimal::from(10); // 6.5 hours
-            if avg_sleep < threshold {
+            if avg_sleep >= Decimal::ZERO && avg_sleep < threshold {
                 recs.push(Recommendation {
                     sources: vec![],
                     as_of: Some(input.today),
