@@ -16,6 +16,24 @@ env:
   CARGO_PROFILE_TEST_DEBUG: "0"
 
 jobs:
+  security:
+    name: Rust advisories and redacted history scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - run: cargo audit
+      - name: Scan every fetched branch and tag without logging matches
+        if: always()
+        run: |
+          docker run --rm --network none -v "$PWD:/repo:ro" -w /repo \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo \
+            zricethezav/gitleaks:v8.24.3 git --redact=100 --log-opts="--all --full-history" --no-banner .
   check:
     name: Format, Clippy & Tests
     runs-on: ubuntu-latest
