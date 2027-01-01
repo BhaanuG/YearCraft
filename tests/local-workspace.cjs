@@ -100,7 +100,7 @@ const assert=require('node:assert/strict');
     const download=page.waitForEvent('download');
     await click('Export encrypted backup');
     const archive=page.getByLabel('Encrypted backup JSON');
-    await page.waitForFunction(()=>Array.from(document.querySelectorAll('textarea')).some(t=>t.value.includes('yearcraft-vault-backup-v1')));
+    await require('./until.cjs')(page,()=>Array.from(document.querySelectorAll('textarea')).some(t=>t.value.includes('yearcraft-vault-backup-v1')));
     const copy=await archive.inputValue();
     const file=await download;
     assert.equal(file.suggestedFilename(),'yearcraft-encrypted-backup.json');
@@ -109,7 +109,7 @@ const assert=require('node:assert/strict');
     const {header,envelope}=JSON.parse(copy);
     assert.notDeepEqual(header.wrapped_dek_passphrase.salt,header.wrapped_dek_recovery.salt);
     await click('Export encrypted backup');
-    await page.waitForFunction(old=>Array.from(document.querySelectorAll('textarea')).some(t=>{
+    await require('./until.cjs')(page,old=>Array.from(document.querySelectorAll('textarea')).some(t=>{
       if(!t.value.includes('yearcraft-vault-backup-v1'))return false;
       return JSON.parse(t.value).envelope.nonce.join(',')!==old;
     }),envelope.nonce.join(','));

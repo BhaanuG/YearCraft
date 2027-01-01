@@ -60,7 +60,7 @@ const crypto=require('node:crypto');
       await page.getByPlaceholder('Event title...').fill(event);
       await click('Save event');
       await remove.waitFor();
-      await page.waitForFunction(async()=>!!(await caches.match('/vault-shell.html')));
+      await require('./until.cjs')(page,async()=>!!(await caches.match('/vault-shell.html')));
       await page.evaluate(async()=>{await navigator.serviceWorker.ready;});
       // Revoke the server session without changing the local encrypted vault.
       assert((await context.request.post(origin+'/api/auth/logout',{headers:{Origin:origin}})).ok());
