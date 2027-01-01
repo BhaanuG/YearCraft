@@ -5,6 +5,21 @@ const assert=require('node:assert/strict');
   const browser=await chromium.launch({channel:'chrome',headless:true});
   try {
     const page=await browser.newPage({baseURL:origin,serviceWorkers:'block'});
+    // Reloading every page also revalidates the cookie. Respect the server's
+    // 20 auth requests per minute, including the following cold-launch fixture.
+    const authRequests=[Date.now(),Date.now()];
+    const authFailures=[];
+    page.on('response',response=>{
+      if(new URL(response.url()).pathname.startsWith('/api/auth/')&&!response.ok())
+        authFailures.push(response.status());
+    });
+    async function paceReload(){
+      const oldest=authRequests.at(-15);
+      if(oldest) {
+        const wait=oldest+61000-Date.now();
+        if(wait>0)await new Promise(resolve=>setTimeout(resolve,wait));
+      }
+    }
     page.setDefaultTimeout(60000);
     const registered=await page.request.post('/api/auth/register',{headers:{Origin:origin},
       data:{email:'vault-'+Date.now()+'@example.test',password:'Local-ci-only-482!',display_name:'Local'}});
@@ -20,6 +35,7 @@ const assert=require('node:assert/strict');
     }
     page.on('request',req=>{
       const url=new URL(req.url());
+      if(url.pathname.startsWith('/api/auth/'))authRequests.push(Date.now());
       if(url.origin!==origin || (url.pathname.startsWith('/api/')&&!url.pathname.startsWith('/api/auth/')))
         personal.push(url.origin===origin?url.pathname.split('/')[2]:'external');
     });
@@ -70,6 +86,7 @@ const assert=require('node:assert/strict');
     await page.getByRole('checkbox',{name:title,exact:true}).waitFor();
     console.log('Recovered an authenticated account archive after IndexedDB loss');
     for(const route of ['Home','Focus','Insights','Calendar','Health','Goals','Finances','Library','Content','Vision-Board','Year-In-Dots','Monthly-Reset','Today']){
+      await paceReload();
       await page.goto('/'+route+'.rs');
       await input.fill(pass);
       await click('Unlock vault');
@@ -101,10 +118,12 @@ const assert=require('node:assert/strict');
       return new Promise(resolve=>{tx.oncomplete=()=>{db.close();resolve(found&&safe)}});
     },title);
     assert(encrypted);
+    await paceReload();
     await page.reload();
     await input.fill(pass);
     await click('Unlock vault');
     await page.getByText(/Record authentication failed/).first().waitFor();
     assert.deepEqual(personal,[]);
+    assert.deepEqual(authFailures,[]);
   }finally{await browser.close();}
 })().catch(e=>{console.error(e.message);process.exitCode=1});

@@ -123,10 +123,13 @@ jobs:
           trap 'kill "$local_server" || true' EXIT
           curl --fail --retry-connrefused --retry 12 http://127.0.0.1:3000/readyz
           NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tests/local-workspace.cjs
+          export YC_COLD_PROFILE="$RUNNER_TEMP/yc-cold-$GITHUB_RUN_ATTEMPT"
+          NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tests/local-cold.cjs online
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f tests/auth-only.sql
           kill "$local_server"
           wait "$local_server" || true
           trap - EXIT
+          NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tests/local-cold.cjs offline
           target/debug/yearcraft-server &
           server=$!
           trap 'kill "$server" || true' EXIT
