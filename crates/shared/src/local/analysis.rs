@@ -5,6 +5,15 @@ use crate::{
 };
 use rust_decimal::MathematicalOps;
 #[derive(Serialize, Deserialize)]
+pub(super) struct Pace {
+    goal: Uuid,
+    issued_on: NaiveDate,
+    horizon: NaiveDate,
+    observations: usize,
+    target: Decimal,
+    prediction: Forecast,
+}
+#[derive(Serialize, Deserialize)]
 pub(super) struct Forecast {
     month: NaiveDate,
     issued: DateTime<Utc>,
@@ -42,6 +51,104 @@ fn net(rows: &[FinancialTransaction], month: NaiveDate) -> Option<Decimal> {
     Some(income? - expense?)
 }
 impl Repository {
+    pub(super) fn pace_note(&self, id: Uuid, currency: &str) -> Result<Option<String>> {
+        let Some(value) = self.rows.get(&format!("pace|{id}")) else {
+            return Ok(None);
+        };
+        let p: Pace = input(value.clone())?;
+        if p.issued_on > self.today || p.horizon <= self.today {
+            return Ok(None);
+        }
+        let quality = if p.observations < 3 {
+            "Insufficient data to establish a pattern"
+        } else {
+            "Limited evidence"
+        };
+        Ok(Some(format!(" Original estimate on {} for {}: {} from {} dated contribution(s). {}. Assumes the same contribution pace, at least 30 days of exposure and no withdrawals. This is not available cash.",p.issued_on,p.horizon,format_money(p.prediction.estimate,currency),p.observations,quality)))
+    }
+    fn maintain_pace(&mut self) -> Result<()> {
+        let goals = self
+            .list::<SavingsGoal>("savings")?
+            .into_iter()
+            .map(|g| (g.id, g))
+            .collect::<BTreeMap<_, _>>();
+        for mut p in self.list::<Pace>("pace")? {
+            let key = format!("pace|{}", p.goal);
+            let Some(g) = goals
+                .get(&p.goal)
+                .filter(|g| g.target_date == Some(p.horizon) && g.target_amount == p.target)
+            else {
+                self.rows.remove(&key);
+                continue;
+            };
+            let age = (self.today - p.horizon).num_days();
+            if age > 400 {
+                self.rows.remove(&key);
+            } else if (0..=3).contains(&age) && p.prediction.actual.is_none() {
+                p.prediction.actual = Some(g.current_amount);
+                self.put("pace", g.id, p)?;
+            }
+        }
+        let mut history = BTreeMap::new();
+        // Older vaults stored amounts without dates. They count toward balances only.
+        for (key, value) in self
+            .rows
+            .range("contribution_day|".to_string()..)
+            .take_while(|(k, _)| k.starts_with("contribution_day|"))
+        {
+            let date = input::<NaiveDate>(value.clone())?;
+            if !(0..180).contains(&(self.today - date).num_days()) {
+                continue;
+            }
+            let (goal, amount): (Uuid, Decimal) =
+                self.get("contributed", &key["contribution_day|".len()..])?;
+            let row = history.entry(goal).or_insert((date, Decimal::ZERO, 0usize));
+            row.0 = row.0.min(date);
+            row.1 = row
+                .1
+                .checked_add(amount)
+                .ok_or("Contribution total exceeds precision")?;
+            row.2 += 1;
+        }
+        for (id, (first, total, observations)) in history {
+            let Some(g) = goals.get(&id) else { continue };
+            let Some(horizon) = g.target_date.filter(|d| *d > self.today) else {
+                continue;
+            };
+            if self.rows.contains_key(&format!("pace|{id}")) {
+                continue;
+            }
+            let elapsed = Decimal::from((self.today - first).num_days().max(30));
+            let remaining = Decimal::from((horizon - self.today).num_days());
+            let estimate = total
+                .checked_mul(remaining)
+                .and_then(|v| v.checked_div(elapsed))
+                .and_then(|v| g.current_amount.checked_add(v))
+                .ok_or("Forecast exceeds precision")?
+                .round_dp_with_strategy(2, rust_decimal::RoundingStrategy::MidpointAwayFromZero);
+            self.put(
+                "pace",
+                id,
+                Pace {
+                    goal: id,
+                    issued_on: self.today,
+                    horizon,
+                    observations,
+                    target: g.target_amount,
+                    prediction: Forecast {
+                        month: horizon,
+                        issued: Utc::now(),
+                        estimate,
+                        baseline: g.current_amount,
+                        candidate: None,
+                        actual: None,
+                        model: "savings-pace-v1".into(),
+                    },
+                },
+            )?;
+        }
+        Ok(())
+    }
     pub(super) fn consent(&self) -> Result<IntelligencePreferences> {
         self.rows
             .get("prefs|intelligence")
@@ -68,7 +175,8 @@ impl Repository {
     pub(super) fn maintain(&mut self, path: &str) -> Result<()> {
         let prefs = self.consent()?;
         if !prefs.enabled || !prefs.finance_enabled {
-            self.rows.retain(|k, _| !k.starts_with("predictions|"));
+            self.rows
+                .retain(|k, _| !k.starts_with("predictions|") && !k.starts_with("pace|"));
             self.rows.remove("checkpoint|monthly");
             return Ok(());
         }
@@ -80,11 +188,12 @@ impl Repository {
         if !path.starts_with("/api/finances/")
             && !matches!(
                 path,
-                "/api/local/checkpoint" | "/api/intelligence/preferences"
+                "/api/local/checkpoint" | "/api/intelligence/preferences" | "/api/cash"
             )
         {
             return Ok(());
         }
+        self.maintain_pace()?;
         let first = self.today.with_day(1).ok_or("Invalid planning month")?;
         let transactions = self.list::<FinancialTransaction>("transactions")?;
         let mut past = Vec::new();
@@ -149,13 +258,42 @@ impl Repository {
         Ok(())
     }
     fn scores(&self) -> Result<Value> {
-        let rows = self.list::<Forecast>("predictions")?;
+        let prefs = self.consent()?;
+        let mut summaries = Vec::new();
+        if prefs.enabled && prefs.finance_enabled {
+            let rows = self.list::<Forecast>("predictions")?;
+            if !rows.is_empty() {
+                summaries.push(self.summary(&rows, false)?);
+            }
+            let pace = self
+                .list::<Pace>("pace")?
+                .into_iter()
+                .filter(|p| p.issued_on <= self.today)
+                .map(|p| p.prediction)
+                .collect::<Vec<_>>();
+            if !pace.is_empty() {
+                summaries.push(self.summary(&pace, true)?);
+            }
+        }
+        Ok(json!({"summaries":summaries}))
+    }
+    fn summary(&self, rows: &[Forecast], savings: bool) -> Result<Value> {
         let errors = rows
             .iter()
             .filter_map(|r| r.actual.map(|v| r.estimate - v))
             .collect::<Vec<_>>();
         let n = errors.len();
         let mut summary = json!({"category":"monthly_net","unit":self.rows.get("locale|default").and_then(|v|v["currency"].as_str()).unwrap_or("INR"),"model_version":"rolling-v1","evaluated_count":n,"pending_count":rows.iter().filter(|r|r.month.with_day(1)==self.today.with_day(1)).count(),"expired_count":rows.iter().filter(|r|r.actual.is_none()&&r.month<self.today.with_day(1).unwrap_or(self.today)).count(),"evidence_quality":accuracy::EvidenceQuality::from_samples(n).label()});
+        if savings {
+            summary["category"] = json!("savings");
+            summary["model_version"] = json!("savings-pace-v1");
+            let expired = rows
+                .iter()
+                .filter(|r| r.actual.is_none() && (self.today - r.month).num_days() > 3)
+                .count();
+            summary["expired_count"] = json!(expired);
+            summary["pending_count"] = json!(rows.len() - n - expired);
+        }
         if n >= 3 {
             let count = Decimal::from(n);
             let (absolute, sum) =
@@ -168,11 +306,7 @@ impl Repository {
             summary["bias"] = json!((errors.iter().copied().sum::<Decimal>() / count).round_dp(2));
             summary["rmse"] = json!((sum / count).sqrt().map(|v| v.round_dp(2)));
         }
-        Ok(if rows.is_empty() {
-            json!({"summaries":[]})
-        } else {
-            json!({"summaries":[summary]})
-        })
+        Ok(summary)
     }
     fn review(&self, period: &str, start: NaiveDate, end: NaiveDate) -> Result<Review> {
         let zone = self.zone()?;

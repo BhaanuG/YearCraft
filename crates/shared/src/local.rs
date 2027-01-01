@@ -110,6 +110,7 @@ impl Repository {
         self.list::<JournalEntry>("journal")?;
         self.list::<JournalEntry>("revisions")?;
         self.list::<analysis::Forecast>("predictions")?;
+        self.list::<analysis::Pace>("pace")?;
         self.list::<MonthlyReset>("reflections")?;
         if let Some(profile) = self.rows.get("prefs|profile") {
             input::<UserPreferences>(profile.clone())?;
@@ -665,6 +666,7 @@ impl Repository {
                 }
                 self.put("savings", goal, g)?;
                 self.put("contributed", id, (goal, amount))?;
+                self.put("contribution_day", id, self.today)?;
             }
             Goal {
                 id,

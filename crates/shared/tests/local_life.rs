@@ -165,6 +165,77 @@ fn monthly_review_uses_calendar_boundaries_and_preserves_private_edits() {
 }
 
 #[test]
+fn savings_pace_uses_issued_amounts_and_original_horizons() {
+    let mut r = repo();
+    let cash = |r: &mut Repository, v| r.apply("PUT", "/api/cash", v).unwrap();
+    cash(
+        &mut r,
+        json!({"account":{"name":"Bank","balance":"200","reserve":"5"}}),
+    );
+    let account = r.apply("GET", "/api/cash", json!(null)).unwrap()["accounts"][0]["id"].clone();
+    let mut goals = vec![];
+    for i in 0..4 {
+        let id = Uuid::new_v4();
+        let due = if i == 3 { "2028-03-01" } else { "2028-03-30" };
+        cash(
+            &mut r,
+            json!({"goal":{"id":id,"title":format!("Study {i}"),"target":"500","due":due}}),
+        );
+        cash(
+            &mut r,
+            json!({"contribution":{"id":Uuid::new_v4(),"goal":id,"account":account,"amount":"10"}}),
+        );
+        goals.push(id);
+    }
+    let summary = |r: &mut Repository| {
+        r.apply("GET", "/api/intelligence/predictions", json!(null))
+            .unwrap()["summaries"][0]
+            .clone()
+    };
+    assert_eq!(summary(&mut r)["pending_count"], 4);
+    assert!(summary(&mut r)["mae"].is_null());
+    let recs = r
+        .apply("GET", "/api/intelligence/recommendations", json!(null))
+        .unwrap();
+    assert!(recs
+        .to_string()
+        .contains("Insufficient data to establish a pattern"));
+    r.today = "2028-03-15".parse().unwrap();
+    for id in &goals[..3] {
+        cash(
+            &mut r,
+            json!({"contribution":{"id":Uuid::new_v4(),"goal":id,"account":account,"amount":"8"}}),
+        );
+    }
+    // 10 saved + 10 per 30 days, projected over 30 days. Actual 18, baseline 10.
+    r.today = "2028-04-02".parse().unwrap();
+    r.apply("PUT", "/api/local/checkpoint", json!(null))
+        .unwrap();
+    let result = summary(&mut r);
+    assert_eq!(result["category"], "savings");
+    assert_eq!(result["evaluated_count"], 3);
+    assert_eq!(result["expired_count"], 1);
+    for (key, value) in [("bias", 2), ("mae", 2), ("rmse", 2), ("baseline_mae", 8)] {
+        let got: rust_decimal::Decimal = serde_json::from_value(result[key].clone()).unwrap();
+        assert_eq!(got, rust_decimal::Decimal::from(value));
+    }
+    r.validate_archive().unwrap();
+    let prefs = yearcraft_shared::intelligence::IntelligencePreferences {
+        finance_enabled: false,
+        ..Default::default()
+    };
+    r.apply("PUT", "/api/intelligence/preferences", json!(prefs))
+        .unwrap();
+    assert!(!r.rows.keys().any(|k| k.starts_with("pace|")));
+    assert_eq!(
+        r.apply("GET", "/api/cash", json!(null)).unwrap()["goals"]
+            .as_array()
+            .unwrap()
+            .len(),
+        4
+    );
+}
+#[test]
 fn monthly_forecasts_score_only_observed_months_and_forget_withdrawn_data() {
     let mut r = repo();
     let mut last_expense = serde_json::Value::Null;

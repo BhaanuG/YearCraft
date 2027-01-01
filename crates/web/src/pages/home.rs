@@ -658,7 +658,8 @@ pub fn Insights(full: bool) -> impl IntoView {
                                             let mae = s.get("mae").map(|v| v.to_string()).filter(|x| x != "null").unwrap_or_else(|| "—".into());
                                             let rmse = s.get("rmse").map(|v| v.to_string()).filter(|x| x != "null").unwrap_or_else(|| "—".into());
                                             let bias = s.get("bias").map(|v| v.to_string()).filter(|x| x != "null").unwrap_or_else(|| "—".into());
-                                            let baseline=s.get("baseline_mae").filter(|v|!v.is_null()).map(|v|format!(" · Last-month MAE: {} {unit}",v.to_string().trim_matches('"')));
+                                            let comparator=if cat=="savings" {"Unchanged balance"} else {"Last month"};
+                                            let baseline=s.get("baseline_mae").filter(|v|!v.is_null()).map(|v|format!(" · {comparator} MAE: {} {unit}",v.to_string().trim_matches('"')));
                                             let unit_lbl = if unit == "minutes" { " min" } else { "" };
                                             view! {
                                                 <div class="yc-home-step">

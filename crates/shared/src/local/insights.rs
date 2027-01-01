@@ -279,6 +279,11 @@ impl Repository {
                 r.sources = sleep.iter().map(|v| v.0).collect();
             }
             if r.category == InsightCategory::Finance {
+                if let Some(id) = r.sources.first() {
+                    if let Some(note) = self.pace_note(*id, currency)? {
+                        r.supporting_data.push_str(&note);
+                    }
+                }
                 if let Some(o) = &context {
                     r.supporting_data.push_str(&format!(" Estimated monthly net {} from six observed months. Three rolling months gave median MAE {}, last-month MAE {}. Limited evidence, not available cash.",format_money(o.central,currency),o.median.mae.round_dp(2),o.last.mae.round_dp(2)));
                 }
