@@ -29,13 +29,31 @@ fn ranking_requires_recent_decisions_and_linked_completion() {
     r.put("tasks", id, json!({"user_id":r.owner,"completed":true}))
         .unwrap();
     assert_eq!(score(&r), 5);
+    let lines = r.task_outcomes(&r.consent().unwrap(), now).unwrap();
+    assert_eq!(lines.len(), 3);
+    assert!(lines[0].contains("completed"));
+    assert!(lines[1].contains("unavailable"));
+    r.put(
+        "tasks",
+        id,
+        json!({"user_id":Uuid::new_v4(),"completed":true}),
+    )
+    .unwrap();
+    assert_eq!(score(&r), 3);
+    assert!(r.task_outcomes(&r.consent().unwrap(), now).unwrap()[0].contains("unavailable"));
+    r.put("tasks", id, json!({"user_id":r.owner,"completed":true}))
+        .unwrap();
     let mut prefs = r.consent().unwrap();
+    prefs.scheduling_enabled = false;
+    assert!(r.task_outcomes(&prefs, now).unwrap().is_empty());
+    prefs.scheduling_enabled = true;
     prefs.habits_enabled = false;
     r.apply("PUT", "/api/intelligence/preferences", json!(prefs))
         .unwrap();
     assert_eq!(score(&r), 5);
     r.apply("PUT", "/api/day-plan", json!("reset")).unwrap();
     assert_eq!(score(&r), 0);
+    assert!(r.task_outcomes(&prefs, now).unwrap().is_empty());
 }
 
 fn permitted(p: &IntelligencePreferences, category: InsightCategory) -> bool {
@@ -50,6 +68,59 @@ fn permitted(p: &IntelligencePreferences, category: InsightCategory) -> bool {
 }
 
 impl Repository {
+    fn linked_task(&self, feedback: &Value) -> Result<Option<&Value>> {
+        let id = input::<Uuid>(feedback["result_id"].clone())?;
+        Ok(self
+            .rows
+            .get(&format!("tasks|{id}"))
+            .filter(|t| t["user_id"] == json!(self.owner)))
+    }
+
+    pub(super) fn task_outcomes(
+        &self,
+        prefs: &IntelligencePreferences,
+        now: DateTime<Utc>,
+    ) -> Result<Vec<String>> {
+        if !prefs.enabled || !prefs.scheduling_enabled {
+            return Ok(vec![]);
+        }
+        let mut lines = Vec::new();
+        for (_, v) in self
+            .rows
+            .range("feedback|".to_owned()..)
+            .take_while(|(k, _)| k.starts_with("feedback|"))
+        {
+            let Some(status @ ("accepted" | "modified")) = v["status"].as_str() else {
+                continue;
+            };
+            if v["operation"] != "task"
+                || !permitted(prefs, input(v["payload"]["category"].clone())?)
+            {
+                continue;
+            }
+            let at = input::<DateTime<Utc>>(v["generated_at"].clone())?;
+            if at > now || now - at >= chrono::Duration::days(90) {
+                continue;
+            }
+            let outcome = if v["undone"] == true {
+                "undone"
+            } else {
+                match self.linked_task(v)? {
+                    Some(t) if t["completed"] == true => "completed",
+                    Some(t) if t["completed"] == false => "open",
+                    _ => "current status unavailable",
+                }
+            };
+            let name = v["result_name"].as_str().unwrap_or("Task");
+            lines.push((
+                std::cmp::Reverse(at),
+                format!("{name} · {status} · task created · {outcome}"),
+            ));
+        }
+        lines.sort();
+        Ok(lines.into_iter().take(10).map(|(_, s)| s).collect())
+    }
+
     fn weights(
         &self,
         prefs: &IntelligencePreferences,
@@ -96,15 +167,11 @@ impl Repository {
             };
             let group = counts.entry(category).or_default();
             group[offset + index] += 1;
-            if index == 0 && v["operation"] == "task" {
-                let id = input::<Uuid>(v["result_id"].clone())?;
-                if self
-                    .rows
-                    .get(&format!("tasks|{id}"))
-                    .is_some_and(|t| t["completed"] == true && t["user_id"] == json!(self.owner))
-                {
-                    group[offset + 3] += 1;
-                }
+            if index == 0
+                && v["operation"] == "task"
+                && self.linked_task(v)?.is_some_and(|t| t["completed"] == true)
+            {
+                group[offset + 3] += 1;
             }
         }
         for (category, samples) in counts {

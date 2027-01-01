@@ -302,7 +302,7 @@ impl Repository {
                     workload: 0,
                     unknown: 0,
                     quiet: false,
-                    outcomes: vec![],
+                    outcomes: self.task_outcomes(&prefs, Utc::now())?,
                     targets: vec![],
                 };
                 if prefs.enabled && prefs.scheduling_enabled {
