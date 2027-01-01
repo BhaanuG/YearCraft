@@ -374,15 +374,19 @@ impl Repository {
                 self.save_task(t, p)?;
             }
             SaveTemplate(id) => {
+                let source = self.get::<TaskItem>("tasks", id)?;
+                if self
+                    .list::<(Uuid, TaskItem, TaskPlan)>("templates")?
+                    .iter()
+                    .any(|(_, task, _)| task.title == source.title)
+                {
+                    return Err("A template with this title already exists".into());
+                }
                 let key = Uuid::new_v4();
                 self.put(
                     "templates",
                     key,
-                    (
-                        key,
-                        self.get::<TaskItem>("tasks", id)?,
-                        self.get::<TaskPlan>("plans", id)?,
-                    ),
+                    (key, source, self.get::<TaskPlan>("plans", id)?),
                 )?;
             }
             DeleteTemplate(id) => {

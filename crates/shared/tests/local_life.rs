@@ -2,6 +2,41 @@ use serde_json::json;
 use uuid::Uuid;
 use yearcraft_shared::local::Repository;
 
+#[test]
+fn template_titles_are_unique_and_replay_is_unscheduled() {
+    use yearcraft_shared::PlanningChange::{SaveTemplate, UseTemplate};
+    let mut r = repo();
+    let task = r
+        .apply(
+            "POST",
+            "/api/tasks",
+            json!({"title":"Review garden","recurrence":"weekly","due_date":"2028-03-06"}),
+        )
+        .unwrap();
+    assert!(!task["recurrence"].is_null());
+    let save = json!(SaveTemplate(
+        serde_json::from_value(task["id"].clone()).unwrap()
+    ));
+    let path = "/api/planning";
+    r.apply("PUT", path, save.clone()).unwrap();
+    let before = r.rows.clone();
+    assert!(r.apply("PUT", path, save).is_err());
+    assert_eq!(r.rows, before);
+    let plan = r.apply("GET", path, json!(null)).unwrap();
+    let template = serde_json::from_value(plan["templates"][0][0].clone()).unwrap();
+    r.apply("PUT", path, json!(UseTemplate(template))).unwrap();
+    let copy = r
+        .rows
+        .iter()
+        .find(|(key, _)| key.starts_with("tasks|") && !before.contains_key(*key))
+        .unwrap()
+        .1;
+    assert_eq!(copy["title"], task["title"]);
+    assert!(copy["recurrence"].is_null() && copy["due_date"].is_null());
+    let plan = &r.rows[&format!("plans|{}", copy["id"].as_str().unwrap())];
+    assert!(plan["prerequisite"].is_null() && plan["due_date"].is_null());
+}
+
 fn repo() -> Repository {
     Repository {
         owner: Uuid::new_v4(),
