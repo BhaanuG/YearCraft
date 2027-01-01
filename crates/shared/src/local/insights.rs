@@ -58,6 +58,11 @@ fn ranking_requires_recent_decisions_and_linked_completion() {
     assert!(r.task_outcomes(&prefs, now).unwrap().is_empty());
 }
 
+fn snoozed(row: &Value) -> bool {
+    row["status"] == "snoozed"
+        && input::<DateTime<Utc>>(row["generated_at"].clone())
+            .is_ok_and(|at| Utc::now() - at < chrono::Duration::hours(24))
+}
 fn permitted(p: &IntelligencePreferences, category: InsightCategory) -> bool {
     p.enabled
         && match category {
@@ -69,7 +74,126 @@ fn permitted(p: &IntelligencePreferences, category: InsightCategory) -> bool {
         }
 }
 
+fn feedback_allowed(prefs: &IntelligencePreferences, v: &Value) -> bool {
+    input(v["payload"]["category"].clone()).is_ok_and(|c| permitted(prefs, c))
+        && (!matches!(v["operation"].as_str(), Some("task" | "event")) || prefs.scheduling_enabled)
+}
+
 impl Repository {
+    fn action_snapshot(&self, row: &Value) -> Result<Value> {
+        let id: Uuid = input(row["result_id"].clone())?;
+        let source = &row["payload"]["sources"][0];
+        let item = match row["operation"].as_str() {
+            Some("task") => {
+                let task: TaskItem = self.get("tasks", id)?;
+                let plan: TaskPlan = self.get("plans", id)?;
+                let goal: Uuid = input(source.clone())?;
+                if task.completed
+                    || task.focus_minutes != 0
+                    || self
+                        .rows
+                        .get("timer|active")
+                        .is_some_and(|v| v["task_id"] == json!(id))
+                    || !self.get::<GoalLinks>("links", goal)?.tasks.contains(&id)
+                    || self
+                        .list::<GoalLinks>("links")?
+                        .iter()
+                        .any(|g| g.goal != goal && g.tasks.contains(&id))
+                    || self
+                        .list::<ProjectEdit>("projects")?
+                        .iter()
+                        .any(|p| p.tasks.contains(&id))
+                    || self
+                        .list::<FocusSession>("focus")?
+                        .iter()
+                        .any(|s| s.task_id == Some(id))
+                    || self
+                        .list::<TaskItem>("tasks")?
+                        .iter()
+                        .any(|t| t.parent_id == Some(id))
+                    || self
+                        .list::<TaskPlan>("plans")?
+                        .iter()
+                        .any(|p| p.prerequisite == Some(id))
+                {
+                    return Err("Task in use".into());
+                }
+                json!((task, plan))
+            }
+            Some("milestone") => {
+                let g: GoalItem = self.get("goals", input::<Uuid>(source.clone())?)?;
+                json!(g
+                    .milestones
+                    .iter()
+                    .find(|m| m.id == id && !m.completed)
+                    .ok_or("Milestone changed")?)
+            }
+            Some("deadline") if source == &json!(id) => {
+                json!(self.get::<SavingsGoal>("savings", id)?)
+            }
+            Some("routine") if source == &json!(id) => {
+                let prefix = format!("checkins|{id}:");
+                let last = self.rows.iter().rfind(|(k, _)| k.starts_with(&prefix));
+                json!((self.get::<HabitItem>("habits", id)?, last))
+            }
+            Some("event") => json!(self.get::<CalendarEvent>("events", id)?),
+            _ => return Err("Unknown change".into()),
+        };
+        Ok(item)
+    }
+    fn can_reverse(&self, row: &Value) -> bool {
+        row["undone"] == false
+            && !row["snapshot"].is_null()
+            && input::<DateTime<Utc>>(row["generated_at"].clone()).is_ok_and(|at| {
+                (chrono::Duration::zero()..chrono::Duration::days(7)).contains(&(Utc::now() - at))
+            })
+            && self
+                .action_snapshot(row)
+                .is_ok_and(|current| current == row["snapshot"])
+    }
+    fn reverse(&mut self, key: &str) -> Result<Value> {
+        let mut row: Value = self.get("feedback", key)?;
+        if row["undone"] == true {
+            return Ok(json!({}));
+        }
+        if !self.can_reverse(&row) {
+            return Err("Change has expired or is in use".into());
+        }
+        let id: Uuid = input(row["result_id"].clone())?;
+        let previous = row["previous_value"].as_str().unwrap_or_default();
+        match row["operation"].as_str() {
+            Some("task") => {
+                self.tasks("DELETE", &format!("/api/tasks/{id}"), Value::Null)?;
+            }
+            Some("milestone") => {
+                self.life(
+                    "DELETE",
+                    &format!("/api/goals/milestones/{id}"),
+                    Value::Null,
+                )?;
+            }
+            Some("event") => {
+                self.life("DELETE", &format!("/api/calendar/events/{id}"), Value::Null)?;
+            }
+            Some("deadline") => {
+                let mut g: SavingsGoal = self.get("savings", id)?;
+                g.target_date = Some(previous.parse().map_err(|_| "Invalid original date")?);
+                self.put("savings", id, g)?;
+            }
+            Some("routine") => {
+                let mut h: HabitItem = self.get("habits", id)?;
+                let target = previous.parse().map_err(|_| "Invalid previous target")?;
+                if !(1..=7).contains(&target) {
+                    return Err("Invalid previous target".into());
+                }
+                h.target_per_week = target;
+                self.put("habits", id, h)?;
+            }
+            _ => return Err("Unknown change".into()),
+        }
+        row["undone"] = json!(true);
+        self.put("feedback", key, row)
+    }
     fn linked_task(&self, feedback: &Value) -> Result<Option<&Value>> {
         let id = input::<Uuid>(feedback["result_id"].clone())?;
         Ok(self
@@ -277,6 +401,18 @@ impl Repository {
             avg_sleep_hours,
         });
         for r in &mut out {
+            // Preserve the original decision for retry-safe undo. A fresh action
+            // must never be addressable through an older history entry.
+            let base = r.key.clone();
+            let mut version = 1;
+            while self
+                .rows
+                .get(&format!("feedback|{}", r.key))
+                .is_some_and(|v| v["undone"] == true)
+            {
+                version += 1;
+                r.key = format!("{base}:v{version}");
+            }
             if r.category == InsightCategory::Wellness {
                 r.sources = sleep.iter().map(|v| v.0).collect();
             }
@@ -361,12 +497,8 @@ impl Repository {
                 .unwrap_or_else(|| json!(IntelligencePreferences::default()))),
             ("PUT", "/api/intelligence/preferences") => {
                 let prefs: IntelligencePreferences = input(b)?;
-                self.rows.retain(|k, v| {
-                    !k.starts_with("feedback|")
-                        || (input(v["payload"]["category"].clone())
-                            .is_ok_and(|c| permitted(&prefs, c))
-                            && (v["operation"] != "task" || prefs.scheduling_enabled))
-                });
+                self.rows
+                    .retain(|k, v| !k.starts_with("feedback|") || feedback_allowed(&prefs, v));
                 self.put("prefs", "intelligence", prefs)
             }
             ("GET", "/api/intelligence/recommendations") => {
@@ -377,7 +509,7 @@ impl Repository {
                     };
                     match v["status"].as_str() {
                         Some("dismissed" | "accepted" | "modified") => false,
-                        Some("snoozed") => v["day"] != json!(self.today),
+                        Some("snoozed") => !snoozed(v),
                         _ => true,
                     }
                 });
@@ -385,6 +517,11 @@ impl Repository {
             }
             ("GET", "/api/intelligence/history") => {
                 let mut history = self.list::<Value>("feedback")?;
+                let prefs = self.consent()?;
+                history.retain(|item| feedback_allowed(&prefs, item));
+                for item in &mut history {
+                    item["reversible"] = json!(self.can_reverse(item));
+                }
                 history.sort_by_key(|v| {
                     std::cmp::Reverse(v["generated_at"].as_str().unwrap_or_default().to_string())
                 });
@@ -393,12 +530,31 @@ impl Repository {
             ("PUT", "/api/intelligence/feedback") => {
                 let key = b["rec_key"].as_str().ok_or("Missing suggestion")?;
                 let status = b["status"].as_str().ok_or("Missing decision")?;
+                let old = self.rows.get(&format!("feedback|{key}"));
+                let prefs = self.consent()?;
+                if old.is_some_and(|v| !feedback_allowed(&prefs, v)) {
+                    return Err("This suggestion is disabled".into());
+                }
+                if status == "undo" {
+                    return self.reverse(key);
+                }
+                if let Some(item) = old.filter(|v| {
+                    v["request"] == b && v["undone"] == false && v["operation"].is_string()
+                }) {
+                    return if self.action_snapshot(item)? == item["snapshot"] {
+                        Ok(json!({}))
+                    } else {
+                        Err("Action changed".into())
+                    };
+                }
+                if old.is_some_and(snoozed) {
+                    return Err("Suggestion snoozed".into());
+                }
                 let rec = self
                     .recommendations()?
                     .into_iter()
                     .find(|r| r.key == key)
                     .ok_or("Suggestion no longer applies")?;
-                let old = self.rows.get(&format!("feedback|{key}"));
                 if old.is_some_and(|v| {
                     matches!(
                         v["status"].as_str(),
@@ -408,6 +564,8 @@ impl Repository {
                     return Err("Already handled".into());
                 }
                 let mut result = json!({"id":key,"status":status,"day":self.today,"generated_at":Utc::now(),"payload":rec,"undone":false,"reversible":false});
+                let source = rec.sources.first().copied();
+                let choice = b["title"].as_str().unwrap_or_default().trim();
                 match status {
                     "accepted" => {
                         let RecommendationAction::CreateTask { title, due_date } = rec.action
@@ -433,9 +591,67 @@ impl Repository {
                         result["result_name"] = task["title"].clone();
                         result["operation"] = json!("task");
                         result["result_id"] = task["id"].clone();
+                        self.link_task(source.ok_or("Missing goal")?, input(task["id"].clone())?)?;
                         if name != title {
                             result["status"] = json!("modified");
                         }
+                    }
+                    "milestone"
+                        if rec.category == InsightCategory::Goal
+                            && matches!(rec.action, RecommendationAction::CreateTask { .. }) =>
+                    {
+                        let goal = source.ok_or("Missing goal")?;
+                        let title =
+                            validation::validate_title(choice, 200).map_err(|e| e.to_string())?;
+                        let item = self.life(
+                            "POST",
+                            &format!("/api/goals/{goal}/milestones"),
+                            json!({"title":title}),
+                        )?;
+                        result["result_id"] = item["id"].clone();
+                        result["result_name"] = item["title"].clone();
+                    }
+                    "deadline"
+                        if rec.category == InsightCategory::Finance
+                            && rec.key.starts_with("fin:deadline:") =>
+                    {
+                        let mut goal: SavingsGoal =
+                            self.get("savings", source.ok_or("Missing savings goal")?)?;
+                        let previous = goal.target_date.ok_or("Missing deadline")?;
+                        let date = choice.parse::<NaiveDate>().map_err(|_| "Invalid date")?;
+                        if date <= previous.max(self.today) || date.year() > 9999 {
+                            return Err("Choose a later deadline".into());
+                        }
+                        result["previous_value"] = json!(previous);
+                        result["result_name"] = json!(goal.title);
+                        result["result_id"] = json!(goal.id);
+                        goal.target_date = Some(date);
+                        self.put("savings", goal.id, goal)?;
+                    }
+                    "routine" if rec.category == InsightCategory::Habit => {
+                        let mut h: HabitItem =
+                            self.get("habits", source.ok_or("Missing habit")?)?;
+                        let days = choice.parse::<i16>().map_err(|_| "Invalid weekly target")?;
+                        if !h.active || !(1..h.target_per_week).contains(&days) {
+                            return Err("Choose a smaller positive target".into());
+                        }
+                        result["previous_value"] = json!(h.target_per_week.to_string());
+                        result["result_name"] = json!(h.name);
+                        result["result_id"] = json!(h.id);
+                        h.target_per_week = days;
+                        self.put("habits", h.id, h)?;
+                    }
+                    "event"
+                        if rec.category == InsightCategory::Scheduling
+                            && rec.key.starts_with("sched:overdue:") =>
+                    {
+                        let date = choice.parse::<NaiveDate>().map_err(|_| "Invalid date")?;
+                        if !(0..=365).contains(&(date - self.today).num_days()) {
+                            return Err("Choose a date within one year".into());
+                        }
+                        let item=self.life("POST","/api/calendar/events",json!({"title":"Review overdue tasks","event_date":date,"all_day":true}))?;
+                        result["result_id"] = item["id"].clone();
+                        result["result_name"] = item["title"].clone();
                     }
                     "viewed" | "snoozed" | "dismissed" => {}
                     _ => {
@@ -443,6 +659,14 @@ impl Repository {
                             "This change requires manual confirmation in the linked module".into(),
                         )
                     }
+                }
+                if result["result_id"].is_string() {
+                    if status != "accepted" {
+                        result["operation"] = json!(status);
+                        result["status"] = json!("modified");
+                    }
+                    result["request"] = b.clone();
+                    result["snapshot"] = self.action_snapshot(&result)?;
                 }
                 self.put("feedback", key, result)
             }

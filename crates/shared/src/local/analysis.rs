@@ -202,7 +202,10 @@ impl Repository {
         if !path.starts_with("/api/finances/")
             && !matches!(
                 path,
-                "/api/local/checkpoint" | "/api/intelligence/preferences" | "/api/cash"
+                "/api/local/checkpoint"
+                    | "/api/intelligence/preferences"
+                    | "/api/cash"
+                    | "/api/intelligence/feedback"
             )
         {
             return Ok(());

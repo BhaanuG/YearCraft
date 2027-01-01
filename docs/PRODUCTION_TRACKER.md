@@ -1,8 +1,10 @@
 # YearCraft — Production Implementation Tracker
 
-Last updated: 2027-01-01
+Last updated: 2027-01-02
 
 ## Local-first branch · in progress
+
+Local Insights actions after `bc478f3`. Windows Chrome with the server stopped confirmed a modified next-step task, reopened it in Today, reversed it through history and reopened the suggestion. The Rust regression `local_actions_are_atomic_replay_safe_and_guard_undo` covers tasks, milestones, overdue reminders, savings deadline changes and routine targets. It checks duplicate execution and reversal, separate identities after undo, disabled scheduling access and preservation of an edited task. The four other actions still require individual browser journeys. Undo requires unchanged records within seven days.
 
 Task effort after `f067da5`. Encrypted same-title forecasts require three comparable completions within 180 days. Only positive, non-break sessions ordered between issuance and completion qualify for scoring. The lower median must outperform the latest completion on absolute error without higher squared error after three paired outcomes. Corrections re-read source sessions. Reset, disabled adaptation and withdrawn scheduling consent invalidate stored effort results. Three synthetic 25-minute completions yielded MAE 5 versus 15 for latest, RMSE 5 and bias −5 minutes. A separate fixture selects the latest when median error is higher. No population accuracy claim.
 

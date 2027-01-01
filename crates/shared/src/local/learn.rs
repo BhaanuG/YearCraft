@@ -27,22 +27,7 @@ impl Repository {
         plan.estimate_minutes = minutes;
         self.save_task(task, plan)?;
         if let Some(g) = goal {
-            self.get::<GoalItem>("goals", g)?;
-            let mut links = self
-                .rows
-                .get(&format!("links|{g}"))
-                .cloned()
-                .map(input::<GoalLinks>)
-                .transpose()?
-                .unwrap_or(GoalLinks {
-                    goal: g,
-                    tasks: vec![],
-                    habit: None,
-                    savings: None,
-                    project: String::new(),
-                });
-            links.tasks.push(id);
-            self.put("links", g, links)?;
+            self.link_task(g, id)?;
         }
         if let Some(p) = project {
             let mut row: ProjectEdit = self.get("projects", p)?;
@@ -55,6 +40,25 @@ impl Repository {
         }
         self.check_tasks()?;
         Ok(id)
+    }
+    pub(super) fn link_task(&mut self, g: Uuid, id: Uuid) -> Result<()> {
+        self.get::<GoalItem>("goals", g)?;
+        let mut links = self
+            .rows
+            .get(&format!("links|{g}"))
+            .cloned()
+            .map(input::<GoalLinks>)
+            .transpose()?
+            .unwrap_or(GoalLinks {
+                goal: g,
+                tasks: vec![],
+                habit: None,
+                savings: None,
+                project: String::new(),
+            });
+        links.tasks.push(id);
+        self.put("links", g, links)?;
+        Ok(())
     }
     pub(super) fn learn(&mut self, m: &str, path: &str, b: Value) -> Result<Value> {
         if path != "/api/study" {

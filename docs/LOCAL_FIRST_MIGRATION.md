@@ -36,7 +36,7 @@
 | Library, content, vision, year dots and reviews | Partial | Reading progress, local image decoding, mood and monthly edits exercised. Broader review workflows outstanding. |
 | Settings and web companion | Partial | Encrypted preferences and stale writes. Full asset recovery outstanding. |
 | Desktop companion | Blocked | Excluded from local-first release. Legacy origin and storage are separate. No private data entry or vault key sharing. |
-| Intelligence | Partial | Rust in WASM, consent-gated feedback, encrypted monthly, savings and task effort forecasts. Scenario totals include all open work. Older undated contributions affect balances only. Full notification, worker and recommendation action parity remains open. |
+| Intelligence | Partial | Rust in WASM, consent-gated feedback, encrypted monthly, savings and task effort forecasts. Scenario totals include all open work. Older undated contributions affect balances only. Offline browser coverage includes task confirmation and undo. Milestone, overdue reminder, savings deadline and routine changes have Rust replay and undo tests. Individual browser coverage for those four actions, full notifications and worker parity remain open. |
 
 ## Cryptographic Design Decisions (`crates/shared/src/vault.rs`)
 

@@ -165,6 +165,104 @@ fn monthly_review_uses_calendar_boundaries_and_preserves_private_edits() {
 }
 
 #[test]
+fn local_actions_are_atomic_replay_safe_and_guard_undo() {
+    for action in ["accepted", "milestone", "event", "deadline", "routine"] {
+        let mut r = repo();
+        let date = "2028-03-03";
+        match action {
+            "deadline" => {
+                r.apply(
+                    "PUT",
+                    "/api/cash",
+                    json!({"goal":{"id":Uuid::new_v4(),"title":"Bike","due":date,"target":"200"}}),
+                )
+                .unwrap();
+            }
+            "event" => {
+                r.apply(
+                    "POST",
+                    "/api/tasks",
+                    json!({"title":"Invoice","due_date":"2028-02-12"}),
+                )
+                .unwrap();
+            }
+            "routine" => {
+                for name in ["One", "Two", "Three"] {
+                    r.apply("POST", "/api/habits", json!({"name":name}))
+                        .unwrap();
+                }
+            }
+            _ => {
+                r.apply(
+                    "POST",
+                    "/api/goals",
+                    json!({"title":"Course","target_date":date}),
+                )
+                .unwrap();
+            }
+        }
+        let rec = r
+            .apply("GET", "/api/intelligence/recommendations", json!(null))
+            .unwrap()[0]
+            .clone();
+        let path = "/api/intelligence/feedback";
+        let title = match action {
+            "deadline" | "event" => "2028-03-14",
+            "routine" => "2",
+            _ => "Read chapter",
+        };
+        let cmd = json!({"rec_key":rec["key"],"status":action,"title":title});
+        r.apply("PUT", path, cmd.clone()).unwrap();
+        let saved = r.rows.clone();
+        r.apply("PUT", path, cmd).unwrap();
+        assert_eq!(r.rows, saved);
+        let history = r
+            .apply("GET", "/api/intelligence/history", json!(null))
+            .unwrap();
+        assert_eq!(history["history"][0]["reversible"], true);
+        let undo = json!({"rec_key":rec["key"],"status":"undo"});
+        if action == "accepted" {
+            let mut prefs = r
+                .apply("GET", "/api/intelligence/preferences", json!(null))
+                .unwrap();
+            prefs["scheduling_enabled"] = json!(false);
+            r.rows.insert("prefs|intelligence".into(), prefs);
+            assert!(r.apply("PUT", path, undo.clone()).is_err());
+            assert_eq!(
+                r.apply("GET", "/api/intelligence/history", json!(null))
+                    .unwrap()["history"],
+                json!([])
+            );
+            r.rows = saved.clone();
+            let id = history["history"][0]["result_id"].as_str().unwrap();
+            r.apply(
+                "PATCH",
+                &format!("/api/tasks/{id}"),
+                json!({"title":"Changed"}),
+            )
+            .unwrap();
+            let edited = r.rows.clone();
+            assert!(r.apply("PUT", path, undo.clone()).is_err());
+            assert_eq!(edited, r.rows);
+            r.rows = saved;
+        }
+        r.apply("PUT", path, undo.clone()).unwrap();
+        let undone = r.rows.clone();
+        r.apply("PUT", path, undo).unwrap();
+        assert_eq!(r.rows, undone);
+        let history = r
+            .apply("GET", "/api/intelligence/history", json!(null))
+            .unwrap();
+        assert_eq!(history["history"][0]["undone"], true);
+        let next = r
+            .apply("GET", "/api/intelligence/recommendations", json!(null))
+            .unwrap();
+        assert!(next[0]["key"].is_string());
+        assert_ne!(next[0]["key"], rec["key"]);
+        r.validate_archive().unwrap();
+    }
+}
+#[test]
 fn scenario_counts_shared_work_once_and_keeps_missing_estimates_unknown() {
     let mut r = repo();
     let task = r
