@@ -1,6 +1,7 @@
 //! A transaction is short-lived. The caller publishes only the encrypted write set on success.
 use crate::*;
 mod analysis;
+mod effort;
 mod extras;
 mod insights;
 mod learn;
@@ -111,6 +112,7 @@ impl Repository {
         self.list::<JournalEntry>("revisions")?;
         self.list::<analysis::Forecast>("predictions")?;
         self.list::<analysis::Pace>("pace")?;
+        self.list::<effort::Estimate>("effort")?;
         self.list::<MonthlyReset>("reflections")?;
         if let Some(profile) = self.rows.get("prefs|profile") {
             input::<UserPreferences>(profile.clone())?;
@@ -154,6 +156,14 @@ impl Repository {
         Ok(())
     }
     fn save_task(&mut self, t: TaskItem, mut p: TaskPlan) -> Result<Value> {
+        if let Some(old) = self.rows.get(&format!("tasks|{}", t.id)) {
+            if old["title"] != t.title
+                || (old["completed"] == true && !t.completed)
+                || self.get::<TaskPlan>("plans", t.id)?.estimate_minutes != p.estimate_minutes
+            {
+                self.rows.remove(&format!("effort|{}", t.id));
+            }
+        }
         p.id = t.id;
         p.priority = t.priority;
         p.due_date = t.due_date;
@@ -195,6 +205,7 @@ impl Repository {
             }
         }
         self.rows.remove(&format!("topics|{id}"));
+        self.rows.remove(&format!("effort|{id}"));
         if let Some(timer) = self.rows.get_mut("timer|active") {
             if timer["task_id"] == json!(id) {
                 timer["task_id"] = Value::Null;

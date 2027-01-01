@@ -180,7 +180,12 @@ fn Simulation(plan: DayPlan) -> impl IntoView {
  let parse=|x:RwSignal<String>|x.get().parse::<i64>().unwrap_or(i64::MIN);
  let n=parse(days);
  let Some((base,new))=scenario(available,committed,n,parse(study),parse(hours),(parse(repeats),parse(minutes)),parse(effort)) else{return "Check the time and frequency values.".to_string()};
- let context=selected.get().parse::<usize>().ok().and_then(|i|plan.targets.get(i)).map(|(label,m,u)|format!("{label} needs {m} minutes with {u} missing estimates, included once. ")).unwrap_or_default();
+ let context=selected.get().parse::<usize>().ok().and_then(|i|plan.targets.get(i)).map(|(label,m,u)|match (*m,*u){
+     (0,1)=>format!("{label} has one task without an estimate. Its time is missing from the total. "),
+     (0,_)=>format!("{label} has {u} tasks without estimates. Their time is missing from the total. "),
+     (_,0)=>format!("{label} has {m} estimated minutes remaining, included once. "),
+     _=>format!("{label} has {m} estimated minutes remaining, included once. Tasks without estimates ({u}) need additional time. "),
+ }).unwrap_or_default();
  format!("{context}Remaining minutes after all work · current {base} · simulated {new}. Negative means more time is needed. Extra study totals {} minutes.",n*parse(study))
  }}</p>
  }.into_any()

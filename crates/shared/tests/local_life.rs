@@ -165,6 +165,54 @@ fn monthly_review_uses_calendar_boundaries_and_preserves_private_edits() {
 }
 
 #[test]
+fn scenario_counts_shared_work_once_and_keeps_missing_estimates_unknown() {
+    let mut r = repo();
+    let task = r
+        .apply(
+            "POST",
+            "/api/tasks",
+            json!({"title":"Future","due_date":"2028-05-01"}),
+        )
+        .unwrap();
+    let other = r
+        .apply("POST", "/api/tasks", json!({"title":"Inbox"}))
+        .unwrap();
+    let ids = json!([task["id"], other["id"]]);
+    r.apply("PUT","/api/planning",json!({"task":{"id":task["id"],"estimate_minutes":45,"priority":1,"due_date":"2028-05-01"}})).unwrap();
+    let goal = r
+        .apply("POST", "/api/goals", json!({"title":"Read"}))
+        .unwrap();
+    r.apply(
+        "PUT",
+        "/api/goal-links",
+        json!({"goal":goal["id"],"tasks":ids,"project":""}),
+    )
+    .unwrap();
+    r.apply(
+        "PUT",
+        "/api/projects",
+        json!({"name":"School","revision":0,"tasks":ids,"archived":false}),
+    )
+    .unwrap();
+    let day = r.apply("GET", "/api/day-plan", json!(null)).unwrap();
+    assert_eq!(day["workload"], 45);
+    assert_eq!(day["unknown"], 1);
+    assert_eq!(
+        day["targets"],
+        json!([["Goal · Read", 45, 1], ["Project · School", 45, 1]])
+    );
+    let prefs = yearcraft_shared::intelligence::IntelligencePreferences {
+        goals_enabled: false,
+        ..Default::default()
+    };
+    r.apply("PUT", "/api/intelligence/preferences", json!(prefs))
+        .unwrap();
+    assert_eq!(
+        r.apply("GET", "/api/day-plan", json!(null)).unwrap()["targets"],
+        json!([["Project · School", 45, 1]])
+    );
+}
+#[test]
 fn savings_pace_uses_issued_amounts_and_original_horizons() {
     let mut r = repo();
     let cash = |r: &mut Repository, v| r.apply("PUT", "/api/cash", v).unwrap();

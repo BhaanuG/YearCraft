@@ -18,7 +18,12 @@ fn ranking_requires_recent_decisions_and_linked_completion() {
             .copied()
             .unwrap_or_default()
     };
-    let id = Uuid::new_v4();
+    let mut task: TaskItem = input(
+        r.tasks("POST", "/api/tasks", json!({"title":"Review budget"}))
+            .unwrap(),
+    )
+    .unwrap();
+    let id = task.id;
     for (i, days) in [91, -1, 0, 29, 60].into_iter().enumerate() {
         if i == 4 {
             assert_eq!(score(&r), 0);
@@ -26,23 +31,20 @@ fn ranking_requires_recent_decisions_and_linked_completion() {
         r.put("feedback",i,json!({"payload":{"category":category},"generated_at":now-chrono::Duration::days(days),"status":"accepted","operation":"task","result_id":if i==2{id}else{Uuid::new_v4()}})).unwrap();
     }
     assert_eq!(score(&r), 3);
-    r.put("tasks", id, json!({"user_id":r.owner,"completed":true}))
-        .unwrap();
+    task.completed = true;
+    task.completed_at = Some(now);
+    r.put("tasks", id, &task).unwrap();
     assert_eq!(score(&r), 5);
     let lines = r.task_outcomes(&r.consent().unwrap(), now).unwrap();
     assert_eq!(lines.len(), 3);
     assert!(lines[0].contains("completed"));
     assert!(lines[1].contains("unavailable"));
-    r.put(
-        "tasks",
-        id,
-        json!({"user_id":Uuid::new_v4(),"completed":true}),
-    )
-    .unwrap();
+    task.user_id = Uuid::new_v4();
+    r.put("tasks", id, &task).unwrap();
     assert_eq!(score(&r), 3);
     assert!(r.task_outcomes(&r.consent().unwrap(), now).unwrap()[0].contains("unavailable"));
-    r.put("tasks", id, json!({"user_id":r.owner,"completed":true}))
-        .unwrap();
+    task.user_id = r.owner;
+    r.put("tasks", id, &task).unwrap();
     let mut prefs = r.consent().unwrap();
     prefs.scheduling_enabled = false;
     assert!(r.task_outcomes(&prefs, now).unwrap().is_empty());

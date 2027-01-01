@@ -173,6 +173,20 @@ impl Repository {
             }))
     }
     pub(super) fn maintain(&mut self, path: &str) -> Result<()> {
+        if path.starts_with("/api/tasks")
+            || path.starts_with("/api/focus-sessions")
+            || matches!(
+                path,
+                "/api/planning"
+                    | "/api/intelligence/preferences"
+                    | "/api/day-plan"
+                    | "/api/local/checkpoint"
+                    | "/api/study"
+                    | "/api/intelligence/feedback"
+            )
+        {
+            self.record_effort(Utc::now())?;
+        }
         let prefs = self.consent()?;
         if !prefs.enabled || !prefs.finance_enabled {
             self.rows
@@ -448,12 +462,15 @@ impl Repository {
                             std::cmp::Reverse(t.priority),
                         )
                     });
-                    let reset = self
-                        .rows
-                        .get("prefs|reset")
-                        .cloned()
-                        .map(input::<DateTime<Utc>>)
-                        .transpose()?;
+                    if d.options.adaptive {
+                        if let Some(summary) = self
+                            .rows
+                            .get("effort_summary|minutes")
+                            .and_then(Value::as_str)
+                        {
+                            d.outcomes.push(summary.to_owned());
+                        }
+                    }
                     let events = self.list::<CalendarEvent>("events")?;
                     let now = Utc::now().with_timezone(&self.zone()?);
                     let hours = self
@@ -508,41 +525,24 @@ impl Repository {
                         }
                         d.week_free = Some(total);
                     }
-                    for task in tasks.iter().filter(|t| {
-                        !t.completed
-                            && t.due_date
-                                .is_some_and(|date| date <= self.today + chrono::Duration::days(6))
-                    }) {
+                    // The scenario compares all open work against the user's chosen horizon.
+                    let mut remaining = BTreeMap::new();
+                    for task in tasks.iter().filter(|t| !t.completed) {
                         let p: TaskPlan = self.get("plans", task.id)?;
                         let learned = if p.estimate_minutes.is_none() && d.options.adaptive {
-                            let mut times = tasks
-                                .iter()
-                                .filter(|t| {
-                                    t.completed
-                                        && t.title.trim().eq_ignore_ascii_case(task.title.trim())
-                                        && t.focus_minutes > 0
-                                        && t.completed_at.is_some_and(|at| {
-                                            at <= Utc::now()
-                                                && at > Utc::now() - chrono::Duration::days(180)
-                                                && reset.is_none_or(|r| at > r)
-                                        })
-                                })
-                                .map(|t| t.focus_minutes)
-                                .collect::<Vec<_>>();
-                            times.sort();
-                            (times.len() >= 3).then(|| times[(times.len() - 1) / 2])
+                            self.effort_minutes(task.id)?
                         } else {
                             None
                         };
-                        if let Some(estimate) = p.estimate_minutes.map(i64::from).or(learned) {
-                            if estimate > task.focus_minutes {
-                                d.workload += estimate - task.focus_minutes
-                            } else {
-                                d.unknown += 1
-                            }
-                        } else {
-                            d.unknown += 1
-                        }
+                        let minutes = p
+                            .estimate_minutes
+                            .map(i64::from)
+                            .or(learned)
+                            .filter(|m| *m > task.focus_minutes)
+                            .map(|m| m - task.focus_minutes);
+                        d.workload += minutes.unwrap_or_default();
+                        d.unknown += i64::from(minutes.is_none());
+                        remaining.insert(task.id, minutes);
                         if d.brief.len() < 3 {
                             let blocked = p
                                 .prerequisite
@@ -555,6 +555,38 @@ impl Repository {
                                     .map(|v| format!(" · estimated {v} min from logged focus"))
                                     .unwrap_or_default()
                             ));
+                        }
+                    }
+                    let mut groups = BTreeMap::<String, HashSet<Uuid>>::new();
+                    for project in self.list::<ProjectEdit>("projects")? {
+                        groups
+                            .entry(format!("Project · {}", project.name))
+                            .or_default()
+                            .extend(project.tasks);
+                    }
+                    if prefs.goals_enabled {
+                        for links in self.list::<GoalLinks>("links")? {
+                            if let Some(goal) = self
+                                .rows
+                                .get(&format!("goals|{}", links.goal))
+                                .and_then(|v| v["title"].as_str())
+                            {
+                                groups
+                                    .entry(format!("Goal · {goal}"))
+                                    .or_default()
+                                    .extend(links.tasks);
+                            }
+                        }
+                    }
+                    for (label, ids) in groups {
+                        let mut minutes = 0;
+                        let mut missing = 0;
+                        for value in ids.iter().filter_map(|id| remaining.get(id)) {
+                            minutes += value.unwrap_or_default();
+                            missing += i64::from(value.is_none());
+                        }
+                        if minutes > 0 || missing > 0 {
+                            d.targets.push((label, minutes, missing));
                         }
                     }
                 }
