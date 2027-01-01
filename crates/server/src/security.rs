@@ -50,6 +50,35 @@ pub async fn security_headers(req: Request<Body>, next: Next) -> Response {
     res
 }
 
+pub fn production() -> bool {
+    std::env::var("APP_ENV").is_ok_and(|value| {
+        matches!(
+            value.trim().to_ascii_lowercase().as_str(),
+            "production" | "prod" | "staging"
+        )
+    })
+}
+
+pub fn secure_origin(value: &str) -> bool {
+    url::Url::parse(value)
+        .is_ok_and(|u| u.scheme() == "https" && u.origin().ascii_serialization() == value)
+}
+
+#[test]
+fn deployment_origins() {
+    assert!(secure_origin("https://example.org"));
+    for bad in [
+        "",
+        "http://example.org",
+        "https://user@example.org",
+        "https://example.org/path",
+        "https://example.org?x=1",
+        "null",
+    ] {
+        assert!(!secure_origin(bad));
+    }
+}
+
 /// Verify `Origin` header on state-changing `/api/*` requests to block cross-site request forgery.
 pub async fn csrf_origin_check(req: Request<Body>, next: Next) -> Response {
     let is_mutating = matches!(
@@ -64,8 +93,13 @@ pub async fn csrf_origin_check(req: Request<Body>, next: Next) -> Response {
             .get(header::ORIGIN)
             .and_then(|v| v.to_str().ok())
         {
-            let allowed = std::env::var("CORS_ALLOWED_ORIGINS")
-                .unwrap_or_else(|_| "http://127.0.0.1:3000,http://localhost:3000".to_string());
+            let allowed = std::env::var("CORS_ALLOWED_ORIGINS").unwrap_or_else(|_| {
+                if production() {
+                    String::new()
+                } else {
+                    "http://127.0.0.1:3000,http://localhost:3000".to_string()
+                }
+            });
             let app_url = std::env::var("APP_URL").unwrap_or_default();
 
             if !is_origin_allowed(origin, &allowed, &app_url) {

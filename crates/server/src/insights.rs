@@ -8,14 +8,15 @@ use yearcraft_shared::intelligence::{generate_recommendations, IntelligenceInput
 pub async fn worker(pool: PgPool) {
     loop {
         let delay = match refresh(&pool, None).await {
-            Ok(true) => 1,
-            Ok(false) => 60,
+            // Drain missed work one account at a time, yielding between claims.
+            Ok(true) => 100,
+            Ok(false) => 60_000,
             Err(_) => {
                 tracing::warn!("Intelligence refresh failed, retry scheduled");
-                30
+                30_000
             }
         };
-        tokio::time::sleep(std::time::Duration::from_secs(delay)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
     }
 }
 
@@ -98,6 +99,7 @@ async fn process(pool: &PgPool, id: Uuid, lease: Uuid, areas: &[String]) -> Resu
     .bind(id)
     .fetch_one(pool)
     .await?;
+    let _ = maintain_predictions(pool, id, lease, today).await;
     let recs = analyse(pool, id, today, areas).await?;
     sqlx::query_scalar("SELECT publish_insights($1,$2,$3,$4,$5)")
         .bind(id)
@@ -107,6 +109,152 @@ async fn process(pool: &PgPool, id: Uuid, lease: Uuid, areas: &[String]) -> Resu
         .bind(next)
         .fetch_one(pool)
         .await
+}
+
+/// Bounded prediction lifecycle maintenance: prune stale rows (>180d), remove predictions
+/// whose source savings goal was deleted, expire missed horizons (never fabricate late outcomes),
+/// compute real pace-based savings forecasts (never storing target as forecast), and guard all
+/// writes with the active job lease and current consent state.
+async fn maintain_predictions(
+    pool: &PgPool,
+    user_id: Uuid,
+    lease: Uuid,
+    today: NaiveDate,
+) -> Result<(), Error> {
+    sqlx::query(
+        "DELETE FROM intelligence_predictions
+         WHERE user_id = $1 AND issued_at < now() - interval '180 days'",
+    )
+    .bind(user_id)
+    .execute(pool)
+    .await?;
+
+    // Remove savings predictions if the source goal was deleted or target_date changed/removed.
+    sqlx::query(
+        "DELETE FROM intelligence_predictions p
+         WHERE p.user_id = $1
+           AND p.category = 'savings'
+           AND NOT EXISTS (
+               SELECT 1 FROM savings_goals g
+               WHERE g.user_id = $1 AND g.id::text = p.subject_key AND g.target_date = p.horizon_date
+           )",
+    )
+    .bind(user_id)
+    .execute(pool)
+    .await?;
+
+    // Mark any pending prediction whose horizon window passed without a timely snapshot as expired.
+    // Never fabricate a late outcome from whatever balance exists weeks later.
+    sqlx::query(
+        "UPDATE intelligence_predictions
+         SET status = 'expired'
+         WHERE user_id = $1
+           AND status = 'pending'
+           AND category = 'savings'
+           AND $2::date > horizon_date + 3",
+    )
+    .bind(user_id)
+    .bind(today)
+    .execute(pool)
+    .await?;
+
+    // Also expire generic pending rows more than 31 days past horizon.
+    sqlx::query(
+        "UPDATE intelligence_predictions
+         SET status = 'expired'
+         WHERE user_id = $1
+           AND status = 'pending'
+           AND horizon_date < $2::date - 31",
+    )
+    .bind(user_id)
+    .bind(today)
+    .execute(pool)
+    .await?;
+
+    // Record pace-based savings forecasts (`savings-pace-v1`) ONLY from real contribution history,
+    // guarded against concurrent lease loss or consent withdrawal. Target amount is stored strictly
+    // in `assumptions`, NEVER as `predicted_value`.
+    sqlx::query(
+        "WITH contrib AS (
+            SELECT goal_id,
+                   count(*)::int AS n,
+                   sum(amount) AS total_amt,
+                   min(recorded_at)::date AS first_day
+            FROM savings_entries
+            WHERE user_id = $1
+              AND recorded_at >= now() - interval '180 days'
+            GROUP BY goal_id
+         )
+         INSERT INTO intelligence_predictions
+         (user_id, category, subject_key, model_version, horizon_date, predicted_value, evidence_quality, assumptions)
+         SELECT $1,
+                'savings',
+                g.id::text,
+                'savings-pace-v1',
+                g.target_date,
+                round(
+                    g.current_amount
+                    + (c.total_amt / greatest((($2::date - c.first_day)::numeric / 30.0), 1.0))
+                      * greatest(((g.target_date - $2::date)::numeric / 30.0), 0.0),
+                    2
+                ),
+                CASE WHEN c.n >= 3 THEN 'limited_evidence' ELSE 'insufficient_data' END,
+                format(
+                    'Target: %s. Forecast = current balance (%s) + observed monthly contribution pace from %s recorded contribution(s) x remaining months. Assumes unchanged pace and no withdrawals.',
+                    g.target_amount, g.current_amount, c.n
+                )
+         FROM savings_goals g
+         JOIN contrib c ON c.goal_id = g.id
+         WHERE g.user_id = $1
+           AND g.target_date IS NOT NULL
+           AND g.target_date > $2::date
+           AND g.target_amount > 0
+           AND EXISTS (
+               SELECT 1 FROM intelligence_jobs j
+               WHERE j.user_id = $1 AND j.lease = $3::uuid AND j.retry_at > clock_timestamp()
+           )
+           AND EXISTS (
+               SELECT 1 FROM intelligence_prefs ip
+               WHERE ip.user_id = $1 AND ip.enabled AND ip.finance_enabled
+           )
+         ON CONFLICT (user_id, category, subject_key, horizon_date) DO NOTHING",
+    )
+    .bind(user_id)
+    .bind(today)
+    .bind(lease)
+    .execute(pool)
+    .await?;
+
+    // Evaluate savings forecasts strictly within the original horizon window (0..=+3 days).
+    sqlx::query(
+        "UPDATE intelligence_predictions p
+         SET actual_value = g.current_amount,
+             signed_error = p.predicted_value - g.current_amount,
+             evaluated_at = now(),
+             status = 'evaluated'
+         FROM savings_goals g
+         WHERE p.user_id = $1
+           AND g.user_id = $1
+           AND p.category = 'savings'
+           AND p.status = 'pending'
+           AND p.subject_key = g.id::text
+           AND $2::date BETWEEN p.horizon_date AND p.horizon_date + 3
+           AND EXISTS (
+               SELECT 1 FROM intelligence_jobs j
+               WHERE j.user_id = $1 AND j.lease = $3::uuid AND j.retry_at > clock_timestamp()
+           )
+           AND EXISTS (
+               SELECT 1 FROM intelligence_prefs ip
+               WHERE ip.user_id = $1 AND ip.enabled AND ip.finance_enabled
+           )",
+    )
+    .bind(user_id)
+    .bind(today)
+    .bind(lease)
+    .execute(pool)
+    .await?;
+
+    Ok(())
 }
 
 async fn analyse(
@@ -180,12 +328,71 @@ async fn analyse(
         .find(|r| r.category == yearcraft_shared::intelligence::InsightCategory::Wellness)
     {
         sleep.sources = sleep_ids;
+        let pairs = sqlx::query_as::<_,(Uuid,Uuid,Option<Decimal>,Option<Decimal>,i16,i16,i32,i32)>(
+            "SELECT a.id,b.id,a.sleep_hours,b.sleep_hours,a.water_glasses,b.water_glasses,a.steps,b.steps
+             FROM health_logs a JOIN health_logs b ON b.user_id=a.user_id AND b.logged_on=a.logged_on+7
+             WHERE a.user_id=$1 AND b.logged_on BETWEEN $2::date-6 AND $2")
+            .bind(user_id).bind(today).fetch_all(pool).await?;
+        let mut comparisons = Vec::new();
+        for (name, values) in [
+            (
+                "sleep hours",
+                pairs.iter().map(|p| (p.2, p.3)).collect::<Vec<_>>(),
+            ),
+            (
+                "water glasses",
+                pairs
+                    .iter()
+                    .map(|p| (Some(p.4.into()), Some(p.5.into())))
+                    .collect(),
+            ),
+            (
+                "steps",
+                pairs
+                    .iter()
+                    .map(|p| (Some(p.6.into()), Some(p.7.into())))
+                    .collect(),
+            ),
+        ] {
+            if let Some(summary) = paired_summary(name, &values) {
+                comparisons.push(summary);
+            }
+        }
+        if !comparisons.is_empty() {
+            sleep.supporting_data.push_str(&format!(" Matched weekdays, previous week to latest seven days (medians): {}. Zero or absent entries excluded because default zeros can be ambiguous. No causal inference.",comparisons.join(", ")));
+            sleep.sources.extend(pairs.iter().flat_map(|p| [p.0, p.1]));
+            sleep.sources.sort_unstable();
+            sleep.sources.dedup();
+        }
     }
     if prefs.finance_enabled {
-        rows.extend(crate::cash::alerts(
-            &crate::cash::book(pool, user_id).await?,
-            &currency,
-        ));
+        crate::cash::history_context(pool, user_id, today, &currency, &mut rows).await?;
+        let book = crate::cash::book(pool, user_id).await?;
+        let forecast = book.forecast(Decimal::ZERO);
+        let debt: Decimal = book.debts.iter().map(|d| d.outstanding).sum();
+        let money = |v| yearcraft_shared::format_money(v, &currency);
+        for r in rows
+            .iter_mut()
+            .filter(|r| r.key.starts_with("fin:deadline:"))
+        {
+            if forecast.opening.is_some() {
+                r.supporting_data.push_str(&format!(" The 30-day low after reserves and scheduled cash flows is {} before new savings.",money(forecast.low)));
+            } else {
+                r.supporting_data
+                    .push_str(" No account balance was recorded. Available cash is unknown.");
+            }
+            if debt > Decimal::ZERO {
+                r.supporting_data.push_str(&format!(" Outstanding principal is {}. Only separately scheduled payments enter the forecast.",money(debt)));
+            }
+            r.sources.extend(
+                book.accounts
+                    .iter()
+                    .map(|a| a.id)
+                    .chain(book.debts.iter().map(|d| d.id))
+                    .chain(book.rules.iter().map(|r| r.id)),
+            );
+        }
+        rows.extend(crate::cash::alerts(&book, &currency));
     }
     if prefs.scheduling_enabled {
         rows.extend(crate::schedule::suggestions(pool, user_id, today).await?);
@@ -202,6 +409,40 @@ async fn analyse(
         rows.extend(linked);
     }
     Ok(rows)
+}
+
+fn paired_summary(name: &str, values: &[(Option<Decimal>, Option<Decimal>)]) -> Option<String> {
+    let (mut a, mut b): (Vec<_>, Vec<_>) = values
+        .iter()
+        .filter_map(|&(a, b)| Some((a?, b?)))
+        .filter(|&(a, b)| a > Decimal::ZERO && b > Decimal::ZERO)
+        .unzip();
+    let n = a.len();
+    if !(5..=7).contains(&n) {
+        return None;
+    }
+    let median = |v: &mut Vec<Decimal>| {
+        v.sort();
+        (v[(n - 1) / 2] + v[n / 2]) / Decimal::from(2)
+    };
+    Some(format!(
+        "{name} {} to {} ({n} pairs)",
+        median(&mut a),
+        median(&mut b)
+    ))
+}
+
+#[test]
+fn matched_weeks_exclude_defaults_missing_and_outlier_influence() {
+    let pair = (Some(Decimal::from(6)), Some(Decimal::from(7)));
+    let mut days = vec![pair; 4];
+    days.extend([(None, pair.1), (Some(Decimal::ZERO), pair.1)]);
+    assert!(paired_summary("sleep", &days).is_none());
+    days.push((pair.0, Some(Decimal::from(20))));
+    assert_eq!(
+        paired_summary("sleep", &days).unwrap(),
+        "sleep 6 to 7 (5 pairs)"
+    );
 }
 
 pub async fn visible(pool: &PgPool, id: Uuid) -> Result<Vec<Recommendation>, Error> {
@@ -294,6 +535,21 @@ async fn queue_recovery() {
         .unwrap();
     let (a, b) = tokio::join!(refresh(&pool, Some(id)), refresh(&pool, Some(id)));
     assert_ne!(a.unwrap(), b.unwrap());
+    let checkpoint = "SELECT last_success_at FROM intelligence_jobs WHERE user_id=$1";
+    let published = sqlx::query_scalar::<_, DateTime<Utc>>(checkpoint)
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(!refresh(&pool, Some(id)).await.unwrap());
+    assert_eq!(
+        published,
+        sqlx::query_scalar::<_, DateTime<Utc>>(checkpoint)
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    );
     assert_eq!(
         sqlx::query_scalar::<_, i64>(
             "SELECT focus_minutes FROM period_reviews WHERE user_id=$1 AND period='week'"
@@ -310,6 +566,14 @@ async fn queue_recovery() {
         .bind(id).execute(&pool).await.unwrap();
     let (first, second) = tokio::join!(visible(&pool, id), visible(&pool, id));
     assert_eq!(first.unwrap().len(), 1);
+    assert!(
+        sqlx::query_scalar::<_, DateTime<Utc>>(checkpoint)
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+            > published
+    );
     assert_eq!(second.unwrap().len(), 1);
     let quiet = sqlx::query_scalar::<_, bool>(
         "SELECT planning_quiet(h,22,7) FROM unnest(ARRAY[0,6,7,21,22,23]) h ORDER BY h",
@@ -383,10 +647,86 @@ async fn queue_recovery() {
         0
     );
     assert_eq!(median(id).await.unwrap(), None);
+    sqlx::query("INSERT INTO tasks(user_id,title) SELECT $1,'Study' FROM generate_series(1,3)")
+        .bind(other)
+        .execute(&pool)
+        .await
+        .unwrap();
+    refresh(&pool, Some(other)).await.unwrap();
+    let stored = |owner| {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM effort_forecasts WHERE user_id=$1 AND predicted=35",
+        )
+        .bind(owner)
+        .fetch_one(&pool)
+    };
+    assert_eq!(stored(other).await.unwrap(), 3);
+    assert_eq!(stored(id).await.unwrap(), 0);
+    sqlx::query("UPDATE effort_forecasts SET issued_at=now()-interval '1 hour' WHERE user_id=$1")
+        .bind(other)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("WITH finished AS (UPDATE tasks SET completed=true,completed_at=now() WHERE user_id=$1 AND id IN (SELECT task_id FROM effort_forecasts WHERE user_id=$1) RETURNING id)
+    INSERT INTO focus_sessions(user_id,task_id,actual_minutes,started_at,ended_at) SELECT $1,id,40,now()-interval '40 minutes',now() FROM finished").bind(other).execute(&pool).await.unwrap();
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM effort_results WHERE user_id=$1 AND observed-predicted=5"
+        )
+        .bind(other)
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        3
+    );
+    let pace_goal=sqlx::query_scalar::<_,Uuid>("INSERT INTO goals(user_id,title,target_date) VALUES($1,'Weekly practice',current_date+30) RETURNING id")
+        .bind(other).fetch_one(&pool).await.unwrap();
+    sqlx::query("INSERT INTO tasks(user_id,title,goal_id,completed,completed_at,estimate_minutes)
+        SELECT $1,'Practice',$2,n>0,CASE WHEN n>0 THEN now()-(n*7-3)*interval '1 day' END,20 FROM generate_series(0,6) n")
+        .bind(other).bind(pace_goal).execute(&pool).await.unwrap();
+    let goals = db::list_goals(&pool, other).await.unwrap();
+    let prefs = db::get_intelligence_prefs(&pool, other).await.unwrap();
+    let today = crate::cash::day(&pool, other).await.unwrap();
+    let linked = || crate::schedule::linked(&pool, other, today, &goals, &prefs);
+    assert!(linked().await.unwrap().iter().any(|r| r
+        .supporting_data
+        .contains("six weeks of linked completions")));
+    // Completions 4,11,18,25,32,39 days ago. Only day 39 was within seven days of execution.
+    sqlx::query("INSERT INTO insights(user_id,rec_key,category,payload,valid_until,current_version,status,operation,result_id,executed_at)
+        SELECT user_id,'practice:'||id,'goal',jsonb_build_object('title','Practice'),now(),false,'accepted','task',id,now()-interval '41 days'
+        FROM tasks WHERE user_id=$1 AND goal_id=$2").bind(other).bind(pace_goal).execute(&pool).await.unwrap();
+    let rate = |d: yearcraft_shared::planning::DayPlan| {
+        d.outcomes
+            .into_iter()
+            .find(|s| s.starts_with("Recommendation follow-through"))
+    };
+    assert!(rate(crate::planning::day(&pool, other).await.unwrap())
+        .unwrap()
+        .contains("1 of 7"));
+    assert!(rate(crate::planning::day(&pool, id).await.unwrap()).is_none());
     crate::planning::change(&pool, other, PlanChange::Reset)
         .await
         .unwrap();
+    assert!(rate(crate::planning::day(&pool, other).await.unwrap()).is_none());
+    assert!(linked()
+        .await
+        .unwrap()
+        .iter()
+        .any(|r| r.supporting_data.contains("No pace estimate")));
+    sqlx::query("DELETE FROM tasks WHERE user_id=$1 AND goal_id=$2")
+        .bind(other)
+        .bind(pace_goal)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM goals WHERE user_id=$1 AND id=$2")
+        .bind(other)
+        .bind(pace_goal)
+        .execute(&pool)
+        .await
+        .unwrap();
     assert_eq!(median(other).await.unwrap(), None);
+    assert_eq!(stored(other).await.unwrap(), 0);
     assert!(crate::planning::patterns(&pool, other, plan.today)
         .await
         .unwrap()
@@ -572,12 +912,162 @@ async fn queue_recovery() {
         .await
         .unwrap()
         .is_empty());
+    let shared = Uuid::new_v4();
+    for owner in &ids {
+        sqlx::query("INSERT INTO private_notes(user_id,id,title,body,collection,pinned,favorite,archived) VALUES($1,$2,'Sample','Body','Test',false,false,false)").bind(owner).bind(shared).execute(&pool).await.unwrap();
+        crate::study::change(
+            &pool,
+            *owner,
+            yearcraft_shared::study::StudyChange::Log(yearcraft_shared::study::Entry {
+                id: shared,
+                title: "Sample".into(),
+                kind: "Exam".into(),
+                revision: 0,
+                stage: "Exam".into(),
+                note: String::new(),
+                goal_id: None,
+                project_id: None,
+                due: Some(chrono::Utc::now().date_naive()),
+                time: Some(chrono::NaiveTime::MIN),
+            }),
+        )
+        .await
+        .unwrap();
+    }
+    let remaining = |owner| {
+        sqlx::query_scalar::<_,i64>("SELECT (SELECT count(*) FROM private_notes WHERE user_id=$1 AND id=$2)+(SELECT count(*) FROM learning_records WHERE user_id=$1 AND id=$2)+(SELECT count(*) FROM learning_steps WHERE user_id=$1 AND record_id=$2)").bind(owner).bind(shared).fetch_one(&pool)
+    };
     for owner in ids {
+        assert_eq!(remaining(owner).await.unwrap(), 3);
         sqlx::query("DELETE FROM users WHERE id=$1")
             .bind(owner)
             .execute(&pool)
             .await
             .unwrap();
+        assert_eq!(remaining(owner).await.unwrap(), 0);
         assert!(!refresh(&pool, Some(owner)).await.unwrap());
     }
+}
+
+#[tokio::test]
+#[ignore]
+async fn savings_prediction_lease_consent_and_deletion() {
+    assert_eq!(std::env::var("YEARCRAFT_DISPOSABLE_DB").as_deref(), Ok("1"));
+    let pool = db::create_pool(&std::env::var("DATABASE_URL").unwrap(), 5)
+        .await
+        .unwrap();
+    db::run_migrations(&pool).await.unwrap();
+
+    let email = format!("pred-{}@example.com", Uuid::new_v4());
+    let user = db::create_user_with_preferences(&pool, &email, "test-hash", "Pred")
+        .await
+        .unwrap();
+    let uid = user.id;
+    let today = chrono::Utc::now().date_naive();
+    let target_date = today + chrono::Duration::days(60);
+
+    // Enable global + finance intelligence consent.
+    sqlx::query(
+        "INSERT INTO intelligence_prefs(user_id, enabled, finance_enabled)
+         VALUES($1, true, true)
+         ON CONFLICT (user_id) DO UPDATE SET enabled = true, finance_enabled = true",
+    )
+    .bind(uid)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // Seed savings goal (target = 80,000; current = 32,000) and one real contribution (10,000).
+    let goal = db::upsert_primary_savings_goal(
+        &pool,
+        uid,
+        "Laptop",
+        Decimal::from(80_000),
+        Some(Decimal::from(32_000)),
+        Some(target_date),
+        false,
+    )
+    .await
+    .unwrap();
+    let acct_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO cash_accounts(user_id, name, balance, reserve)
+         VALUES($1, 'Checking', 50000, 0)
+         RETURNING id",
+    )
+    .bind(uid)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO savings_entries(user_id, id, account_id, goal_id, amount)
+         VALUES($1, $2, $3, $4, 10000)",
+    )
+    .bind(uid)
+    .bind(Uuid::new_v4())
+    .bind(acct_id)
+    .bind(goal.id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // Create active lease.
+    let active_lease = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO intelligence_jobs(user_id, lease, retry_at)
+         VALUES($1, $2, now() + interval '45 seconds')
+         ON CONFLICT (user_id) DO UPDATE SET lease = $2, retry_at = now() + interval '45 seconds'",
+    )
+    .bind(uid)
+    .bind(active_lease)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // 1. Invalid lease MUST NOT insert any prediction.
+    maintain_predictions(&pool, uid, Uuid::new_v4(), today)
+        .await
+        .unwrap();
+    let count = |owner| {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM intelligence_predictions WHERE user_id = $1 AND category = 'savings'",
+        )
+        .bind(owner)
+        .fetch_one(&pool)
+    };
+    assert_eq!(count(uid).await.unwrap(), 0);
+
+    // 2. Active lease + consent + contribution persists a pace-based forecast (NOT target 80,000).
+    maintain_predictions(&pool, uid, active_lease, today)
+        .await
+        .unwrap();
+    let (model, predicted): (String, Decimal) = sqlx::query_as(
+        "SELECT model_version, predicted_value FROM intelligence_predictions
+         WHERE user_id = $1 AND category = 'savings'",
+    )
+    .bind(uid)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(model, "savings-pace-v1");
+    assert_ne!(predicted, Decimal::from(80_000));
+    assert_eq!(predicted, Decimal::from(52_000));
+
+    // 3. Consent withdrawal purges derived predictions and blocks re-insertion.
+    sqlx::query("UPDATE intelligence_prefs SET finance_enabled = false WHERE user_id = $1")
+        .bind(uid)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count(uid).await.unwrap(), 0);
+    maintain_predictions(&pool, uid, active_lease, today)
+        .await
+        .unwrap();
+    assert_eq!(count(uid).await.unwrap(), 0);
+
+    // 4. Deleting the user cascades cleanly.
+    sqlx::query("DELETE FROM users WHERE id = $1")
+        .bind(uid)
+        .execute(&pool)
+        .await
+        .unwrap();
 }

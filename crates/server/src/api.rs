@@ -258,8 +258,17 @@ pub async fn create_task(
         Ok(t) => t,
         Err(e) => return json_error(StatusCode::BAD_REQUEST, &e.to_string()),
     };
+    if let Some(rule) = req.recurrence.as_deref() {
+        if req.due_date.is_none() || !matches!(rule, "daily" | "weekly" | "month_end") {
+            return json_error(
+                StatusCode::BAD_REQUEST,
+                "Choose a repeat interval and first due date.",
+            );
+        }
+    }
     match yearcraft_db::create_task(
         pool,
+        req.recurrence.as_deref(),
         user_id,
         &title,
         req.notes.as_deref(),
@@ -327,10 +336,27 @@ pub async fn upsert_journal(
         Ok(u) => u,
         Err(r) => return r,
     };
-    match yearcraft_db::upsert_journal(pool, user_id, req.entry_date, &req.title, &req.content)
-        .await
+    if req.title.chars().count() > 200 || req.content.chars().count() > 50000 {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "Limit the title to 200 and journal text to 50,000 characters.",
+        );
+    }
+    match yearcraft_db::upsert_journal(
+        pool,
+        user_id,
+        req.entry_date,
+        &req.title,
+        &req.content,
+        req.previous,
+    )
+    .await
     {
         Ok(entry) => (StatusCode::OK, Json(entry)).into_response(),
+        Err(sqlx::Error::RowNotFound) => json_error(
+            StatusCode::CONFLICT,
+            "A different version is saved. Copy your draft before reloading.",
+        ),
         Err(_) => json_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed to save journal."),
     }
 }
@@ -402,8 +428,14 @@ pub async fn create_transaction(
         Ok(u) => u,
         Err(r) => return r,
     };
-    if req.amount <= rust_decimal::Decimal::ZERO {
-        return json_error(StatusCode::BAD_REQUEST, "Amount must be greater than zero.");
+    if req.amount <= rust_decimal::Decimal::ZERO
+        || req.amount.normalize().scale() > 2
+        || req.amount >= rust_decimal::Decimal::from(1_000_000_000_000_i64)
+    {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "Enter a positive amount under one trillion with up to two decimal places.",
+        );
     }
     let category = match validate_title(&req.category, 80) {
         Ok(c) => c,
@@ -527,8 +559,36 @@ pub async fn toggle_habit(
         Ok(u) => u,
         Err(r) => return r,
     };
-    match yearcraft_db::toggle_habit_log(pool, user_id, habit_id, req.logged_on, req.completed)
-        .await
+    if req.skipped && req.completed {
+        return json_error(StatusCode::BAD_REQUEST, "Choose completed or skipped.");
+    }
+    if let Some(value) = req.quantity {
+        if req.skipped || req.completed || !(0..=1_000_000).contains(&value) {
+            return json_error(
+                StatusCode::BAD_REQUEST,
+                "Enter a daily total from 0 to 1000000.",
+            );
+        }
+        return match sqlx::query("INSERT INTO habit_logs(user_id,habit_id,logged_on,completed,skipped,quantity,quantity_target,unit)
+ SELECT $1,$2,$3,$4>=h.quantity_target,false,$4,h.quantity_target,h.unit FROM habits h
+ WHERE h.user_id=$1 AND h.id=$2 AND h.active AND h.quantity_target=$5 AND h.unit=$6 FOR SHARE
+ ON CONFLICT(habit_id,logged_on) DO UPDATE SET quantity=EXCLUDED.quantity,quantity_target=EXCLUDED.quantity_target,unit=EXCLUDED.unit,completed=EXCLUDED.completed,skipped=false
+ WHERE habit_logs.user_id=$1 AND (habit_logs.quantity IS NULL OR habit_logs.unit=EXCLUDED.unit AND habit_logs.quantity_target=EXCLUDED.quantity_target)")
+ .bind(user_id).bind(habit_id).bind(req.logged_on).bind(value).bind(req.expected_target).bind(req.expected_unit).execute(pool).await{
+ Ok(r) if r.rows_affected()==1=>Json(json!({"ok":true})).into_response(),
+ Ok(_)=>json_error(StatusCode::CONFLICT,"Quantity target changed or unavailable. Reload before logging."),
+ Err(_)=>json_error(StatusCode::SERVICE_UNAVAILABLE,"Could not record this total.")
+ };
+    }
+    match yearcraft_db::toggle_habit_log(
+        pool,
+        user_id,
+        habit_id,
+        req.logged_on,
+        req.completed,
+        req.skipped,
+    )
+    .await
     {
         Ok(true) => (StatusCode::OK, Json(json!({ "ok": true }))).into_response(),
         Ok(false) => json_error(StatusCode::NOT_FOUND, "Habit not found."),
@@ -569,7 +629,10 @@ pub async fn list_moods(
         Ok(u) => u,
         Err(r) => return r,
     };
-    let year = q.year.unwrap_or(2027).clamp(2000, 2100);
+    let year = q
+        .year
+        .unwrap_or_else(|| chrono::Datelike::year(&Utc::now()))
+        .clamp(2000, 2100);
     match yearcraft_db::list_moods_for_year(pool, user_id, year).await {
         Ok(moods) => (StatusCode::OK, Json(moods)).into_response(),
         Err(_) => json_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed to load moods."),
@@ -633,15 +696,19 @@ pub async fn create_calendar_event(
     };
     let cat = req.category.unwrap_or_else(|| "general".into());
     let weeks = req.weeks.unwrap_or(1);
-    let times = req.start_time.zip(req.end_time);
+    let times = req.start_time.map(|start| (start, req.end_time));
+    let reminder = cat == "reminder";
     if !(1..=52).contains(&weeks)
-        || req.start_time.is_some() != req.end_time.is_some()
-        || times.is_some_and(|(a, b)| a == b)
-        || req.all_day == Some(false) && times.is_none()
+        || cat.trim().is_empty()
+        || cat.chars().count() > 80
+        || (reminder && (weeks != 1 || req.end_time.is_some()))
+        || (!reminder && req.start_time.is_some() != req.end_time.is_some())
+        || times.is_some_and(|(a, b)| Some(a) == b)
+        || req.all_day.is_some_and(|flag| flag != times.is_none())
     {
         return json_error(
             StatusCode::BAD_REQUEST,
-            "Set both times and choose 1 to 52 occurrences.",
+            "Events need both times or neither and 1–52 occurrences. Reminders take one optional start time.",
         );
     }
     match yearcraft_db::create_calendar_event(
@@ -699,6 +766,65 @@ pub async fn get_health_log(
         Err(_) => json_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "Failed to load health log.",
+        ),
+    }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EraseWellness {
+    owner: uuid::Uuid,
+    start: NaiveDate,
+    end: NaiveDate,
+    category: String,
+    confirmed: bool,
+}
+
+pub async fn erase_wellness(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<EraseWellness>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    if id != req.owner || !req.confirmed || req.start > req.end {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "Check the account, dates and confirmation.",
+        );
+    }
+    let sql=match req.category.as_str(){
+        "Daily health" => "DELETE FROM health_logs WHERE user_id=$1 AND logged_on BETWEEN $2 AND $3",
+        "Sleep" => "UPDATE health_logs SET sleep_hours=NULL,sleep_quality=NULL,updated_at=now() WHERE user_id=$1 AND logged_on BETWEEN $2 AND $3 AND (sleep_hours IS NOT NULL OR sleep_quality IS NOT NULL)",
+        "Mood" => "DELETE FROM daily_moods WHERE user_id=$1 AND logged_on BETWEEN $2 AND $3",
+        "Workouts" => "DELETE FROM workouts WHERE user_id=$1 AND logged_on BETWEEN $2 AND $3",
+        "Meals" => "DELETE FROM meals WHERE user_id=$1 AND logged_on BETWEEN $2 AND $3",
+        "Reminder history" => "DELETE FROM wellness_reminder_events w USING user_preferences p LEFT JOIN user_environment_prefs e ON e.user_id=p.user_id WHERE w.user_id=$1 AND p.user_id=$1 AND (w.created_at AT TIME ZONE coalesce(e.timezone,p.timezone,'UTC'))::date BETWEEN $2 AND $3",
+        _=>return json_error(StatusCode::BAD_REQUEST,"Choose a wellness category.")
+    };
+    let result:Result<u64,sqlx::Error>=async{
+        let mut tx=pool.begin().await?;
+        let count=sqlx::query(sql).bind(id).bind(req.start).bind(req.end).execute(&mut *tx).await?.rows_affected();
+        if count>0 && matches!(req.category.as_str(),"Sleep"|"Daily health"){
+            // Source triggers fence workers and clear the snapshot. Notices cascade from insights.
+            sqlx::query("DELETE FROM insights WHERE user_id=$1 AND category='wellness'").bind(id).execute(&mut *tx).await?;
+            sqlx::query("DELETE FROM recommendation_feedback WHERE user_id=$1 AND rec_key LIKE 'wellness:%'").bind(id).execute(&mut *tx).await?;
+            sqlx::query("UPDATE period_reviews SET details=details-'Average sleep hours' WHERE user_id=$1 AND starts_on<=$3 AND ends_before>$2").bind(id).bind(req.start).bind(req.end).execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+        Ok(count)
+    }.await;
+    match result {
+        Ok(n) => Json(n).into_response(),
+        Err(_) => json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Could not confirm deletion. Check your history before retrying.",
         ),
     }
 }
@@ -1742,6 +1868,7 @@ pub async fn update_locale_prefs(
             Json(json!({ "currency": code, "planning_year": req.planning_year.clamp(2024, 2035) })),
         )
             .into_response(),
+        Err(sqlx::Error::RowNotFound)=>json_error(StatusCode::CONFLICT,"Currency cannot change while financial records exist. YearCraft does not convert balances."),
         Err(_) => json_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "Failed to save locale preferences.",
@@ -1759,9 +1886,12 @@ pub async fn export_finances_csv(State(state): State<AppState>, headers: HeaderM
         Ok(u) => u,
         Err(r) => return r,
     };
-    let (currency, _) = yearcraft_db::get_user_locale_prefs(pool, user_id)
-        .await
-        .unwrap_or_else(|_| ("INR".to_string(), 2027));
+    let Ok((currency, _)) = yearcraft_db::get_user_locale_prefs(pool, user_id).await else {
+        return json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Currency unavailable. Retry export later.",
+        );
+    };
     match yearcraft_db::list_transactions(pool, user_id).await {
         Ok(txs) => {
             let mut csv = String::from("date,type,category,amount,currency,description\n");
@@ -1808,54 +1938,84 @@ pub async fn export_account_data(State(state): State<AppState>, headers: HeaderM
         Ok(u) => u,
         Err(r) => return r,
     };
-    let prefs = yearcraft_db::get_preferences(pool, user_id)
-        .await
-        .ok()
-        .flatten();
-    let tasks = yearcraft_db::list_tasks(pool, user_id, None)
-        .await
-        .unwrap_or_default();
-    let habits = yearcraft_db::list_habits(pool, user_id, Utc::now().date_naive())
-        .await
-        .unwrap_or_default();
-    let goals = yearcraft_db::list_goals(pool, user_id)
-        .await
-        .unwrap_or_default();
-    let events = yearcraft_db::list_calendar_events(pool, user_id)
-        .await
-        .unwrap_or_default();
-    let transactions = yearcraft_db::list_transactions(pool, user_id)
-        .await
-        .unwrap_or_default();
-    let workouts = yearcraft_db::list_workouts(pool, user_id)
-        .await
-        .unwrap_or_default();
-    let meals = yearcraft_db::list_meals(pool, user_id)
-        .await
-        .unwrap_or_default();
-    let content = yearcraft_db::list_content_items(pool, user_id)
-        .await
-        .unwrap_or_default();
-    let vision = yearcraft_db::list_vision_items(pool, user_id)
-        .await
-        .unwrap_or_default();
-    let resets = yearcraft_db::list_monthly_resets(pool, user_id)
-        .await
-        .unwrap_or_default();
+    let Ok((
+        prefs,
+        tasks,
+        habits,
+        goals,
+        events,
+        transactions,
+        workouts,
+        meals,
+        content,
+        vision,
+        resets,
+    )) = (async {
+        let prefs = yearcraft_db::get_preferences(pool, user_id).await?;
+        let tasks = yearcraft_db::list_tasks(pool, user_id, None).await?;
+        let habits = yearcraft_db::list_habits(pool, user_id, Utc::now().date_naive()).await?;
+        let goals = yearcraft_db::list_goals(pool, user_id).await?;
+        let events = yearcraft_db::list_calendar_events(pool, user_id).await?;
+        let transactions = yearcraft_db::list_transactions(pool, user_id).await?;
+        let workouts = yearcraft_db::list_workouts(pool, user_id).await?;
+        let meals = yearcraft_db::list_meals(pool, user_id).await?;
+        let content = yearcraft_db::list_content_items(pool, user_id).await?;
+        let vision = yearcraft_db::list_vision_items(pool, user_id).await?;
+        let resets = yearcraft_db::list_monthly_resets(pool, user_id).await?;
+        Ok::<_, sqlx::Error>((
+            prefs,
+            tasks,
+            habits,
+            goals,
+            events,
+            transactions,
+            workouts,
+            meals,
+            content,
+            vision,
+            resets,
+        ))
+    })
+    .await
+    else {
+        return json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Could not read the full account. Retry export later.",
+        );
+    };
 
     let intelligence = match sqlx::query_scalar::<_, serde_json::Value>(
         "SELECT jsonb_build_object(
         'books',(SELECT jsonb_agg(b) FROM reading_books b WHERE user_id=$1),
         'balance',(SELECT jsonb_agg(b) FROM balance_weeks b WHERE user_id=$1),
         'appearance',(SELECT to_jsonb(p) FROM user_environment_prefs p WHERE user_id=$1),
+        'note_history',(SELECT jsonb_agg(n.previous) FROM private_note_history n WHERE user_id=$1),
+        'private_notes',(SELECT jsonb_agg(n) FROM private_notes n WHERE user_id=$1),
+        'health_logs',(SELECT jsonb_agg(h) FROM health_logs h WHERE user_id=$1),
+        'daily_moods',(SELECT jsonb_agg(m) FROM daily_moods m WHERE user_id=$1),
+        'personal_targets',(SELECT to_jsonb(t) FROM user_personal_targets t WHERE user_id=$1),
+        'custom_targets',(SELECT to_jsonb(t) FROM user_custom_targets t WHERE user_id=$1),
+        'wellness_preferences',(SELECT to_jsonb(w) FROM wellness_prefs w WHERE user_id=$1),
+        'wellness_reminders',(SELECT jsonb_agg(w) FROM wellness_reminder_events w WHERE user_id=$1),
+        'journal_entries',(SELECT jsonb_agg(j) FROM journal_entries j WHERE user_id=$1),
+        'journal_versions',(SELECT jsonb_agg(j) FROM journal_versions j WHERE user_id=$1),
+        'learning_records',(SELECT jsonb_agg(r) FROM learning_records r WHERE user_id=$1),
+        'learning_steps',(SELECT jsonb_agg(s) FROM learning_steps s WHERE user_id=$1),
+        'study',(SELECT jsonb_agg(jsonb_build_object('task',id,'course',course_id,'stage',study_stage,'until',study_until,'closed',study_closed,'previous',follows_task,'recall',recall)) FROM tasks WHERE user_id=$1 AND study_stage IS NOT NULL),
+        'habit_history',(SELECT jsonb_agg(l) FROM habit_logs l WHERE user_id=$1),
+        'task_templates',(SELECT jsonb_agg(t) FROM task_templates t WHERE user_id=$1),
+        'hidden_home',(SELECT hidden_home FROM user_preferences WHERE user_id=$1),
+        'effort_forecasts',(SELECT jsonb_agg(e) FROM effort_forecasts e WHERE user_id=$1),
         'planning_preferences',(SELECT to_jsonb(a) FROM planning_preferences a WHERE user_id=$1),
         'notifications',(SELECT jsonb_agg(n) FROM planning_notices n WHERE user_id=$1),
         'accounts',(SELECT jsonb_agg(a) FROM cash_accounts a WHERE user_id=$1),
         'cash_rules',(SELECT jsonb_agg(r) FROM cash_rules r WHERE user_id=$1),
         'budgets',(SELECT jsonb_agg(b) FROM budgets b WHERE user_id=$1),
+         'debts',(SELECT jsonb_agg(d) FROM debts d WHERE user_id=$1),
+        'movements',(SELECT jsonb_agg(m) FROM cash_movements m WHERE user_id=$1),
         'contributions',(SELECT jsonb_agg(c) FROM savings_entries c WHERE user_id=$1),
         'hours',(SELECT to_jsonb(h) FROM work_hours h WHERE user_id=$1),
-        'plans',(SELECT jsonb_agg(jsonb_build_object('id',id,'estimate',estimate_minutes,'dependency',prerequisite,'goal_id',goal_id)) FROM tasks WHERE user_id=$1),
+        'plans',(SELECT jsonb_agg(jsonb_build_object('id',id,'estimate',estimate_minutes,'dependency',prerequisite,'goal_id',goal_id,'project_milestone',project_milestone)) FROM tasks WHERE user_id=$1),
         'projects',(SELECT jsonb_agg(p) FROM projects p WHERE user_id=$1),
         'project_tasks',(SELECT jsonb_agg(jsonb_build_object('task',id,'project',project_id)) FROM tasks WHERE user_id=$1 AND project_id IS NOT NULL),
         'goal_links',(SELECT jsonb_agg(jsonb_build_object('goal',id,'habit',habit_id,'savings',savings_id,'project',project)) FROM goals WHERE user_id=$1),
@@ -1894,12 +2054,13 @@ pub async fn export_account_data(State(state): State<AppState>, headers: HeaderM
         StatusCode::OK,
         [
             (header::CONTENT_TYPE, "application/json; charset=utf-8"),
+            (header::CACHE_CONTROL, "private, no-store"),
             (
                 header::CONTENT_DISPOSITION,
                 "attachment; filename=\"yearcraft-export.json\"",
             ),
         ],
-        serde_json::to_string_pretty(&payload).unwrap_or_default(),
+        payload.to_string(),
     )
         .into_response()
 }
@@ -2546,6 +2707,74 @@ pub async fn send_test_push(State(state): State<AppState>, headers: HeaderMap) -
     )
         .into_response()
 }
+pub async fn get_predictions(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let sql = "SELECT jsonb_build_object(
+        'summaries', coalesce((
+            SELECT jsonb_agg(s ORDER BY s.category, s.model_version)
+            FROM (
+                SELECT category,
+                       model_version,
+                       'currency' AS unit,
+                       count(*) FILTER (WHERE status = 'evaluated') AS evaluated_count,
+                       count(*) FILTER (WHERE status = 'pending') AS pending_count,
+                       count(*) FILTER (WHERE status = 'expired') AS expired_count,
+                       round(avg(abs(signed_error)) FILTER (WHERE status = 'evaluated'), 2) AS mae,
+                       round(sqrt(avg(signed_error * signed_error) FILTER (WHERE status = 'evaluated')), 2) AS rmse,
+                       round(avg(signed_error) FILTER (WHERE status = 'evaluated'), 2) AS bias,
+                       CASE WHEN count(*) FILTER (WHERE status = 'evaluated') < 3 THEN 'insufficient_data'
+                            ELSE 'limited_evidence' END AS evidence_quality
+                FROM intelligence_predictions
+                WHERE user_id = $1
+                GROUP BY category, model_version
+                UNION ALL
+                SELECT 'task_effort' AS category,
+                       e.model AS model_version,
+                       'minutes' AS unit,
+                       count(*) AS evaluated_count,
+                       (SELECT count(*) FROM effort_forecasts ef WHERE ef.user_id = $1) - count(*) AS pending_count,
+                       0::bigint AS expired_count,
+                       round(avg(abs(e.predicted - e.observed))::numeric, 2) AS mae,
+                       round(sqrt(avg(power((e.predicted - e.observed)::numeric, 2))), 2) AS rmse,
+                       round(avg(e.predicted - e.observed)::numeric, 2) AS bias,
+                       CASE WHEN count(*) < 3 THEN 'insufficient_data'
+                            ELSE 'limited_evidence' END AS evidence_quality
+                FROM effort_results e
+                WHERE e.user_id = $1
+                GROUP BY e.model
+            ) s
+        ), '[]'::jsonb),
+        'recent', coalesce((
+            SELECT jsonb_agg(r)
+            FROM (
+                SELECT category, subject_key, model_version, horizon_date,
+                       predicted_value, lower_bound, upper_bound,
+                       actual_value, signed_error, evidence_quality,
+                       assumptions, status
+                FROM intelligence_predictions
+                WHERE user_id = $1
+                ORDER BY issued_at DESC, horizon_date DESC
+                LIMIT 50
+            ) r
+        ), '[]'::jsonb)
+    )";
+    match sqlx::query_scalar::<_, serde_json::Value>(sql)
+        .bind(id)
+        .fetch_one(pool)
+        .await
+    {
+        Ok(data) => Json(data).into_response(),
+        Err(_) => json_error(StatusCode::SERVICE_UNAVAILABLE, "Predictions unavailable."),
+    }
+}
+
 pub async fn get_history(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let pool = match require_pool(&state) {
         Ok(p) => p,
@@ -2572,7 +2801,7 @@ pub async fn planning(State(state): State<AppState>, headers: HeaderMap) -> Resp
         Ok(u) => u,
         Err(r) => return r,
     };
-    match sqlx::query_scalar::<_,sqlx::types::Json<yearcraft_shared::PlanningData>>("SELECT jsonb_build_object('hours',(SELECT to_jsonb(h) FROM work_hours h WHERE user_id=$1),'tasks',coalesce((SELECT jsonb_agg(jsonb_build_object('id',id,'estimate_minutes',estimate_minutes,'prerequisite',prerequisite,'priority',priority,'due_date',due_date)) FROM tasks WHERE user_id=$1 AND NOT completed),'[]'))").bind(id).fetch_one(pool).await{
+    match sqlx::query_scalar::<_,sqlx::types::Json<yearcraft_shared::PlanningData>>("SELECT jsonb_build_object('templates',coalesce((SELECT jsonb_agg(jsonb_build_array(id,title) ORDER BY title) FROM task_templates WHERE user_id=$1),'[]'),'hours',(SELECT to_jsonb(h) FROM work_hours h WHERE user_id=$1),'tasks',coalesce((SELECT jsonb_agg(jsonb_build_object('id',id,'estimate_minutes',estimate_minutes,'prerequisite',prerequisite,'priority',priority,'due_date',due_date)) FROM tasks WHERE user_id=$1 AND NOT completed),'[]'))").bind(id).fetch_one(pool).await{
         Ok(v)=>Json(v.0).into_response(),Err(_)=>json_error(StatusCode::SERVICE_UNAVAILABLE,"Could not load planning details.")
     }
 }
@@ -2599,6 +2828,39 @@ pub async fn change_plan(
                 sqlx::query("INSERT INTO work_hours(user_id,starts,ends,weekdays,pause) VALUES($1,$2,$3,$4,$5) ON CONFLICT(user_id) DO UPDATE SET starts=$2,ends=$3,weekdays=$4,pause=$5").bind(id).bind(h.starts).bind(h.ends).bind(h.weekdays).bind(h.pause).execute(&mut *tx).await?;
             }
             Disable=>{sqlx::query("DELETE FROM work_hours WHERE user_id=$1").bind(id).execute(&mut *tx).await?;}
+            SaveTemplate(source)=>{
+              sqlx::query("INSERT INTO task_templates(user_id,title,notes,priority,category,tags,estimate_minutes)
+               SELECT user_id,title,notes,priority,category,tags,estimate_minutes FROM tasks WHERE user_id=$1 AND id=$2
+               ON CONFLICT(user_id,title) DO NOTHING RETURNING id").bind(id).bind(source).fetch_one(&mut *tx).await?;
+            }
+            UseTemplate(template)=>{
+              sqlx::query("INSERT INTO tasks(user_id,title,notes,priority,category,tags,estimate_minutes)
+               SELECT user_id,title,notes,priority,category,tags,estimate_minutes FROM task_templates WHERE user_id=$1 AND id=$2 RETURNING id").bind(id).bind(template).fetch_one(&mut *tx).await?;
+            }
+            DeleteTemplate(template)=>{
+              sqlx::query("DELETE FROM task_templates WHERE user_id=$1 AND id=$2 RETURNING id").bind(id).bind(template).fetch_one(&mut *tx).await?;
+            }
+            Organize{ids,edit} if (1..=100).contains(&ids.len())=>{
+              use yearcraft_shared::TaskEdit;
+              let updated=match edit {
+               TaskEdit::Parent(parent)=>sqlx::query("WITH RECURSIVE ancestors AS (
+                SELECT id,parent_id FROM tasks WHERE user_id=$1 AND id=$3
+                UNION SELECT t.id,t.parent_id FROM tasks t JOIN ancestors a ON t.id=a.parent_id WHERE t.user_id=$1)
+                UPDATE tasks SET parent_id=$3,updated_at=now() WHERE user_id=$1 AND id=ANY($2)
+                AND ($3 IS NULL OR EXISTS(SELECT FROM ancestors)) AND NOT EXISTS(SELECT FROM ancestors WHERE id=ANY($2))")
+                 .bind(id).bind(&ids).bind(parent).execute(&mut *tx).await?,
+               TaskEdit::Category(name) if name.chars().count()<=60=>sqlx::query("UPDATE tasks SET category=$3,updated_at=now() WHERE user_id=$1 AND id=ANY($2)").bind(id).bind(&ids).bind(name.trim()).execute(&mut *tx).await?,
+               TaskEdit::Tags(mut tags) if tags.len()<=12&&tags.iter().all(|s|!s.trim().is_empty()&&s.chars().count()<=32)=>{
+                 tags=tags.into_iter().map(|s|s.trim().to_lowercase()).collect();
+                 tags.sort();tags.dedup();
+                 sqlx::query("UPDATE tasks SET tags=$3,updated_at=now() WHERE user_id=$1 AND id=ANY($2)").bind(id).bind(&ids).bind(tags).execute(&mut *tx).await?
+               },
+               TaskEdit::Priority(value) if (0..=2).contains(&value)=>sqlx::query("UPDATE tasks SET priority=$3,updated_at=now() WHERE user_id=$1 AND id=ANY($2)").bind(id).bind(&ids).bind(value).execute(&mut *tx).await?,
+               TaskEdit::StopRepeating=>sqlx::query("UPDATE tasks SET recurrence=NULL,updated_at=now() WHERE user_id=$1 AND id=ANY($2) AND NOT completed").bind(id).bind(&ids).execute(&mut *tx).await?,
+               _=>return Err(sqlx::Error::RowNotFound),
+              };
+              if updated.rows_affected()!=ids.len() as u64{return Err(sqlx::Error::RowNotFound)}
+            }
             Task(t) if (0..=2).contains(&t.priority)&&t.estimate_minutes.is_none_or(|v|(1..=43200).contains(&v))=>{
                 sqlx::query("WITH RECURSIVE chain AS (SELECT id,prerequisite FROM tasks WHERE user_id=$1 AND id=$3
                   UNION SELECT t.id,t.prerequisite FROM tasks t JOIN chain ON chain.prerequisite=t.id WHERE t.user_id=$1)
@@ -2615,7 +2877,7 @@ pub async fn change_plan(
         Ok(()) => Json(json!({"ok":true})).into_response(),
         Err(sqlx::Error::RowNotFound) => json_error(
             StatusCode::BAD_REQUEST,
-            "Check availability, duration and dependencies. Circular dependencies are not allowed.",
+            "Check the selected records, values and dates. Circular dependencies or parent links are not allowed.",
         ),
         Err(_) => json_error(StatusCode::SERVICE_UNAVAILABLE, "Could not save this plan."),
     }
@@ -2713,7 +2975,7 @@ pub async fn change_cash(
         Ok(()) => Json(json!({"ok":true})).into_response(),
         Err(sqlx::Error::RowNotFound) => json_error(
             StatusCode::BAD_REQUEST,
-            "Check the amount, date, account reserve and selected goal.",
+            "Check the amount, date, account reserve, debt balance and destination.",
         ),
         Err(_) => json_error(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -2841,11 +3103,17 @@ pub async fn projects(State(state): State<AppState>, headers: HeaderMap) -> Resp
         let projects = sqlx::query_scalar::<_, sqlx::types::Json<yearcraft_shared::Project>>(
             "SELECT jsonb_build_object(
  'id',p.id,'name',p.name,'revision',p.revision,'archived',p.archived,
+ 'description',p.description,'deadline',p.deadline,'work',coalesce(counts.work,'[]'::jsonb),
  'goals',ARRAY(SELECT title FROM goals WHERE user_id=$1 AND project=p.name ORDER BY title),
  'tasks',ARRAY(SELECT id FROM tasks WHERE user_id=$1 AND project_id=p.id),
  'completed',counts.done,'total',counts.total)
- FROM projects p CROSS JOIN LATERAL (SELECT count(*) total,count(*) FILTER(WHERE t.completed) done
+ FROM projects p CROSS JOIN LATERAL (SELECT count(*) total,count(*) FILTER(WHERE t.completed) done,
+ jsonb_agg(jsonb_build_object('id',t.id,'title',t.title,'completed',t.completed,'blocked_by',b.title,
+ 'estimate',t.estimate_minutes,'due',t.due_date,'finished',t.completed_at,'milestone',coalesce(t.project_id=p.id AND t.project_milestone,false),
+ 'minutes',(SELECT coalesce(sum(actual_minutes),0) FROM focus_sessions WHERE user_id=$1 AND task_id=t.id AND mode<>'break' AND actual_minutes>0 AND ended_at BETWEEN started_at AND now()))
+ ORDER BY t.due_date NULLS LAST,t.title) work
  FROM tasks t LEFT JOIN goals g ON g.id=t.goal_id AND g.user_id=$1
+ LEFT JOIN tasks b ON b.user_id=$1 AND b.id=t.prerequisite AND NOT b.completed
  WHERE t.user_id=$1 AND (t.project_id=p.id OR g.project=p.name)) counts
  WHERE p.user_id=$1 ORDER BY p.archived,p.name",
         )
@@ -2887,18 +3155,27 @@ pub async fn save_project(
             "Enter a project name up to 80 characters.",
         );
     };
+    if edit.description.chars().count() > 2000
+        || edit.markers.len() > edit.tasks.len()
+        || edit.markers.iter().any(|id| !edit.tasks.contains(id))
+    {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "Check project details and milestone assignments.",
+        );
+    }
     if edit.tasks.len() > 500 {
         return json_error(StatusCode::BAD_REQUEST, "Select up to 500 tasks.");
     }
     let result:Result<(),sqlx::Error>=async{
  let mut tx=pool.begin().await?;
  let id:Uuid=if let Some(id)=edit.id{
- sqlx::query_scalar("UPDATE projects SET name=$3,archived=$4,revision=revision+1 WHERE user_id=$1 AND id=$2 AND revision=$5 RETURNING id").bind(user).bind(id).bind(name).bind(edit.archived).bind(edit.revision).fetch_one(&mut *tx).await?
+ sqlx::query_scalar("UPDATE projects SET name=$3,archived=$4,revision=revision+1,description=$6,deadline=$7 WHERE user_id=$1 AND id=$2 AND revision=$5 RETURNING id").bind(user).bind(id).bind(name).bind(edit.archived).bind(edit.revision).bind(edit.description).bind(edit.deadline).fetch_one(&mut *tx).await?
  }else{
- sqlx::query_scalar("INSERT INTO projects(user_id,name) VALUES($1,$2) RETURNING id").bind(user).bind(name).fetch_one(&mut *tx).await?
+ sqlx::query_scalar("INSERT INTO projects(user_id,name,description,deadline) VALUES($1,$2,$3,$4) RETURNING id").bind(user).bind(name).bind(edit.description).bind(edit.deadline).fetch_one(&mut *tx).await?
  };
  sqlx::query("UPDATE tasks SET project_id=NULL WHERE user_id=$1 AND project_id=$2 AND NOT(id=ANY($3))").bind(user).bind(id).bind(&edit.tasks).execute(&mut *tx).await?;
- let n=sqlx::query("UPDATE tasks SET project_id=$2 WHERE user_id=$1 AND id=ANY($3) AND (project_id IS NULL OR project_id=$2)").bind(user).bind(id).bind(&edit.tasks).execute(&mut *tx).await?.rows_affected();
+ let n=sqlx::query("UPDATE tasks SET project_id=$2,project_milestone=(id=ANY($4)) WHERE user_id=$1 AND id=ANY($3) AND (project_id IS NULL OR project_id=$2)").bind(user).bind(id).bind(&edit.tasks).bind(&edit.markers).execute(&mut *tx).await?.rows_affected();
  if n!=edit.tasks.len() as u64{return Err(sqlx::Error::RowNotFound)}
  tx.commit().await
  }.await;
@@ -3019,4 +3296,576 @@ pub async fn save_balance(
     match sqlx::query_scalar::<_,sqlx::types::Json<yearcraft_shared::BalanceWeek>>("INSERT INTO balance_weeks AS b(user_id,week,ratings,intention)
 SELECT $1,$2,$3,$4 WHERE $5::bigint=0 OR EXISTS(SELECT FROM balance_weeks WHERE user_id=$1 AND week=$2 AND revision=$5)
 ON CONFLICT(user_id,week) DO UPDATE SET ratings=$3,intention=$4,revision=b.revision+1 WHERE b.revision=$5 RETURNING to_jsonb(b)").bind(id).bind(monday).bind(b.ratings.as_slice()).bind(b.intention).bind(b.revision).fetch_optional(pool).await{Ok(Some(row))=>Json(row).into_response(),Ok(None)=>json_error(StatusCode::CONFLICT,"This entry changed. Reload before saving."),Err(_)=>json_error(StatusCode::SERVICE_UNAVAILABLE,"Save failed. Please retry.")}
+}
+
+pub async fn search_records(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<yearcraft_shared::SearchRequest>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let term = req.term.trim();
+    if term.is_empty()
+        || term.chars().count() > 100
+        || !yearcraft_shared::SearchRequest::AREAS.contains(&req.area.as_str())
+    {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "Choose an area and enter 1–100 characters.",
+        );
+    }
+    match sqlx::query_as::<_, (String, String, String, String)>(include_str!("search.sql"))
+        .bind(id)
+        .bind(req.area)
+        .bind(term)
+        .fetch_all(pool)
+        .await
+    {
+        Ok(rows) => (
+            [("Cache-Control", "private, no-store")],
+            Json(
+                rows.into_iter()
+                    .map(
+                        |(area, label, details, link)| yearcraft_shared::SearchResult {
+                            area,
+                            label,
+                            details,
+                            link,
+                        },
+                    )
+                    .collect::<Vec<_>>(),
+            ),
+        )
+            .into_response(),
+        Err(_) => json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Search unavailable. Please try again.",
+        ),
+    }
+}
+pub async fn calendar_file(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match yearcraft_db::list_calendar_events(pool, id).await {
+        Ok(rows) => (
+            [
+                ("Content-Type", "text/calendar; charset=utf-8"),
+                ("Content-Disposition", "attachment; filename=yearcraft.ics"),
+                ("Cache-Control", "private, no-store"),
+            ],
+            crate::ical::export(rows, Utc::now().naive_utc()),
+        )
+            .into_response(),
+        Err(_) => json_error(StatusCode::SERVICE_UNAVAILABLE, "Could not export events."),
+    }
+}
+
+pub async fn import_ledger(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<yearcraft_shared::ImportRequest>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, owner) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match crate::ledger::process(pool, owner, req).await {
+        Ok(rows) => ([("Cache-Control", "private, no-store")], Json(rows)).into_response(),
+        Err(e) => json_error(StatusCode::BAD_REQUEST, &e),
+    }
+}
+
+pub async fn plan_habit(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(habit): Path<Uuid>,
+    Json(plan): Json<yearcraft_shared::RoutinePlan>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let mut days = plan.weekdays.chars().collect::<Vec<_>>();
+    days.sort_unstable();
+    days.dedup();
+    if plan
+        .prompt_at
+        .is_some_and(|t| chrono::Timelike::second(&t) != 0 || chrono::Timelike::nanosecond(&t) != 0)
+        || plan.quantity_target.is_some() != plan.unit.is_some()
+        || plan
+            .quantity_target
+            .is_some_and(|v| !(1..=1_000_000).contains(&v))
+        || plan
+            .unit
+            .as_ref()
+            .is_some_and(|u| u.trim().is_empty() || u.chars().count() > 24)
+    {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "Provide a unit and a positive whole-number target up to 1000000, or clear both.",
+        );
+    }
+    if days.len() != plan.weekdays.len()
+        || !days.iter().all(|c| matches!(c, '1'..='7'))
+        || !(1..=days.len() as i16).contains(&plan.target)
+        || plan.routine.chars().count() > 60
+        || !(0..=999).contains(&plan.position)
+    {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "Use distinct weekdays from 1 to 7 and a target within the selected days.",
+        );
+    }
+    match sqlx::query("UPDATE habits SET weekdays=$3,routine=$4,sort_order=$5,target_per_week=$6,quantity_target=$7,unit=$8,prompt_at=$9 WHERE user_id=$1 AND id=$2 AND active")
+ .bind(id).bind(habit).bind(days.into_iter().collect::<String>()).bind(plan.routine.trim()).bind(plan.position).bind(plan.target).bind(plan.quantity_target).bind(plan.unit.as_deref().map(str::trim)).bind(plan.prompt_at).execute(pool).await{
+ Ok(res) if res.rows_affected()==1=>Json(json!({"ok":true})).into_response(),
+ Ok(_)=>json_error(StatusCode::NOT_FOUND,"Habit unavailable."),
+ Err(_)=>json_error(StatusCode::SERVICE_UNAVAILABLE,"Could not save routine.")
+ }
+}
+
+pub async fn journal_history(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<DateQuery>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, owner) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let Some(day) = q.date else {
+        return json_error(StatusCode::BAD_REQUEST, "Select a date.");
+    };
+    match sqlx::query_scalar::<_,sqlx::types::Json<yearcraft_shared::JournalEntry>>("SELECT to_jsonb(j) FROM journal_versions j WHERE user_id=$1 AND entry_date=$2 ORDER BY updated_at DESC LIMIT 10").bind(owner).bind(day).fetch_all(pool).await{
+ Ok(rows)=>([("Cache-Control","private, no-store")],Json(rows)).into_response(),
+ Err(_)=>json_error(StatusCode::SERVICE_UNAVAILABLE,"Could not load earlier versions.")
+ }
+}
+
+pub async fn link_vision(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(card): Path<Uuid>,
+    Json(link): Json<yearcraft_shared::VisionLink>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match sqlx::query("UPDATE vision_board_items SET goal_id=$3 WHERE user_id=$1 AND id=$2 AND goal_id IS NOT DISTINCT FROM $4::uuid
+ AND ($3::uuid IS NULL OR EXISTS(SELECT FROM goals WHERE user_id=$1 AND id=$3))")
+ .bind(id).bind(card).bind(link.goal).bind(link.previous).execute(pool).await{
+ Ok(r) if r.rows_affected()==1=>Json(json!({"ok":true})).into_response(),
+ Ok(_)=>json_error(StatusCode::CONFLICT,"The card or goal is unavailable or changed. Reload to check."),
+ Err(_)=>json_error(StatusCode::SERVICE_UNAVAILABLE,"Could not save goal link.")
+ }
+}
+
+pub async fn study_queue(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match crate::study::queue(pool, id).await {
+        Ok(data) => Json(data).into_response(),
+        Err(_) => json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Could not load study tasks.",
+        ),
+    }
+}
+pub async fn change_study(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<yearcraft_shared::study::StudyChange>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, id) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match crate::study::change(pool, id, input).await {
+        Ok(()) => Json(json!({"ok":true})).into_response(),
+        Err(sqlx::Error::RowNotFound) => json_error(
+            StatusCode::CONFLICT,
+            "Check the stage, dates, links and task completion. Reload if this record changed.",
+        ),
+        Err(_) => json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Could not save this study plan.",
+        ),
+    }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+pub enum CalendarFile {
+    Local(String),
+    Zoned { file: String, zone: String },
+}
+pub async fn import_calendar(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<CalendarFile>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, owner) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let (raw, zone) = match input {
+        CalendarFile::Local(file) => (file, String::new()),
+        CalendarFile::Zoned { file, zone } => (file, zone),
+    };
+    let events = match yearcraft_shared::calendar_import::parse_in(&raw, &zone) {
+        Ok(rows) => rows,
+        Err(msg) => return json_error(StatusCode::BAD_REQUEST, msg),
+    };
+    match crate::ical::save(pool, owner, events).await {
+        Ok(n) => Json(n).into_response(),
+        Err(_) => json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Import could not be confirmed. Retry the same file safely.",
+        ),
+    }
+}
+
+pub async fn notes(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, owner) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let Ok((goals, projects)) = tokio::try_join!(
+        sqlx::query_as("SELECT id,title FROM goals WHERE user_id=$1 ORDER BY title")
+            .bind(owner)
+            .fetch_all(pool),
+        sqlx::query_as("SELECT id,name FROM projects WHERE user_id=$1 ORDER BY name")
+            .bind(owner)
+            .fetch_all(pool)
+    ) else {
+        return json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Unable to load note links.",
+        );
+    };
+    match note_rows(pool, owner, "", None, None).await {
+        Ok(rows) => {
+            use sha2::{Digest, Sha256};
+            let Some(token) = headers
+                .get(header::COOKIE)
+                .and_then(|h| h.to_str().ok())
+                .and_then(extract_session_token)
+            else {
+                return json_error(StatusCode::UNAUTHORIZED, "Sign in again.");
+            };
+            // Distinct from both the random session token and its database lookup hash.
+            let key: [u8; 32] = Sha256::new()
+                .chain_update(b"yearcraft/note-draft/v1/")
+                .chain_update(token.as_bytes())
+                .finalize()
+                .into();
+            (
+                [("cache-control", "private, no-store")],
+                Json(yearcraft_shared::Notebook {
+                    owner,
+                    key,
+                    notes: rows,
+                    goals,
+                    projects,
+                }),
+            )
+                .into_response()
+        }
+        Err(_) => json_error(StatusCode::SERVICE_UNAVAILABLE, "Unable to load notes."),
+    }
+}
+pub async fn save_note(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json((expected, n)): Json<(Uuid, yearcraft_shared::Note)>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, owner) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    if owner != expected {
+        return json_error(
+            StatusCode::CONFLICT,
+            "Your account changed. Sign back in before saving.",
+        );
+    }
+    if n.title.trim().is_empty()
+        || n.title.chars().count() > 160
+        || n.collection.chars().count() > 60
+        || n.body.chars().count() > 20000
+        || n.revision < 0
+    {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "Provide a title up to 160 characters, collection up to 60 and note up to 20,000.",
+        );
+    }
+    let sql = if n.revision == 0 {
+        "INSERT INTO private_notes(user_id,id,title,body,collection,pinned,favorite,archived,revision,goal_id,project_id) SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9::bigint+1,$10,$11 WHERE ($10::uuid IS NULL OR EXISTS(SELECT FROM goals WHERE user_id=$1 AND id=$10)) AND ($11::uuid IS NULL OR EXISTS(SELECT FROM projects WHERE user_id=$1 AND id=$11)) ON CONFLICT DO NOTHING RETURNING revision"
+    } else {
+        "UPDATE private_notes SET title=$3,body=$4,collection=$5,pinned=$6,favorite=$7,archived=$8,goal_id=$10,project_id=$11,revision=revision+1,updated_at=now() WHERE user_id=$1 AND id=$2 AND revision=$9 AND ($10::uuid IS NULL OR EXISTS(SELECT FROM goals WHERE user_id=$1 AND id=$10)) AND ($11::uuid IS NULL OR EXISTS(SELECT FROM projects WHERE user_id=$1 AND id=$11)) RETURNING revision"
+    };
+    match sqlx::query_scalar::<_, i64>(sql)
+        .bind(owner)
+        .bind(n.id)
+        .bind(n.title.trim())
+        .bind(&n.body)
+        .bind(n.collection.trim())
+        .bind(n.pinned)
+        .bind(n.favorite)
+        .bind(n.archived)
+        .bind(n.revision)
+        .bind(n.goal_id)
+        .bind(n.project_id)
+        .fetch_optional(pool)
+        .await
+    {
+        Ok(Some(revision)) => Json(revision).into_response(),
+        Ok(None) => {
+            let current = sqlx::query_scalar::<_, sqlx::types::Json<yearcraft_shared::Note>>(
+                "SELECT to_jsonb(n) FROM private_notes n WHERE user_id=$1 AND id=$2",
+            )
+            .bind(owner)
+            .bind(n.id)
+            .fetch_optional(pool)
+            .await;
+            match current {
+                Ok(Some(row))
+                    if n.revision.checked_add(1) == Some(row.revision)
+                        && row.title == n.title.trim()
+                        && row.body == n.body
+                        && row.collection == n.collection.trim()
+                        && row.pinned == n.pinned
+                        && row.favorite == n.favorite
+                        && row.goal_id==n.goal_id && row.project_id==n.project_id && row.archived == n.archived =>
+                {
+                    Json(row.revision).into_response()
+                }
+                Err(_) => json_error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "Unable to verify this save. Retry later.",
+                ),
+                _ => json_error(
+                    StatusCode::CONFLICT,
+                    "The saved note or its links changed. Check links, save a separate copy or discard edits.",
+                ),
+            }
+        }
+        Err(_) => json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Could not confirm save. Check the saved version before retrying.",
+        ),
+    }
+}
+
+pub async fn configure_home(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(mut hidden): Json<Vec<String>>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, owner) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let names = yearcraft_shared::HOME_SECTIONS;
+    if hidden.len() > names.len() || hidden.iter().any(|s| !names.contains(&s.as_str())) {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "Choose only available Home sections.",
+        );
+    }
+    hidden.sort();
+    hidden.dedup();
+    match sqlx::query("UPDATE user_preferences SET hidden_home=$2,onboarding_completed=true,updated_at=now() WHERE user_id=$1 RETURNING user_id").bind(owner).bind(hidden).fetch_one(pool).await{
+ Ok(_)=>Json(json!({"ok":true})).into_response(),
+ Err(_)=>json_error(StatusCode::SERVICE_UNAVAILABLE,"Home settings could not be saved.")
+ }
+}
+
+async fn note_rows(
+    pool: &sqlx::PgPool,
+    owner: Uuid,
+    term: &str,
+    after: Option<Uuid>,
+    filter: Option<&str>,
+) -> Result<Vec<yearcraft_shared::Note>, sqlx::Error> {
+    Ok(sqlx::query_scalar::<_,sqlx::types::Json<yearcraft_shared::Note>>("SELECT to_jsonb(n)-'user_id' FROM private_notes n
+ WHERE n.user_id=$1 AND ($2::uuid IS NULL OR (n.pinned,n.updated_at,n.id)<(SELECT pinned,updated_at,id FROM private_notes WHERE user_id=$1 AND id=$2))
+ AND ($3='' OR strpos(lower(n.title),lower($3))>0 OR strpos(lower(n.collection),lower($3))>0 OR strpos(lower(n.body),lower($3))>0)
+ AND ($4::text IS NULL OR (n.archived=($4='Archive') AND ($4<>'Favorites' OR n.favorite)))
+ ORDER BY n.pinned DESC,n.updated_at DESC,n.id DESC LIMIT 25")
+ .bind(owner).bind(after).bind(term).bind(filter).fetch_all(pool).await?.into_iter().map(|r|r.0).collect())
+}
+pub async fn note_page(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json((expected, term, after, filter)): Json<(Uuid, String, Option<Uuid>, String)>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, owner) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    if expected != owner
+        || term.chars().count() > 200
+        || !matches!(filter.as_str(), "Active" | "Archive" | "Favorites")
+    {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "Reload notes and check your search.",
+        );
+    }
+    match note_rows(pool, owner, term.trim(), after, Some(&filter)).await {
+        Ok(rows) => ([("cache-control", "private, no-store")], Json(rows)).into_response(),
+        Err(_) => json_error(StatusCode::SERVICE_UNAVAILABLE, "Unable to load notes."),
+    }
+}
+pub async fn note_history(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, owner) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match sqlx::query_scalar::<_,sqlx::types::Json<yearcraft_shared::Note>>("SELECT previous FROM private_note_history WHERE user_id=$1 AND note_id=$2 ORDER BY revision DESC LIMIT 10").bind(owner).bind(id).fetch_all(pool).await{
+ Ok(rows)=>([("cache-control","private, no-store")],Json(rows)).into_response(),
+ Err(_)=>json_error(StatusCode::SERVICE_UNAVAILABLE,"Unable to load note history.")
+ }
+}
+
+pub async fn occasion(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(plan): Json<yearcraft_shared::occasions::Occasion>,
+) -> Response {
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, owner) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    if plan.owner != owner {
+        return json_error(StatusCode::CONFLICT, "Account changed. Reload first.");
+    }
+    let dates = match plan.preview() {
+        Ok(v) => v,
+        Err(e) => return json_error(StatusCode::BAD_REQUEST, e),
+    };
+    let result=async{
+ let mut tx=pool.begin().await?;
+ for (i,(date,due)) in dates.into_iter().enumerate(){
+ let title=format!("{} · {}",plan.kind,plan.title.trim());
+ let event=sqlx::query_scalar::<_,Uuid>("INSERT INTO calendar_events(user_id,title,event_date,category,all_day,import_uid)
+ VALUES($1,$2,$3,'reminder',true,$4) ON CONFLICT DO NOTHING RETURNING id").bind(owner).bind(&title).bind(date).bind(format!("urn:yearcraft:occasion:{}:{i}",plan.id)).fetch_one(&mut *tx).await?;
+ if plan.lead>0||!plan.checklist.is_empty(){
+ let parent=sqlx::query_scalar::<_,Uuid>("INSERT INTO tasks(user_id,title,category,due_date) VALUES($1,$2,$3,$4) RETURNING id").bind(owner).bind(format!("Prepare · {title}")).bind(&plan.kind).bind(due).fetch_one(&mut *tx).await?;
+ sqlx::query("UPDATE calendar_events SET task_id=$3 WHERE user_id=$1 AND id=$2").bind(owner).bind(event).bind(parent).execute(&mut *tx).await?;
+ sqlx::query("INSERT INTO tasks(user_id,title,category,due_date,parent_id) SELECT $1,item,$2,$3,$4 FROM unnest($5::text[]) item").bind(owner).bind(&plan.kind).bind(due).bind(parent).bind(&plan.checklist).execute(&mut *tx).await?;
+ }
+ }
+ tx.commit().await
+ }.await;
+    match result {
+        Ok(()) => Json(true).into_response(),
+        Err(sqlx::Error::RowNotFound) => json_error(
+            StatusCode::CONFLICT,
+            "This plan already exists. Check Calendar before adding another.",
+        ),
+        Err(_) => json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Could not confirm the plan. Check Calendar or retry.",
+        ),
+    }
+}
+
+pub async fn move_event(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json((before, after)): Json<(chrono::NaiveDate, chrono::NaiveDate)>,
+) -> Response {
+    use chrono::Datelike;
+    let pool = match require_pool(&state) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (_, owner) = match require_user(&headers, pool).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    if before == after || !(1..=9999).contains(&after.year()) {
+        return json_error(StatusCode::BAD_REQUEST, "Choose a different calendar date.");
+    }
+    match sqlx::query("UPDATE calendar_events SET event_date=$4,updated_at=now() WHERE user_id=$1 AND id=$2 AND event_date=$3 RETURNING id").bind(owner).bind(id).bind(before).bind(after).fetch_optional(pool).await{
+ Ok(Some(_))=>Json(true).into_response(),
+ Ok(None)=>json_error(StatusCode::CONFLICT,"Event changed or unavailable. Reload your calendar."),
+ Err(_)=>json_error(StatusCode::SERVICE_UNAVAILABLE,"Could not confirm this move. Reload to check.")
+ }
 }

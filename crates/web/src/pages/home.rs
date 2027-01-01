@@ -81,14 +81,20 @@ pub fn HomePage() -> impl IntoView {
     }
 
     let (snapshot, set_snapshot) = signal(Option::<DashboardSnapshot>::None);
+    let refresh = RwSignal::new(0_u32);
     Effect::new(move |_| {
-        if auth.user_id.get().is_some() {
+        let generation = refresh.get();
+        if let Some(owner) = auth.user_id.get() {
             api::spawn(async move {
                 if let Ok(snap) =
                     api::get_json::<DashboardSnapshot>(&format!("/api/dashboard?date={today}"))
                         .await
                 {
-                    set_snapshot.set(Some(snap));
+                    if auth.user_id.get_untracked() == Some(owner)
+                        && refresh.try_get_untracked() == Some(generation)
+                    {
+                        set_snapshot.set(Some(snap));
+                    }
                 }
             });
         } else {
@@ -200,34 +206,45 @@ pub fn HomePage() -> impl IntoView {
                 </div>
             </header>
 
+            <super::search::SearchRecords/>
+            <super::search::Capture refresh snapshot/>
             {move || match snapshot.get() {
                 None => view! {
                     <div class="yc-empty">"Loading your workspace overview..."</div>
                 }.into_any(),
                 Some(snap) => {
                     let cur = snap.currency.clone();
+                    let show=|name:&str|!snap.hidden_home.iter().any(|v|v==name);
                     let goal_sig = Signal::derive(move || snap.overall_goal_progress);
                     view! {
+                        <HomeSetup hidden=snap.hidden_home.clone() first=!snap.onboarding_completed refresh/>
                         <div class="yc-kpi-grid">
+                            {show("Tasks").then(||view!{
                             <a href=move || route_for("/Today") class="yc-card yc-card-tight" style="text-decoration:none;color:inherit">
                                 <div class="yc-eyebrow">"Tasks"</div>
                                 <div class="yc-kpi-value">{snap.open_tasks}</div>
                                 <div class="yc-subtle yc-num">{format!("{} completed today", snap.completed_tasks_today)}</div>
                             </a>
+                            })}
+                            {show("Habits").then(||view!{
                             <a href=move || route_for("/Today") class="yc-card yc-card-tight" style="text-decoration:none;color:inherit">
                                 <div class="yc-eyebrow">"Habits"</div>
                                 <div class="yc-kpi-value">{format!("{}/{}", snap.habits_done_today, snap.active_habits)}</div>
                                 <div class="yc-subtle">"checked off today"</div>
                             </a>
+                            })}
+                            {show("Finances").then(||view!{
                             <a href=move || route_for("/Finances") class="yc-card yc-card-tight" style="text-decoration:none;color:inherit">
                                 <div class="yc-eyebrow">{format!("Balance ({})", cur)}</div>
                                 <div class="yc-kpi-value">{format_money(snap.finance_summary.net_balance, &cur)}</div>
                                 <div class="yc-subtle yc-num">{format!("{} in · {} out", format_money(snap.finance_summary.total_income, &cur), format_money(snap.finance_summary.total_expenses, &cur))}</div>
                             </a>
+                            })}
                         </div>
 
                         <div class="yc-today-grid">
                             <div class="yc-stack" style="gap:18px">
+                                {show("Goals").then(||view!{
                                 <Card>
                                     <div class="yc-card-head">
                                         <h2>{format!("{} Goal Ascent", snap.planning_year)}</h2>
@@ -239,7 +256,9 @@ pub fn HomePage() -> impl IntoView {
                                         <a href=move || route_for("/Goals") class="yc-ed-row-link">"Manage goals →"</a>
                                     </div>
                                 </Card>
+                                })}
 
+                                {show("Calendar").then(||view!{
                                 <Card>
                                     <div class="yc-card-head">
                                         <h2>"Upcoming Schedule"</h2>
@@ -260,9 +279,11 @@ pub fn HomePage() -> impl IntoView {
                                         }.into_any()
                                     }}
                                 </Card>
+                                })}
                             </div>
 
                             <div class="yc-stack" style="gap:18px">
+                                {show("Wellness").then(||view!{
                                 <Card class="yc-card-tight">
                                     <div class="yc-row-between">
                                         <h3>"Wellness Today"</h3>
@@ -274,7 +295,9 @@ pub fn HomePage() -> impl IntoView {
                                         <div class="yc-row-between"><span class="yc-muted">"Sleep"</span><span class="yc-num" style="font-weight:600">{snap.sleep_hours_today.map(|h| format!("{h}h")).unwrap_or_else(|| "—".into())}</span></div>
                                     </div>
                                 </Card>
+                                })}
 
+                                {show("Journal").then(||view!{
                                 <Card class="yc-card-tight">
                                     <h3>"Today's Journal"</h3>
                                     <p class="yc-muted yc-mt-1" style="line-height:1.6">
@@ -284,10 +307,13 @@ pub fn HomePage() -> impl IntoView {
                                         <a href=move || route_for("/Today") class="yc-ed-row-link">"Write in Today →"</a>
                                     </div>
                                 </Card>
+                                })}
                             </div>
                         </div>
 
+                        {show("Insights").then(||view!{
                         <Insights full=false/>
+                        })}
                     }.into_any()
                 }
             }}
@@ -327,6 +353,7 @@ pub fn Insights(full: bool) -> impl IntoView {
     let auth = expect_context::<AuthState>();
     let (recommendations, set_recommendations) = signal(Vec::<Recommendation>::new());
     let history = RwSignal::new(History::default());
+    let predictions = RwSignal::new(Option::<serde_json::Value>::None);
     let reload = RwSignal::new(0u64);
     let essential = RwSignal::new(false);
     let state = RwSignal::new("Loading insights…");
@@ -585,6 +612,73 @@ pub fn Insights(full: bool) -> impl IntoView {
                             {r.milestones.map(|n| view! { <p class="yc-subtle yc-num">{format!("{n} milestones completed")}</p> })}
                         }).collect_view()}
                     </details>
+                    <details
+                        class="yc-mt-2"
+                        on:toggle=move |_| {
+                            if predictions.get_untracked().is_none() {
+                                api::spawn(async move {
+                                    if let Ok(data) = api::get_json::<serde_json::Value>("/api/intelligence/predictions").await {
+                                        predictions.set(Some(data));
+                                    }
+                                });
+                            }
+                        }
+                    >
+                        <summary>"Prediction accuracy & evidence"</summary>
+                        <p class="yc-subtle yc-mt-1">
+                            "Signed error = predicted − actual (positive means over-predicted). YearCraft never displays fabricated accuracy percentages."
+                        </p>
+                        {move || match predictions.get() {
+                            None => view! {
+                                <div class="yc-insights-status yc-mt-2">"Loading prediction records…"</div>
+                            }.into_any(),
+                            Some(data) => {
+                                let summaries = data
+                                    .get("summaries")
+                                    .and_then(|v| v.as_array())
+                                    .cloned()
+                                    .unwrap_or_default();
+                                if summaries.is_empty() {
+                                    return view! {
+                                        <div class="yc-insights-status yc-mt-2">
+                                            "Insufficient data — no matured predictions recorded yet."
+                                        </div>
+                                    }.into_any();
+                                }
+                                view! {
+                                    <div class="yc-stack yc-mt-2" style="gap:8px">
+                                        {summaries.into_iter().map(|s| {
+                                            let cat = s.get("category").and_then(|v| v.as_str()).unwrap_or("—").replace('_', " ");
+                                            let model = s.get("model_version").and_then(|v| v.as_str()).unwrap_or("—").to_string();
+                                            let unit = s.get("unit").and_then(|v| v.as_str()).unwrap_or("currency").to_string();
+                                            let eval_n = s.get("evaluated_count").and_then(|v| v.as_i64()).unwrap_or(0);
+                                            let pend_n = s.get("pending_count").and_then(|v| v.as_i64()).unwrap_or(0).max(0);
+                                            let exp_n = s.get("expired_count").and_then(|v| v.as_i64()).unwrap_or(0);
+                                            let ev = s.get("evidence_quality").and_then(|v| v.as_str()).unwrap_or("insufficient_data").replace('_', " ");
+                                            let mae = s.get("mae").map(|v| v.to_string()).filter(|x| x != "null").unwrap_or_else(|| "—".into());
+                                            let rmse = s.get("rmse").map(|v| v.to_string()).filter(|x| x != "null").unwrap_or_else(|| "—".into());
+                                            let bias = s.get("bias").map(|v| v.to_string()).filter(|x| x != "null").unwrap_or_else(|| "—".into());
+                                            let unit_lbl = if unit == "minutes" { " min" } else { "" };
+                                            view! {
+                                                <div class="yc-home-step">
+                                                    <div class="yc-row-between" style="flex-wrap:wrap;gap:8px">
+                                                        <strong style="text-transform:capitalize">{format!("{cat} ({unit})")}</strong>
+                                                        <div class="yc-row" style="gap:6px">
+                                                            <span class="yc-badge">{model}</span>
+                                                            <span class="yc-badge yc-badge-accent">{ev}</span>
+                                                        </div>
+                                                    </div>
+                                                    <div class="yc-subtle yc-num yc-mt-1">
+                                                        {format!("Evaluated: {eval_n} · Pending: {pend_n} · Expired: {exp_n} · MAE: {mae}{unit_lbl} · RMSE: {rmse}{unit_lbl} · Bias: {bias}{unit_lbl}")}
+                                                    </div>
+                                                </div>
+                                            }
+                                        }).collect_view()}
+                                    </div>
+                                }.into_any()
+                            }
+                        }}
+                    </details>
                     <h3 class="yc-mt-3">"Recent history"</h3>
                     <div class="yc-stack yc-mt-2" style="gap:8px">
                         <Show
@@ -631,4 +725,50 @@ fn insight_link(path: &str) -> String {
         }
         _ => path.to_owned(),
     }
+}
+
+#[component]
+fn HomeSetup(hidden: Vec<String>, first: bool, refresh: RwSignal<u32>) -> impl IntoView {
+    let auth = expect_context::<AuthState>();
+    let selected = RwSignal::new(hidden);
+    let saving = RwSignal::new(false);
+    let error = RwSignal::new(String::new());
+    let save = move |_| {
+        if saving.get_untracked() {
+            return;
+        }
+        let list = selected.get_untracked();
+        saving.set(true);
+        api::spawn(async move {
+            match api::send_json::<_, serde_json::Value>("PUT", "/api/dashboard", &list).await {
+                Ok(_) => {
+                    auth.hidden_modules.set(list);
+                    error.set("Home choices saved.".into());
+                    refresh.update(|n| *n += 1)
+                }
+                Err(e) => error.set(e),
+            }
+            saving.set(false);
+        })
+    };
+    view! {<details open=first>
+       <summary>"Set up Home"</summary>
+       <p>"Start anywhere. You can close this guide and return later."</p>
+       <ul>
+       <li><a href="/Goals.rs">"Set a goal or start a course"</a></li>
+       <li><a href="/Today.rs">"Choose working hours in Today"</a></li>
+       <li><a href="/Finances.rs">"Choose your ledger currency before recording money"</a></li>
+    <li><a href="/Settings.rs">"Check time zone and intelligence permissions"</a></li>
+       </ul>
+       <fieldset disabled=saving><legend>"Show on Home and in navigation"</legend>
+       {yearcraft_shared::HOME_SECTIONS.into_iter().map(|name|view!{
+       <label><input type="checkbox" prop:checked=move ||selected.with(|v|!v.iter().any(|s|s==name)) on:change=move |ev|{
+       let visible=event_target_checked(&ev);
+       selected.update(|list|{list.retain(|v|v!=name);if !visible{list.push(name.to_string())}})
+       }/>{name}</label>
+       }).collect_view()}
+       <p>"Matching navigation links and overview sections are hidden. Today remains available for tasks, habits and journal. Records, direct links and analysis permissions stay unchanged."</p>
+       <button type="button" class="yc-btn" on:click=save>"Save Home choices"</button>
+       </fieldset><p role="status">{error}</p>
+       </details>}
 }

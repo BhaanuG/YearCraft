@@ -21,14 +21,14 @@ use serde_json::json;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 use yearcraft_web::{shell, App};
 
-async fn wasm_bundle() -> impl IntoResponse {
+async fn wasm_bundle(pkg: std::path::PathBuf) -> impl IntoResponse {
     // `cargo-leptos` outputs `yearcraft-web.wasm`, while `HydrationScripts` requests `yearcraft-web_bg.wasm`.
     let candidates = [
-        std::path::PathBuf::from("target/site/pkg/yearcraft-web.wasm"),
-        std::path::PathBuf::from("target/site/pkg/yearcraft-web_bg.wasm"),
+        pkg.join("yearcraft-web_bg.wasm"),
+        pkg.join("yearcraft-web.wasm"),
     ];
     for path in candidates {
-        if let Ok(bytes) = std::fs::read(&path) {
+        if let Ok(bytes) = tokio::fs::read(&path).await {
             return (
                 axum::http::StatusCode::OK,
                 [
@@ -38,7 +38,7 @@ async fn wasm_bundle() -> impl IntoResponse {
                     ),
                     (
                         header::CACHE_CONTROL,
-                        HeaderValue::from_static("public, max-age=3600"),
+                        HeaderValue::from_static("public, no-cache"),
                     ),
                 ],
                 bytes,
@@ -239,6 +239,23 @@ async fn health_check(
     }))
 }
 
+async fn readiness(
+    axum::extract::State(state): axum::extract::State<AppState>,
+) -> axum::http::StatusCode {
+    let Some(pool) = state.pool else {
+        return axum::http::StatusCode::SERVICE_UNAVAILABLE;
+    };
+    match tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        sqlx::query("SELECT 1 FROM users LIMIT 0").execute(&pool),
+    )
+    .await
+    {
+        Ok(Ok(_)) => axum::http::StatusCode::NO_CONTENT,
+        _ => axum::http::StatusCode::SERVICE_UNAVAILABLE,
+    }
+}
+
 #[tokio::main]
 async fn main() {
     let _ = dotenvy::dotenv();
@@ -246,14 +263,35 @@ async fn main() {
     tracing_subscriber::registry()
         .with(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "info,yearcraft_server=debug,tower_http=debug".into()),
+                .unwrap_or_else(|_| "info,sqlx=warn,tower_http=warn".into()),
         )
-        .with(tracing_subscriber::fmt::layer())
+        .with(
+            tracing_subscriber::fmt::layer()
+                .json()
+                .with_current_span(false)
+                .with_span_list(false),
+        )
         .init();
 
-    let cookie_secure = std::env::var("COOKIE_SECURE")
-        .map(|v| v.eq_ignore_ascii_case("true"))
-        .unwrap_or(false);
+    let production = security::production();
+    if production {
+        assert!(
+            security::secure_origin(&std::env::var("APP_URL").unwrap_or_default()),
+            "APP_URL must be a canonical HTTPS origin"
+        );
+        if let Ok(origins) = std::env::var("CORS_ALLOWED_ORIGINS") {
+            assert!(
+                origins
+                    .split(',')
+                    .all(|s| security::secure_origin(s.trim())),
+                "Only canonical HTTPS origins are allowed"
+            );
+        }
+    }
+    let cookie_secure = production
+        || std::env::var("COOKIE_SECURE")
+            .map(|v| v.eq_ignore_ascii_case("true"))
+            .unwrap_or(false);
 
     let pool = match std::env::var("DATABASE_URL") {
         Ok(url) if !url.trim().is_empty() => {
@@ -278,6 +316,9 @@ async fn main() {
                     tracing::info!("PostgreSQL migrations verified.");
                 }
                 Err(err) => {
+                    if production {
+                        panic!("Migration database unavailable")
+                    }
                     tracing::warn!("Could not connect to PostgreSQL for migrations: {err}");
                 }
             }
@@ -299,6 +340,7 @@ async fn main() {
         }
     };
 
+    assert!(!production || pool.is_some(), "Runtime database required");
     if let Some(db) = pool.clone() {
         tokio::spawn(insights::worker(db.clone()));
         push::spawn_wellness_scheduler(db);
@@ -312,6 +354,7 @@ async fn main() {
     let api_router = Router::new()
         .route("/api/health", get(health_check))
         .route("/healthz", get(health_check))
+        .route("/readyz", get(readiness))
         .route("/api/auth/register", post(api::register))
         .route("/api/auth/login", post(api::login))
         .route("/api/auth/logout", post(api::logout))
@@ -349,6 +392,7 @@ async fn main() {
         .route("/api/environment/weather", get(api::get_weather))
         .route("/api/environment/geocode", get(api::geocode_city))
         .route("/api/intelligence/history", get(api::get_history))
+        .route("/api/intelligence/predictions", get(api::get_predictions))
         .route(
             "/api/intelligence/recommendations",
             get(api::get_recommendations),
@@ -370,12 +414,20 @@ async fn main() {
             get(api::list_focus_sessions).post(api::create_focus_session),
         )
         .route("/api/focus-sessions/:id", delete(api::delete_focus_session))
-        .route("/api/dashboard", get(api::dashboard))
+        .route(
+            "/api/dashboard",
+            get(api::dashboard).put(api::configure_home),
+        )
         .route("/api/account/export", get(api::export_account_data))
         .route("/api/account", delete(api::delete_account))
         .route("/api/cash", get(api::cash_book).put(api::change_cash))
         .route("/api/goal-links", get(api::goal_links).put(api::save_links))
+        .route("/api/study", get(api::study_queue).put(api::change_study))
         .route("/api/projects", get(api::projects).put(api::save_project))
+        .route("/api/search", post(api::search_records))
+        .route("/api/occasions", post(api::occasion))
+        .route("/api/calendar/export.ics", get(api::calendar_file))
+        .route("/api/calendar/import", post(api::import_calendar))
         .route("/api/books", get(api::books).put(api::save_book))
         .route("/api/balance", get(api::balance).put(api::save_balance))
         .route(
@@ -393,8 +445,15 @@ async fn main() {
             patch(api::update_task).delete(api::delete_task),
         )
         .route("/api/habits", get(api::list_habits).post(api::create_habit))
+        .route("/api/habits/:id/routine", put(api::plan_habit))
         .route("/api/habits/:id/toggle", put(api::toggle_habit))
         .route("/api/habits/:id", delete(api::delete_habit))
+        .route(
+            "/api/notes",
+            get(api::notes).put(api::save_note).post(api::note_page),
+        )
+        .route("/api/notes/:id/history", get(api::note_history))
+        .route("/api/journal/history", get(api::journal_history))
         .route("/api/mood", get(api::list_moods).put(api::upsert_mood))
         .route(
             "/api/journal",
@@ -406,13 +465,14 @@ async fn main() {
         )
         .route(
             "/api/calendar/events/:id",
-            delete(api::delete_calendar_event),
+            delete(api::delete_calendar_event).patch(api::move_event),
         )
         .route(
             "/api/health-logs",
             get(api::get_health_log).put(api::upsert_health_log),
         )
         .route("/api/health-logs/water", put(api::upsert_water))
+        .route("/api/wellness/erase", post(api::erase_wellness))
         .route(
             "/api/workouts",
             get(api::list_workouts).post(api::create_workout),
@@ -432,6 +492,7 @@ async fn main() {
             patch(api::toggle_milestone).delete(api::delete_milestone),
         )
         .route("/api/finances/summary", get(api::finance_summary))
+        .route("/api/finances/import", post(api::import_ledger))
         .route("/api/finances/export.csv", get(api::export_finances_csv))
         .route(
             "/api/finances/transactions",
@@ -457,7 +518,10 @@ async fn main() {
             "/api/vision-board",
             get(api::list_vision_items).post(api::create_vision_item),
         )
-        .route("/api/vision-board/:id", delete(api::delete_vision_item))
+        .route(
+            "/api/vision-board/:id",
+            delete(api::delete_vision_item).patch(api::link_vision),
+        )
         .route(
             "/api/monthly-resets",
             get(api::list_monthly_resets).put(api::upsert_monthly_reset),
@@ -502,6 +566,25 @@ async fn main() {
             }
         }
     }
+    if production {
+        if let Ok(root) = std::env::var("LEPTOS_SITE_ROOT") {
+            leptos_options.site_root = root.into();
+        }
+        let port = std::env::var("PORT")
+            .unwrap_or_else(|_| "3000".into())
+            .parse::<std::num::NonZeroU16>()
+            .expect("Invalid PORT");
+        leptos_options.site_addr = ([0, 0, 0, 0], port.get()).into();
+    }
+    let pkg = std::path::Path::new(&*leptos_options.site_root).join("pkg");
+    if production {
+        assert!(
+            pkg.join("yearcraft-web.js").is_file()
+                && (pkg.join("yearcraft-web_bg.wasm").is_file()
+                    || pkg.join("yearcraft-web.wasm").is_file()),
+            "Missing hydration artifacts"
+        );
+    }
     let addr = leptos_options.site_addr;
     let routes = generate_route_list(App);
 
@@ -514,7 +597,10 @@ async fn main() {
         .route("/favicon.svg", get(favicon))
         .route("/favicon.ico", get(favicon))
         .route("/pkg/yearcraft-web.css", get(stylesheet))
-        .route("/pkg/yearcraft-web_bg.wasm", get(wasm_bundle))
+        .route(
+            "/pkg/yearcraft-web_bg.wasm",
+            get(move || wasm_bundle(pkg.clone())),
+        )
         .merge(api_router)
         .leptos_routes(&leptos_options, routes, {
             let leptos_options = leptos_options.clone();
@@ -539,5 +625,8 @@ async fn main() {
 }
 mod cash;
 mod decision;
+mod ical;
+mod ledger;
 mod planning;
 mod schedule;
+mod study;

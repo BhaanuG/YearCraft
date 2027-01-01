@@ -141,6 +141,13 @@ fn nav_icon(name: &'static str) -> impl IntoView {
 pub fn Sidebar() -> impl IntoView {
     let auth = expect_context::<AuthState>();
 
+    let visible = move |label: &str| {
+        let name = if label == "Health" { "Wellness" } else { label };
+        auth.user_id.get().is_none()
+            || auth
+                .hidden_modules
+                .with(|hidden| !hidden.iter().any(|s| s == name))
+    };
     let daily = [
         ("/Home.rs", "Home", "home"),
         ("/Today.rs", "Today", "today"),
@@ -243,7 +250,7 @@ pub fn Sidebar() -> impl IntoView {
 
             <div class="yc-nav-group">
                 <div class="yc-nav-group-label">"Daily"</div>
-                {daily.into_iter().map(|(href, label, icon)| view! {
+                {move || daily.into_iter().filter(|(_,name,_)|visible(name)).map(|(href, label, icon)| view! {
                     <A href=move || make_href(href) attr:class="yc-nav-link">
                         {nav_icon(icon)}
                         <span>{label}</span>
@@ -253,7 +260,7 @@ pub fn Sidebar() -> impl IntoView {
 
             <div class="yc-nav-group">
                 <div class="yc-nav-group-label">"Growth"</div>
-                {growth.into_iter().map(|(href, label, icon)| view! {
+                {move || growth.into_iter().filter(|(_,name,_)|visible(name)).map(|(href, label, icon)| view! {
                     <A href=move || make_href(href) attr:class="yc-nav-link">
                         {nav_icon(icon)}
                         <span>{label}</span>
@@ -263,7 +270,7 @@ pub fn Sidebar() -> impl IntoView {
 
             <div class="yc-nav-group">
                 <div class="yc-nav-group-label">"Life & Studio"</div>
-                {studio.into_iter().map(|(href, label, icon)| view! {
+                {move || studio.into_iter().filter(|(_,name,_)|visible(name)).map(|(href, label, icon)| view! {
                     <A href=move || make_href(href) attr:class="yc-nav-link">
                         {nav_icon(icon)}
                         <span>{label}</span>
@@ -332,6 +339,10 @@ struct AuthOk {
 #[component]
 pub fn AuthModal() -> impl IntoView {
     let auth = expect_context::<AuthState>();
+    let close_button = NodeRef::<leptos::html::Button>::new();
+    let submit_button = NodeRef::<leptos::html::Button>::new();
+    let password_field = NodeRef::<leptos::html::Input>::new();
+    let email_field = NodeRef::<leptos::html::Input>::new();
     let navigate = StoredValue::new_local(leptos_router::hooks::use_navigate());
     let (is_register, set_is_register) = signal(false);
     let (email, set_email) = signal(String::new());
@@ -339,6 +350,58 @@ pub fn AuthModal() -> impl IntoView {
     let (display_name, set_display_name) = signal(String::new());
     let (error_msg, set_error_msg) = signal(Option::<String>::None);
     let (submitting, set_submitting) = signal(false);
+
+    #[cfg(feature = "hydrate")]
+    {
+        use wasm_bindgen::JsCast;
+        let mut opener: Option<web_sys::HtmlElement> = None;
+        Effect::new(move |_| {
+            if !auth.auth_modal_open.get() {
+                if let Some(el) = opener.take() {
+                    let _ = el.focus();
+                }
+                set_password.set(String::new());
+                set_error_msg.set(None);
+            } else if let Some(field) = email_field.get() {
+                if opener.is_none() {
+                    opener = document().active_element().and_then(|e| e.dyn_into().ok());
+                    let _ = field.focus();
+                }
+            }
+        });
+    }
+    let dialog_keys = move |ev: leptos::ev::KeyboardEvent| {
+        if ev.key() == "Escape" {
+            ev.prevent_default();
+            auth.auth_modal_open.set(false);
+        }
+        #[cfg(feature = "hydrate")]
+        if ev.key() == "Tab" {
+            let Some(active) = document().active_element() else {
+                return;
+            };
+            let Some(first) = close_button.get() else {
+                return;
+            };
+            let Some(last) = submit_button.get() else {
+                return;
+            };
+            let Some(password) = password_field.get() else {
+                return;
+            };
+            let busy = submitting.get_untracked();
+            if ev.shift_key() && active.is_same_node(Some(&first)) {
+                ev.prevent_default();
+                let _ = if busy { password.focus() } else { last.focus() };
+            } else if !ev.shift_key()
+                && (active.is_same_node(Some(&last))
+                    || (busy && active.is_same_node(Some(&password))))
+            {
+                ev.prevent_default();
+                let _ = first.focus();
+            }
+        }
+    };
 
     let on_submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
@@ -394,11 +457,11 @@ pub fn AuthModal() -> impl IntoView {
 
     view! {
         <Show when=move || auth.auth_modal_open.get()>
-            <div class="yc-modal-backdrop" role="dialog" aria-modal="true" aria-label="Account sign in">
+            <div class="yc-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="account-dialog-title" on:keydown=dialog_keys>
                 <div class="yc-modal-card">
                     <div class="yc-row-between">
-                        <h2 class="yc-serif">{move || if is_register.get() { "Create your space" } else { "Sign in to YearCraft" }}</h2>
-                        <button type="button" class="yc-icon-btn" aria-label="Close" on:click=move |_| auth.auth_modal_open.set(false)>"×"</button>
+                        <h2 id="account-dialog-title" class="yc-serif">{move || if is_register.get() { "Create your space" } else { "Sign in to YearCraft" }}</h2>
+                        <button node_ref=close_button type="button" class="yc-icon-btn" aria-label="Close" on:click=move |_| auth.auth_modal_open.set(false)>"×"</button>
                     </div>
                     <p class="yc-muted yc-mt-1">
                         {move || if is_register.get() {
@@ -413,14 +476,14 @@ pub fn AuthModal() -> impl IntoView {
                     </div>
                     <form class="yc-stack yc-mt-2" on:submit=on_submit>
                         <Show when=move || is_register.get()>
-                            <input type="text" class="yc-input" placeholder="Your name" prop:value=display_name on:input=move |ev| set_display_name.set(event_target_value(&ev))/>
+                            <input aria-label="Your name" autocomplete="name" type="text" class="yc-input" placeholder="Your name" prop:value=display_name on:input=move |ev| set_display_name.set(event_target_value(&ev))/>
                         </Show>
-                        <input type="email" class="yc-input" placeholder="Email address" required prop:value=email on:input=move |ev| set_email.set(event_target_value(&ev))/>
-                        <input type="password" class="yc-input" placeholder="Password (10+ characters)" required prop:value=password on:input=move |ev| set_password.set(event_target_value(&ev))/>
+                        <input node_ref=email_field aria-label="Email address" autocomplete="username" type="email" class="yc-input" placeholder="Email address" required prop:value=email on:input=move |ev| set_email.set(event_target_value(&ev))/>
+                        <input node_ref=password_field aria-label="Password" autocomplete=move ||if is_register.get(){"new-password"}else{"current-password"} type="password" class="yc-input" placeholder="Password (10+ characters)" required prop:value=password on:input=move |ev| set_password.set(event_target_value(&ev))/>
                         <Show when=move || error_msg.get().is_some()>
                             <div class="yc-error-box" role="alert">{move || error_msg.get().unwrap_or_default()}</div>
                         </Show>
-                        <button type="submit" class="yc-btn yc-btn-primary yc-btn-full" disabled=submitting>
+                        <button node_ref=submit_button type="submit" class="yc-btn yc-btn-primary yc-btn-full" disabled=submitting>
                             {move || if submitting.get() { "Please wait..." } else if is_register.get() { "Create account" } else { "Continue" }}
                         </button>
                     </form>
@@ -681,8 +744,18 @@ pub fn WellnessCompanion() -> impl IntoView {
                         if let Some(en) = s.get_item("yc_wellness_entrance").ok().flatten() {
                             set_entrance.set(en);
                         }
-                        set_custom_img.set(s.get_item("yc_wellness_custom_img").ok().flatten().filter(|v| !v.is_empty()));
-                        set_custom_path.set(s.get_item("yc_wellness_custom_path").ok().flatten().filter(|v| !v.is_empty()));
+                        set_custom_img.set(
+                            s.get_item("yc_wellness_custom_img")
+                                .ok()
+                                .flatten()
+                                .filter(|v| !v.is_empty()),
+                        );
+                        set_custom_path.set(
+                            s.get_item("yc_wellness_custom_path")
+                                .ok()
+                                .flatten()
+                                .filter(|v| !v.is_empty()),
+                        );
                         if let Some(m) = s.get_item("yc_wellness_3d").ok().flatten() {
                             set_motion_3d.set(m);
                         }
@@ -736,8 +809,18 @@ pub fn WellnessCompanion() -> impl IntoView {
                         if let Some(en) = s.get_item("yc_wellness_entrance").ok().flatten() {
                             set_entrance.set(en);
                         }
-                        set_custom_img.set(s.get_item("yc_wellness_custom_img").ok().flatten().filter(|v| !v.is_empty()));
-                        set_custom_path.set(s.get_item("yc_wellness_custom_path").ok().flatten().filter(|v| !v.is_empty()));
+                        set_custom_img.set(
+                            s.get_item("yc_wellness_custom_img")
+                                .ok()
+                                .flatten()
+                                .filter(|v| !v.is_empty()),
+                        );
+                        set_custom_path.set(
+                            s.get_item("yc_wellness_custom_path")
+                                .ok()
+                                .flatten()
+                                .filter(|v| !v.is_empty()),
+                        );
                         if let Some(m) = s.get_item("yc_wellness_3d").ok().flatten() {
                             set_motion_3d.set(m);
                         }

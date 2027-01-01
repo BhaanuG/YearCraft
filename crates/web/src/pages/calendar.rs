@@ -59,6 +59,38 @@ pub fn CalendarPage() -> impl IntoView {
             .unwrap_or(today)
     };
 
+    let range = RwSignal::new("Week".to_string());
+    let agenda = move || {
+        let day = selected_date();
+        let period = range.get();
+        let in_range = |d: NaiveDate| match period.as_str() {
+            "Day" => d == day,
+            "Week" => d.iso_week() == day.iso_week(),
+            "Month" => d.year() == day.year() && d.month() == day.month(),
+            "Year" => d.year() == day.year(),
+            _ => d >= day,
+        };
+        let mut rows = Vec::new();
+        for e in events.get().into_iter().filter(|e| in_range(e.event_date)) {
+            let time = e
+                .start_time
+                .map(|t| t.format("%H:%M").to_string())
+                .unwrap_or_else(|| "All day".into());
+            rows.push((e.event_date, e.start_time, format!("{time} · {}", e.title)));
+        }
+        for t in tasks.get().into_iter().filter(|t| !t.completed) {
+            if let Some(d) = t.due_date.filter(|d| in_range(*d)) {
+                rows.push((d, None, format!("Task · {}", t.title)))
+            }
+        }
+        for g in goals.get().into_iter().filter(|g| g.progress < 100) {
+            if let Some(d) = g.target_date.filter(|d| in_range(*d)) {
+                rows.push((d, None, format!("Goal · {}", g.title)))
+            }
+        }
+        rows.sort();
+        rows
+    };
     let start = RwSignal::new(String::new());
     let end = RwSignal::new(String::new());
     let weeks = RwSignal::new("1".to_owned());
@@ -77,6 +109,7 @@ pub fn CalendarPage() -> impl IntoView {
         if kind == "task" {
             api::spawn(async move {
                 let body = CreateTaskRequest {
+                    recurrence: None,
                     title: text,
                     notes: None,
                     priority: Some(1),
@@ -110,7 +143,7 @@ pub fn CalendarPage() -> impl IntoView {
                 weeks: Some(if kind == "reminder" { 1 } else { count }),
                 category: Some(category.into()),
                 color: None,
-                all_day: Some(times.0.is_none() && times.1.is_none()),
+                all_day: Some(times.0.is_none() && (kind == "reminder" || times.1.is_none())),
             };
             match api::send_json::<_, CalendarEvent>("POST", "/api/calendar/events", &body).await {
                 Ok(created) => {
@@ -155,6 +188,25 @@ pub fn CalendarPage() -> impl IntoView {
             </div>
         </header>
 
+        <details>
+        <summary>"Agenda"</summary>
+        <label>"Show from selected date"<select class="yc-select" on:change=move |ev|range.set(event_target_value(&ev))>
+        {["Day","Week","Month","Year","Upcoming"].into_iter().map(|name|view!{<option value=name selected=name=="Week">{name}</option>}).collect_view()}</select></label>
+        <p class="yc-subtle">"Choose an entry to open its day. Week runs Monday to Sunday."</p>
+        {move ||{
+          let entries=agenda();
+          if entries.is_empty(){return view!{<p>"No events or open deadlines in this period."</p>}.into_any()}
+          view!{<ul class="yc-list">{entries.into_iter().map(|(date,_,title)|view!{
+           <li><button class="yc-btn" on:click=move |_|{set_year.set(date.year());set_month.set(date.month());set_selected_day.set(date.day());}>{date.to_string()}" · "{title}</button></li>
+          }).collect_view()}</ul>}.into_any()
+        }}
+        </details>
+        <details>
+        <summary>"Export events"</summary>
+        <p>"Includes saved events and reminders. Times follow the importing calendar’s local clock. Task and goal deadlines stay in YearCraft."</p>
+        <a href="/api/calendar/export.ics" download="yearcraft.ics" rel="external">"Download calendar (.ics)"</a>
+        </details>
+        <CalendarImport set_events/>
         <div class="yc-cal-layout">
             <Card>
                 <div class="yc-cal-weekdays">
@@ -181,7 +233,7 @@ pub fn CalendarPage() -> impl IntoView {
                                     || goals.get().iter().any(|g| g.target_date == Some(cell_date));
                                 let cls = if is_sel { "yc-cal-day selected" } else if is_today { "yc-cal-day today" } else { "yc-cal-day" };
                                 view! {
-                                    <button type="button" class=cls on:click=move |_| set_selected_day.set(d)>
+                                    <button type="button" class=cls aria-label=cell_date.to_string() aria-pressed=(d==selected_day.get()).to_string() on:click=move |_| set_selected_day.set(d)>
                                         <span>{d}</span>
                                         {if has_ev { view! { <span class="yc-cal-pip"></span> }.into_any() } else { view! { <span></span> }.into_any() }}
                                     </button>
@@ -284,12 +336,13 @@ pub fn CalendarPage() -> impl IntoView {
                                         }}
                                         <span>{ev_item.start_time.zip(ev_item.end_time).map(|(a,b)|format!("{}–{}{} · ",a.format("%H:%M"),b.format("%H:%M"),if b<a{" (+1 day)"}else{""})).or_else(|| ev_item.start_time.map(|a| format!("{} · ", a.format("%H:%M"))))}{ev_item.title.clone()}</span>
                                     </div>
-                                    <button type="button" class="yc-icon-btn" on:click=move |_| {
+                                    <MoveEvent item=ev_item.clone() events set_events/>
+                                    <button type="button" class="yc-icon-btn" aria-label=format!("Delete {}",ev_item.title) on:click=move |_| {
                                         let eid = ev_item.id;
                                         api::spawn(async move {
                                             if api::send_empty("DELETE", &format!("/api/calendar/events/{eid}")).await.is_ok() {
                                                 set_events.update(|l| l.retain(|x| x.id != eid));
-                                            }
+                                            }else{auth.show_toast("Could not delete this event. Reload to check.")}
                                         });
                                     }>"×"</button>
                                 </li>
@@ -330,6 +383,13 @@ pub fn CalendarPage() -> impl IntoView {
                                                     )
                                                     .await
                                                     {
+                                                        if updated.recurrence.is_some() && updated.completed {
+                                                            match api::get_json::<Vec<TaskItem>>("/api/tasks").await{
+                                                              Ok(rows)=>set_tasks.set(rows),
+                                                              Err(e)=>auth.show_toast(e),
+                                                            }
+                                                            return;
+                                                        }
                                                         set_tasks.update(|l| {
                                                             if let Some(x) = l.iter_mut().find(|i| i.id == tid) {
                                                                 *x = updated;
@@ -373,4 +433,160 @@ pub fn CalendarPage() -> impl IntoView {
             </Card>
         </div>
     }
+}
+
+#[component]
+fn CalendarImport(set_events: WriteSignal<Vec<CalendarEvent>>) -> impl IntoView {
+    use yearcraft_shared::calendar_import::parse_in;
+    #[cfg(feature = "hydrate")]
+    let env = expect_context::<crate::environment::EnvironmentContext>();
+    let zone = RwSignal::new(String::new());
+    let source = RwSignal::new(String::new());
+    let message = RwSignal::new(String::new());
+    let busy = RwSignal::new(false);
+    let read = move |_ev: leptos::ev::Event| {
+        #[cfg(feature = "hydrate")]
+        {
+            use wasm_bindgen::JsCast;
+            source.set(String::new());
+            message.set(String::new());
+            let Some(file) = _ev
+                .target()
+                .and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok())
+                .and_then(|i| i.files())
+                .and_then(|f| f.get(0))
+            else {
+                return;
+            };
+            if file.size() > 262144.0 {
+                message.set("Choose a file up to 256 KiB.".into());
+                return;
+            }
+            busy.set(true);
+            wasm_bindgen_futures::spawn_local(async move {
+                match wasm_bindgen_futures::JsFuture::from(file.text())
+                    .await
+                    .ok()
+                    .and_then(|v| v.as_string())
+                {
+                    Some(s) if !s.is_empty() && !s.contains('�') => {
+                        if zone.get_untracked().is_empty() {
+                            zone.set(env.prefs.get_untracked().timezone)
+                        }
+                        source.set(s)
+                    }
+                    _ => message.set("Cannot read this file. Choose a UTF-8 calendar.".into()),
+                }
+                busy.set(false)
+            });
+        }
+    };
+    let save = move |_| {
+        if busy.get_untracked() {
+            return;
+        }
+        busy.set(true);
+        let raw = serde_json::json!({"file":source.get_untracked(),"zone":zone.get_untracked()});
+        api::spawn(async move {
+            match api::send_json::<_, u64>("POST", "/api/calendar/import", &raw).await {
+                Ok(n) => {
+                    source.set(String::new());
+                    match api::get_json::<Vec<CalendarEvent>>("/api/calendar/events").await {
+                        Ok(list) => {
+                            set_events.set(list);
+                            message.set(format!("Events added: {n}. Existing IDs were skipped."))
+                        }
+                        Err(_) => message.set(format!(
+                            "Events added: {n}. Reload to refresh your calendar."
+                        )),
+                    }
+                }
+                Err(e) => message.set(e),
+            }
+            busy.set(false)
+        });
+    };
+    view! {<details><summary>"Import calendar (.ics)"</summary>
+    <p>"Choose up to 200 single-day dates or local events under 24 hours. Daily or weekly repeats require COUNT and become separate events. UTC and IANA times convert once to the zone below. Local times stay unchanged. Alarms and embedded zone definitions are unsupported. Review before saving. Existing event IDs are skipped."</p>
+    <label>"Convert to time zone"<input class="yc-input" disabled=busy placeholder="Asia/Kolkata" bind:value=zone/></label>
+    <label>"Calendar file"<input type="file" accept=".ics,text/calendar" disabled=busy on:change=read/></label>
+    <p role="status">{message}</p>
+    {move ||source.with(|s|{
+    if s.is_empty(){return ().into_any()}
+    match parse_in(s,&zone.get()){
+    Err(err)=>view!{<p role="alert">{err}</p>}.into_any(),
+    Ok(rows)=>view!{<ol>{rows.into_iter().map(|e|{
+    let time=match e.times{
+    None=>"All day".into(),
+    Some((start,None))=>start.to_string(),
+    Some((start,Some(end)))=>format!("{start} – {end}{}",if end<start{" (next day)"}else{""})
+    };
+    view!{<li>{format!("{} · {time} · {} · {}",e.date,e.title,e.category)}<p>{e.description}</p></li>}
+    }).collect_view()}</ol>
+    <button class="yc-btn" disabled=busy on:click=save>"Import new events"</button>}.into_any()
+    }
+    })}
+    </details>}
+}
+
+#[component]
+fn MoveEvent(
+    item: CalendarEvent,
+    events: ReadSignal<Vec<CalendarEvent>>,
+    set_events: WriteSignal<Vec<CalendarEvent>>,
+) -> impl IntoView {
+    let auth = expect_context::<AuthState>();
+    let id = item.id;
+    let before = item.event_date;
+    let next = RwSignal::new(before.to_string());
+    let error = RwSignal::new(String::new());
+    let busy = RwSignal::new(false);
+    let submit = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let Ok(day) = next.get().parse::<NaiveDate>() else {
+            error.set("Choose a valid date.".into());
+            return;
+        };
+        if busy.get_untracked() || day == before {
+            return;
+        }
+        busy.set(true);
+        api::spawn(async move {
+            let request = (before, day);
+            match api::send_json::<_, bool>(
+                "PATCH",
+                &format!("/api/calendar/events/{id}"),
+                &request,
+            )
+            .await
+            {
+                Ok(true) => {
+                    auth.show_toast(format!("Moved to {day}."));
+                    set_events.update(|items| {
+                        if let Some(e) = items.iter_mut().find(|e| e.id == id) {
+                            e.event_date = day;
+                        }
+                        items.sort_by_key(|e| (e.event_date, e.start_time));
+                    })
+                }
+                other => {
+                    error.set(
+                        other
+                            .err()
+                            .unwrap_or_else(|| "Reload to check the move.".into()),
+                    );
+                    busy.set(false)
+                }
+            }
+        })
+    };
+    view! {<details><summary>{format!("Move {}",item.title)}</summary>
+    <form on:submit=submit><label>"Move to date"<input type="date" class="yc-input" required disabled=busy bind:value=next/></label>
+    <p>"Only this event moves. Times, task deadlines and other occurrences stay unchanged."</p>
+    {move ||next.get().parse::<NaiveDate>().ok().filter(|d|*d!=before).map(|day|{
+    let count=events.with(|list|list.iter().filter(|e|e.id!=id&&e.event_date==day).count());
+    view!{<p role="status">{format!("{before} → {day} · {count} other entries on that date")}</p>
+    <button class="yc-btn" disabled=busy>"Confirm date change"</button>}
+    })}
+    <p role="alert">{error}</p></form></details>}
 }

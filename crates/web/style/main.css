@@ -2713,7 +2713,7 @@ fieldset.yc-palettes > legend {
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.07em;
-  color: var(--yc-ink-muted);
+  color: var(--yc-ink);
 }
 .yc-palettes button,
 .yc-shelf button {
@@ -3698,7 +3698,7 @@ label:has(> input[type="checkbox"]) {
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.07em;
-  color: var(--yc-ink-muted);
+  color: var(--yc-ink);
 }
 .yc-card fieldset:not(.yc-settings-fieldset) > label:not(:has(> input[type="checkbox"])),
 .yc-card details > label:not(:has(> input[type="checkbox"])) {

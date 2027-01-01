@@ -108,9 +108,10 @@ async fn neon_schema_persistence_and_user_isolation() {
 
     // 5. Persistence & CRUD for tasks, mood, journal, transactions
     let today = NaiveDate::from_ymd_opt(2027, 1, 15).unwrap();
-    let task_a = yearcraft_db::create_task(&pool, user_a.id, "Write tests", None, 2, Some(today))
-        .await
-        .expect("create task A");
+    let task_a =
+        yearcraft_db::create_task(&pool, None, user_a.id, "Write tests", None, 2, Some(today))
+            .await
+            .expect("create task A");
 
     let mood_a =
         yearcraft_db::upsert_mood(&pool, user_a.id, today, MoodLevel::Radiant, Some("Great!"))
@@ -119,7 +120,7 @@ async fn neon_schema_persistence_and_user_isolation() {
     assert_eq!(mood_a.mood, MoodLevel::Radiant);
 
     let journal_a =
-        yearcraft_db::upsert_journal(&pool, user_a.id, today, "Day 15", "Solid progress.")
+        yearcraft_db::upsert_journal(&pool, user_a.id, today, "Day 15", "Solid progress.", None)
             .await
             .expect("upsert journal A");
     assert_eq!(journal_a.content, "Solid progress.");
@@ -208,12 +209,12 @@ async fn neon_schema_persistence_and_user_isolation() {
         .await
         .expect("create habit");
     assert!(
-        yearcraft_db::toggle_habit_log(&pool, ua.id, habit_a, today, true)
+        yearcraft_db::toggle_habit_log(&pool, ua.id, habit_a, today, true, false)
             .await
             .unwrap()
     );
     assert!(
-        !yearcraft_db::toggle_habit_log(&pool, ub.id, habit_a, today, false)
+        !yearcraft_db::toggle_habit_log(&pool, ub.id, habit_a, today, false, false)
             .await
             .unwrap(),
         "IDOR: User B must not toggle User A's habit"
@@ -351,12 +352,12 @@ async fn neon_schema_persistence_and_user_isolation() {
         .await
         .expect("create habit");
     assert!(
-        yearcraft_db::toggle_habit_log(&pool, ua.id, habit_a, today, true)
+        yearcraft_db::toggle_habit_log(&pool, ua.id, habit_a, today, true, false)
             .await
             .unwrap()
     );
     assert!(
-        !yearcraft_db::toggle_habit_log(&pool, ub.id, habit_a, today, false)
+        !yearcraft_db::toggle_habit_log(&pool, ub.id, habit_a, today, false, false)
             .await
             .unwrap(),
         "IDOR: User B must not toggle User A's habit"
