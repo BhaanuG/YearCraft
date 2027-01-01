@@ -1,3 +1,5 @@
 # Historical design-token prose listing typefaces before the word typography.
 ddcb7443322bfd4fb5d10bc76d190666cc5786ca:docs/PROGRESS.md:generic-api-key:7
 376248bc229adc096749ea5f23368ca1448a6813:docs/DEVELOPMENT_PLAN.md:generic-api-key:7
+# Loopback-only synthetic Basic Auth fixture in the original disposable CI staging test.
+492a7014971379f005224816a2acb821d7ace6a4:.github/workflows/ci.yml:curl-auth-user:114
