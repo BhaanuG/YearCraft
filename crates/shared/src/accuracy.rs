@@ -245,7 +245,7 @@ pub fn replay(
     })
 }
 
-fn median3(rows: &[Point]) -> Option<D> {
+pub(crate) fn median3(rows: &[Point]) -> Option<D> {
     let n = rows.len();
     if n < 3 {
         return None;

@@ -658,6 +658,7 @@ pub fn Insights(full: bool) -> impl IntoView {
                                             let mae = s.get("mae").map(|v| v.to_string()).filter(|x| x != "null").unwrap_or_else(|| "—".into());
                                             let rmse = s.get("rmse").map(|v| v.to_string()).filter(|x| x != "null").unwrap_or_else(|| "—".into());
                                             let bias = s.get("bias").map(|v| v.to_string()).filter(|x| x != "null").unwrap_or_else(|| "—".into());
+                                            let baseline=s.get("baseline_mae").filter(|v|!v.is_null()).map(|v|format!(" · Last-month MAE: {} {unit}",v.to_string().trim_matches('"')));
                                             let unit_lbl = if unit == "minutes" { " min" } else { "" };
                                             view! {
                                                 <div class="yc-home-step">
@@ -670,6 +671,7 @@ pub fn Insights(full: bool) -> impl IntoView {
                                                     </div>
                                                     <div class="yc-subtle yc-num yc-mt-1">
                                                         {format!("Evaluated: {eval_n} · Pending: {pend_n} · Expired: {exp_n} · MAE: {mae}{unit_lbl} · RMSE: {rmse}{unit_lbl} · Bias: {bias}{unit_lbl}")}
+                                                        {baseline}
                                                     </div>
                                                 </div>
                                             }

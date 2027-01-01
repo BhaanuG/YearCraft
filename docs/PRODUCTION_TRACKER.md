@@ -4,6 +4,8 @@ Last updated: 2027-01-01
 
 ## Local-first branch · in progress
 
+Local monthly forecast correction after `7e9373e`. Each newly issued forecast stores the three-month median even when last month is selected. Only paired observed outcomes count toward comparison. Older archives without the candidate remain readable and contribute to issued forecast scores only. Selection requires the six-month chronological replay to favor the median and, once three paired predictions mature, lower absolute error with no higher squared error. The UI reports last-month MAE on the same evaluated months. In the synthetic `median_can_recover_after_three_baseline_selections` fixture the four issued errors are −10, 0, 10, 0. MAE 5, RMSE 7.07, bias 0 versus baseline MAE 7.50. This is regression evidence only.
+
 PR #4 privacy regression on Windows Chrome. Local Vision Board cards now use device images decoded and re-encoded before encryption. Existing external links remain stored but hidden. Auth-only CSP excludes external images. The authenticated route test checks that policy, pins and decodes an image and checks network requests. With the server stopped, the cold profile test reopened a pinned image, recorded mood and an intentional habit skip, saved a journal entry and searched a goal-linked note. It rejected a changed ciphertext byte before restoring the intact multi-collection archive and verifying 48 pages read. Recovery of every individual field and schema upgrade remains unverified.
 
 Native desktop remains excluded from local-first acceptance. Its separate origin and legacy localStorage queue have no encrypted browser vault bridge. Auth-only rejects legacy personal endpoints. Do not enter private data in that client.

@@ -106,7 +106,12 @@ fn monthly_forecasts_score_only_observed_months_and_forget_withdrawn_data() {
     let results = scores(&mut r);
     assert_eq!(results[0]["evaluated_count"], 3);
     // Last-month baseline predicts 110, 120, 130. Observations are 120, 130, 140.
-    for (key, expected) in [("mae", 10), ("rmse", 10), ("bias", -10)] {
+    for (key, expected) in [
+        ("mae", 10),
+        ("rmse", 10),
+        ("bias", -10),
+        ("baseline_mae", 10),
+    ] {
         let v: rust_decimal::Decimal = serde_json::from_value(results[0][key].clone()).unwrap();
         assert_eq!(v, rust_decimal::Decimal::from(expected));
     }
@@ -206,4 +211,44 @@ fn skip_keeps_quantity_target() {
         .unwrap();
     assert_eq!(log["expected_target"], 20);
     assert_eq!(log["completed"], false);
+}
+
+#[test]
+fn median_can_recover_after_three_baseline_selections() {
+    let mut r = repo();
+    for (i, net) in [0, 0, 20, 20, 10, 0, 10, 10, 0, 10].into_iter().enumerate() {
+        let day = chrono::NaiveDate::from_ymd_opt(2028, i as u32 + 1, 1).unwrap();
+        r.today = day;
+        r.apply("PUT", "/api/local/checkpoint", json!(null))
+            .unwrap();
+        r.today = day.succ_opt().unwrap();
+        for (income, amount) in [(true, 100 + net), (false, 100)] {
+            r.apply("POST","/api/finances/transactions",json!({"category":"Fixture","is_income":income,"occurred_on":r.today,"amount":amount.to_string()})).unwrap();
+        }
+    }
+    // Jul-Sep baseline errors -10, 0, 10. Unselected median errors 0, 0, 10.
+    for m in 7..=9 {
+        assert_eq!(
+            r.rows[&format!("predictions|2028-0{m}-01")]["model"],
+            "last-month-v1"
+        );
+    }
+    assert_eq!(r.rows["predictions|2028-10-01"]["model"], "median-3-v1");
+    r.today = "2028-11-01".parse().unwrap();
+    r.apply("PUT", "/api/local/checkpoint", json!(null))
+        .unwrap();
+    let data = r
+        .apply("GET", "/api/intelligence/predictions", json!(null))
+        .unwrap();
+    let scores = &data["summaries"][0];
+    // October median predicts 10 exactly. Last month predicts 0.
+    for (key, expected) in [
+        ("mae", "5"),
+        ("baseline_mae", "7.5"),
+        ("rmse", "7.07"),
+        ("bias", "0"),
+    ] {
+        let value: rust_decimal::Decimal = serde_json::from_value(scores[key].clone()).unwrap();
+        assert_eq!(value, expected.parse::<rust_decimal::Decimal>().unwrap());
+    }
 }

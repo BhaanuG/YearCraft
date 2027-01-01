@@ -10,8 +10,20 @@ pub(super) struct Forecast {
     issued: DateTime<Utc>,
     estimate: Decimal,
     baseline: Decimal,
+    // Older archives only recorded the selected model. Never reconstruct a
+    // missing candidate using history that may have changed since issuance.
+    #[serde(default)]
+    candidate: Option<Decimal>,
     model: String,
     actual: Option<Decimal>,
+}
+fn error_totals(mut errors: impl Iterator<Item = Decimal>) -> Option<(Decimal, Decimal)> {
+    errors.try_fold((Decimal::ZERO, Decimal::ZERO), |(abs, squares), e| {
+        Some((
+            abs.checked_add(e.abs())?,
+            squares.checked_add(e.checked_mul(e)?)?,
+        ))
+    })
 }
 fn net(rows: &[FinancialTransaction], month: NaiveDate) -> Option<Decimal> {
     let mut income = None;
@@ -86,8 +98,8 @@ impl Repository {
             }
             f.actual = net(&transactions, f.month);
             self.put("predictions", f.month, &f)?;
-            if let Some(actual) = f.actual {
-                past.push((f.estimate - actual, f.baseline - actual));
+            if let (Some(actual), Some(candidate)) = (f.actual, f.candidate) {
+                past.push((candidate - actual, f.baseline - actual));
             }
         }
         // A partial current month is never retrospectively counted as a forward forecast.
@@ -105,8 +117,9 @@ impl Repository {
             if let Some(outlook) = accuracy::monthly(&history, first) {
                 let baseline = history[5].1.ok_or("Missing monthly observations")?;
                 let improved = past.len() < 3
-                    || past.iter().map(|p| p.0.abs()).sum::<Decimal>()
-                        < past.iter().map(|p| p.1.abs()).sum::<Decimal>();
+                    || error_totals(past.iter().map(|p| p.0))
+                        .zip(error_totals(past.iter().map(|p| p.1)))
+                        .is_some_and(|(a, b)| a.0 < b.0 && a.1 <= b.1);
                 let use_median = improved && outlook.median_won;
                 self.put(
                     "predictions",
@@ -115,6 +128,7 @@ impl Repository {
                         month: first,
                         issued: Utc::now(),
                         baseline,
+                        candidate: accuracy::median3(&history),
                         actual: None,
                         estimate: if use_median {
                             outlook.central
@@ -144,14 +158,13 @@ impl Repository {
         let mut summary = json!({"category":"monthly_net","unit":self.rows.get("locale|default").and_then(|v|v["currency"].as_str()).unwrap_or("INR"),"model_version":"rolling-v1","evaluated_count":n,"pending_count":rows.iter().filter(|r|r.month.with_day(1)==self.today.with_day(1)).count(),"expired_count":rows.iter().filter(|r|r.actual.is_none()&&r.month<self.today.with_day(1).unwrap_or(self.today)).count(),"evidence_quality":accuracy::EvidenceQuality::from_samples(n).label()});
         if n >= 3 {
             let count = Decimal::from(n);
-            let mut sum = Decimal::ZERO;
-            for e in &errors {
-                sum = sum
-                    .checked_add(e.checked_mul(*e).ok_or("Error exceeds precision")?)
+            let (absolute, sum) =
+                error_totals(errors.iter().copied()).ok_or("Error exceeds precision")?;
+            let (baseline, _) =
+                error_totals(rows.iter().filter_map(|r| r.actual.map(|v| r.baseline - v)))
                     .ok_or("Error exceeds precision")?;
-            }
-            summary["mae"] =
-                json!((errors.iter().map(|v| v.abs()).sum::<Decimal>() / count).round_dp(2));
+            summary["baseline_mae"] = json!((baseline / count).round_dp(2));
+            summary["mae"] = json!((absolute / count).round_dp(2));
             summary["bias"] = json!((errors.iter().copied().sum::<Decimal>() / count).round_dp(2));
             summary["rmse"] = json!((sum / count).sqrt().map(|v| v.round_dp(2)));
         }
