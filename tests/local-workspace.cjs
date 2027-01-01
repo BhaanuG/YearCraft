@@ -32,11 +32,11 @@ const assert=require('node:assert/strict');
     const title='Synthetic record '+Date.now();
     await page.getByLabel('New task',{exact:true}).fill(title);
     await click('Add task');
-    await page.getByText(title,{exact:true}).first().waitFor();
+    await page.getByRole('checkbox',{name:title,exact:true}).waitFor();
     await page.reload();
     await input.fill(pass);
     await click('Unlock vault');
-    await page.getByText(title,{exact:true}).first().waitFor();
+    await page.getByRole('checkbox',{name:title,exact:true}).waitFor();
     const encrypted=await page.evaluate(async title=>{
       const db=await new Promise(resolve=>{const r=indexedDB.open('yearcraft-vault-v1');r.onsuccess=()=>resolve(r.result)});
       const tx=db.transaction('records','readwrite');
