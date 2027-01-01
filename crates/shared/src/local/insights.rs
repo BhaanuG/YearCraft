@@ -1,6 +1,117 @@
 use super::*;
 use crate::intelligence::*;
+use std::collections::HashMap;
+
+#[test]
+fn ranking_requires_recent_decisions_and_linked_completion() {
+    let now = Utc::now();
+    let mut r = Repository {
+        owner: Uuid::new_v4(),
+        today: now.date_naive(),
+        rows: Default::default(),
+    };
+    let category = InsightCategory::Finance;
+    let score = |r: &Repository| {
+        r.weights(&r.consent().unwrap(), now)
+            .unwrap()
+            .get(&category)
+            .copied()
+            .unwrap_or_default()
+    };
+    let id = Uuid::new_v4();
+    for (i, days) in [91, -1, 0, 29, 60].into_iter().enumerate() {
+        if i == 4 {
+            assert_eq!(score(&r), 0);
+        }
+        r.put("feedback",i,json!({"payload":{"category":category},"generated_at":now-chrono::Duration::days(days),"status":"accepted","operation":"task","result_id":if i==2{id}else{Uuid::new_v4()}})).unwrap();
+    }
+    assert_eq!(score(&r), 3);
+    r.put("tasks", id, json!({"user_id":r.owner,"completed":true}))
+        .unwrap();
+    assert_eq!(score(&r), 5);
+    let mut prefs = r.consent().unwrap();
+    prefs.habits_enabled = false;
+    r.apply("PUT", "/api/intelligence/preferences", json!(prefs))
+        .unwrap();
+    assert_eq!(score(&r), 5);
+    r.apply("PUT", "/api/day-plan", json!("reset")).unwrap();
+    assert_eq!(score(&r), 0);
+}
+
+fn permitted(p: &IntelligencePreferences, category: InsightCategory) -> bool {
+    p.enabled
+        && match category {
+            InsightCategory::Finance => p.finance_enabled,
+            InsightCategory::Scheduling => p.scheduling_enabled,
+            InsightCategory::Goal => p.goals_enabled,
+            InsightCategory::Habit => p.habits_enabled,
+            InsightCategory::Wellness => p.wellness_enabled,
+        }
+}
+
 impl Repository {
+    fn weights(
+        &self,
+        prefs: &IntelligencePreferences,
+        now: DateTime<Utc>,
+    ) -> Result<HashMap<InsightCategory, i64>> {
+        let mut groups = HashMap::new();
+        if !prefs.enabled || !self.options()?.adaptive {
+            return Ok(groups);
+        }
+        let mut counts: HashMap<InsightCategory, [i64; 8]> = HashMap::new();
+        let reset = self
+            .rows
+            .get("prefs|reset")
+            .cloned()
+            .map(input::<DateTime<Utc>>)
+            .transpose()?;
+        for (_, v) in self
+            .rows
+            .range("feedback|".to_owned()..)
+            .take_while(|(k, _)| k.starts_with("feedback|"))
+        {
+            let category = input(v["payload"]["category"].clone())?;
+            if !permitted(prefs, category)
+                || v["undone"] == true
+                || (v["operation"] == "task" && !prefs.scheduling_enabled)
+            {
+                continue;
+            }
+            let at = input::<DateTime<Utc>>(v["generated_at"].clone())?;
+            let age = now - at;
+            if at > now || age >= chrono::Duration::days(90) || reset.is_some_and(|d| at <= d) {
+                continue;
+            }
+            let index = match v["status"].as_str() {
+                Some("accepted" | "modified") => 0,
+                Some("dismissed") => 1,
+                Some("snoozed") => 2,
+                _ => continue,
+            };
+            let offset = if age <= chrono::Duration::days(30) {
+                0
+            } else {
+                4
+            };
+            let group = counts.entry(category).or_default();
+            group[offset + index] += 1;
+            if index == 0 && v["operation"] == "task" {
+                let id = input::<Uuid>(v["result_id"].clone())?;
+                if self
+                    .rows
+                    .get(&format!("tasks|{id}"))
+                    .is_some_and(|t| t["completed"] == true && t["user_id"] == json!(self.owner))
+                {
+                    group[offset + 3] += 1;
+                }
+            }
+        }
+        for (category, samples) in counts {
+            groups.insert(category, planning::recent_weight(samples));
+        }
+        Ok(groups)
+    }
     fn recommendations(&self) -> Result<Vec<Recommendation>> {
         let prefs = self
             .rows
@@ -106,6 +217,15 @@ impl Repository {
                 }
             }
         }
+        let weights = self.weights(&prefs, Utc::now())?;
+        let score = |r: &Recommendation| weights.get(&r.category).copied().unwrap_or_default();
+        out.sort_by_key(|r| std::cmp::Reverse((r.urgency, score(r))));
+        for r in &mut out {
+            let n = score(r);
+            if n != 0 {
+                r.assumptions.push_str(&format!(" Within this urgency level your last 90 days of feedback adjust category priority by {n:+} (maximum ±5). Recent decisions and completed linked tasks receive extra weight. Completion does not prove goal achievement."));
+            }
+        }
         Ok(out)
     }
 
@@ -167,10 +287,11 @@ impl Repository {
                 .unwrap_or_else(|| json!(IntelligencePreferences::default()))),
             ("PUT", "/api/intelligence/preferences") => {
                 let prefs: IntelligencePreferences = input(b)?;
-                self.rows.retain(|k, _| {
+                self.rows.retain(|k, v| {
                     !k.starts_with("feedback|")
-                        && ((prefs.enabled && prefs.scheduling_enabled)
-                            || !k.starts_with("reflection|"))
+                        || (input(v["payload"]["category"].clone())
+                            .is_ok_and(|c| permitted(&prefs, c))
+                            && (v["operation"] != "task" || prefs.scheduling_enabled))
                 });
                 self.put("prefs", "intelligence", prefs)
             }

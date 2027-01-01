@@ -38,7 +38,7 @@ impl Repository {
             .transpose()
             .map(Option::unwrap_or_default)
     }
-    fn options(&self) -> Result<Options> {
+    pub(super) fn options(&self) -> Result<Options> {
         Ok(self
             .rows
             .get("prefs|options")
@@ -57,6 +57,12 @@ impl Repository {
         let prefs = self.consent()?;
         if !prefs.enabled || !prefs.finance_enabled {
             self.rows.retain(|k, _| !k.starts_with("predictions|"));
+            self.rows.remove("checkpoint|monthly");
+            return Ok(());
+        }
+        if path == "/api/local/checkpoint"
+            && self.rows.get("checkpoint|monthly") == Some(&json!(self.today))
+        {
             return Ok(());
         }
         if !path.starts_with("/api/finances/")
