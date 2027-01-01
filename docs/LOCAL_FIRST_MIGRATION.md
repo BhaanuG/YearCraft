@@ -31,7 +31,7 @@
 | Tasks and finances | Partial | See the tracker for recurrence, task organization, account operations, exact Decimal reconciliation and outstanding import cases. |
 | Calendar, goals and projects | Partial | Offline event replacement, progress and project creation. Recurrence interchange and linked edits outstanding. |
 | Habits, Focus and health | Partial | Offline quantity totals, skip, meal, mood and paused timer recovery verified. Full interrupted session and erasure coverage outstanding. |
-| Learning and career | Partial | Course enrollment, interview validation and independent reminder after task deletion verified. Spaced review UI coverage outstanding. |
+| Learning and career | Partial | Course enrollment, interview validation and independent reminder after task deletion verified. Offline Again schedules tomorrow and survives encrypted restore with one studied topic and zero completed reviews. Multi-stage review completion and examination workflows still need browser coverage. |
 | Journal and private notes | Partial | Offline entry, private search, goal link and revision recovery from encrypted backup verified. Physical device transfer outstanding. |
 | Library, content, vision, year dots and reviews | Partial | Reading progress, local image decoding, mood and monthly edits exercised. Broader review workflows outstanding. |
 | Settings and web companion | Partial | Encrypted preferences and stale writes. Full asset recovery outstanding. |
