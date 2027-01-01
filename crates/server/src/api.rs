@@ -68,6 +68,12 @@ pub async fn register(
     headers: HeaderMap,
     Json(req): Json<RegisterRequest>,
 ) -> Response {
+    if !crate::security::registration_enabled() {
+        return json_error(
+            StatusCode::FORBIDDEN,
+            "Registration is closed on this private instance.",
+        );
+    }
     let pool = match require_pool(&state) {
         Ok(p) => p,
         Err(r) => return r,

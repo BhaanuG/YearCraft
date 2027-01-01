@@ -79,6 +79,114 @@ fn deployment_origins() {
     }
 }
 
+/// Constant-time byte comparison to prevent timing side-channels on access tokens.
+fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+/// Minimal zero-dependency RFC 4648 base64 decoder for HTTP Basic Auth headers.
+fn decode_base64(input: &str) -> Option<Vec<u8>> {
+    fn val(b: u8) -> Option<u8> {
+        match b {
+            b'A'..=b'Z' => Some(b - b'A'),
+            b'a'..=b'z' => Some(b - b'a' + 26),
+            b'0'..=b'9' => Some(b - b'0' + 52),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            _ => None,
+        }
+    }
+    let clean: Vec<u8> = input.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
+    if clean.len() % 4 != 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity((clean.len() / 4) * 3);
+    for chunk in clean.chunks(4) {
+        let a = val(chunk[0])?;
+        let b = val(chunk[1])?;
+        out.push((a << 2) | (b >> 4));
+        if chunk[2] != b'=' {
+            let c = val(chunk[2])?;
+            out.push((b << 4) | (c >> 2));
+            if chunk[3] != b'=' {
+                let d = val(chunk[3])?;
+                out.push((c << 6) | d);
+            }
+        }
+    }
+    Some(out)
+}
+
+/// Optional HTTP Basic Auth gate protecting private staging instances across ALL routes
+/// (including `/api/auth/register` and static assets), except `/healthz` and `/readyz`.
+/// Activated when `STAGING_ACCESS_TOKEN` is set to a non-empty value.
+pub async fn private_staging_gate(req: Request<Body>, next: Next) -> Response {
+    let expected = match std::env::var("STAGING_ACCESS_TOKEN") {
+        Ok(v) if !v.trim().is_empty() => v,
+        _ => return next.run(req).await,
+    };
+
+    let path = req.uri().path();
+    if matches!(path, "/healthz" | "/readyz" | "/api/health") {
+        return next.run(req).await;
+    }
+
+    if let Some(auth_hdr) = req
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+    {
+        if let Some(encoded) = auth_hdr.strip_prefix("Basic ") {
+            if let Some(decoded) = decode_base64(encoded.trim()) {
+                if let Ok(pair) = std::str::from_utf8(&decoded) {
+                    if let Some((_, password)) = pair.split_once(':') {
+                        if ct_eq(password.as_bytes(), expected.trim().as_bytes()) {
+                            return next.run(req).await;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    (
+        StatusCode::UNAUTHORIZED,
+        [(
+            header::WWW_AUTHENTICATE,
+            HeaderValue::from_static(r#"Basic realm="YearCraft Private Staging", charset="UTF-8""#),
+        )],
+        "Private staging environment — authentication required.",
+    )
+        .into_response()
+}
+
+#[test]
+fn basic_auth_and_ct_eq_tests() {
+    assert!(ct_eq(b"secret-token-123", b"secret-token-123"));
+    assert!(!ct_eq(b"secret-token-123", b"secret-token-124"));
+    assert!(!ct_eq(b"short", b"longer"));
+    assert_eq!(decode_base64("dXNlcjpwYXNz"), Some(b"user:pass".to_vec()));
+    assert_eq!(decode_base64("YWJjOjEyMw=="), Some(b"abc:123".to_vec()));
+    assert!(decode_base64("bad!").is_none());
+}
+
+/// Check whether public registration is enabled (defaults to `true` unless explicitly set to `false`).
+pub fn registration_enabled() -> bool {
+    !std::env::var("REGISTRATION_ENABLED").is_ok_and(|v| {
+        matches!(
+            v.trim().to_ascii_lowercase().as_str(),
+            "false" | "0" | "off"
+        )
+    })
+}
+
 /// Verify `Origin` header on state-changing `/api/*` requests to block cross-site request forgery.
 pub async fn csrf_origin_check(req: Request<Body>, next: Next) -> Response {
     let is_mutating = matches!(

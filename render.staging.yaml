@@ -9,11 +9,17 @@ services:
     envVars:
       - key: APP_ENV
         value: staging
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: RUN_MIGRATIONS_ON_STARTUP
+        value: "false"
+      - key: REGISTRATION_ENABLED
+        value: "false"
+      - key: STAGING_ACCESS_TOKEN
+        sync: false
       - key: APP_URL
         sync: false
       - key: DATABASE_URL
-        sync: false
-      - key: DATABASE_URL_UNPOOLED
         sync: false
       - key: DATABASE_MAX_CONNECTIONS
         value: "5"

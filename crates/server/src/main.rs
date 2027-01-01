@@ -424,6 +424,30 @@ async fn main() {
         )
         .init();
 
+    let migrate_only = std::env::args().any(|a| a == "--migrate-only");
+    if migrate_only {
+        let migration_url = std::env::var("DATABASE_URL_UNPOOLED")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .or_else(|| std::env::var("DATABASE_URL").ok())
+            .filter(|v| !v.trim().is_empty())
+            .expect("DATABASE_URL_UNPOOLED or DATABASE_URL required for --migrate-only");
+        let mig_pool = yearcraft_db::create_pool(&migration_url, 2)
+            .await
+            .expect("Could not connect to migration database");
+        yearcraft_db::run_migrations(&mig_pool)
+            .await
+            .expect("Database migration failed");
+        let applied: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM _sqlx_migrations WHERE success = true")
+                .fetch_one(&mig_pool)
+                .await
+                .expect("Could not verify _sqlx_migrations");
+        mig_pool.close().await;
+        tracing::info!(applied, "PostgreSQL migrations completed and verified.");
+        return;
+    }
+
     let production = security::production();
     if production {
         assert!(
@@ -444,6 +468,11 @@ async fn main() {
             .map(|v| v.eq_ignore_ascii_case("true"))
             .unwrap_or(false);
 
+    let run_migrations_on_startup = std::env::var("RUN_MIGRATIONS_ON_STARTUP")
+        .ok()
+        .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes"))
+        .unwrap_or(!production);
+
     let pool = match std::env::var("DATABASE_URL") {
         Ok(url) if !url.trim().is_empty() => {
             let max_conn = std::env::var("DATABASE_MAX_CONNECTIONS")
@@ -451,31 +480,50 @@ async fn main() {
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(10);
 
-            // Use direct (unpooled) connection for DDL migrations when provided (Neon best practice).
-            let migration_url = std::env::var("DATABASE_URL_UNPOOLED")
-                .ok()
-                .filter(|v| !v.trim().is_empty())
-                .unwrap_or_else(|| url.clone());
+            if run_migrations_on_startup {
+                // Dev/CI explicit opt-in: use direct (unpooled) connection for DDL migrations when provided.
+                let migration_url = std::env::var("DATABASE_URL_UNPOOLED")
+                    .ok()
+                    .filter(|v| !v.trim().is_empty())
+                    .unwrap_or_else(|| url.clone());
 
-            match yearcraft_db::create_pool(&migration_url, 2).await {
-                Ok(mig_pool) => {
-                    if let Err(err) = yearcraft_db::run_migrations(&mig_pool).await {
-                        tracing::error!("Database migration failed: {err}");
-                        panic!("aborting startup due to failed migration");
+                match yearcraft_db::create_pool(&migration_url, 2).await {
+                    Ok(mig_pool) => {
+                        if let Err(err) = yearcraft_db::run_migrations(&mig_pool).await {
+                            tracing::error!("Database migration failed: {err}");
+                            panic!("aborting startup due to failed migration");
+                        }
+                        mig_pool.close().await;
+                        tracing::info!("PostgreSQL migrations verified.");
                     }
-                    mig_pool.close().await;
-                    tracing::info!("PostgreSQL migrations verified.");
-                }
-                Err(err) => {
-                    if production {
-                        panic!("Migration database unavailable")
+                    Err(err) => {
+                        if production {
+                            panic!("Migration database unavailable")
+                        }
+                        tracing::warn!("Could not connect to PostgreSQL for migrations: {err}");
                     }
-                    tracing::warn!("Could not connect to PostgreSQL for migrations: {err}");
                 }
             }
 
             match yearcraft_db::create_pool(&url, max_conn).await {
                 Ok(p) => {
+                    if production && !run_migrations_on_startup {
+                        // Least-privilege runtime verification: read-only check that schema is migrated.
+                        let applied: i64 = sqlx::query_scalar(
+                            "SELECT count(*) FROM _sqlx_migrations WHERE success = true",
+                        )
+                        .fetch_one(&p)
+                        .await
+                        .expect("Schema verification failed; run `yearcraft-server --migrate-only` with DATABASE_URL_UNPOOLED first");
+                        assert!(
+                            applied >= 39,
+                            "Expected at least 39 applied migrations, found {applied}; run `yearcraft-server --migrate-only` first"
+                        );
+                        tracing::info!(
+                            applied,
+                            "Verified applied schema migrations using least-privilege runtime pool."
+                        );
+                    }
                     tracing::info!("PostgreSQL pooled runtime connection ready.");
                     Some(p)
                 }
@@ -781,6 +829,7 @@ async fn main() {
             security::auth_rate_limit,
         ))
         .layer(middleware::from_fn(security::csrf_origin_check))
+        .layer(middleware::from_fn(security::private_staging_gate))
         .layer(middleware::from_fn(security::security_headers));
 
     tracing::info!("YearCraft listening on http://{}", &addr);
