@@ -93,11 +93,17 @@ impl Repository {
                 .cloned()
                 .unwrap_or(Value::Null)),
             ("PUT", ["local", "timer"]) => {
+                let (previous, b): (Value, Value) = input(b)?;
+                if self.rows.get("timer|active").unwrap_or(&Value::Null) != &previous {
+                    return Err("Timer changed. Reopen Focus before editing.".into());
+                }
                 if b.is_null() {
                     self.rows.remove("timer|active");
                     return Ok(Value::Null);
                 }
+                let session: Uuid = input(b["id"].clone())?;
                 if b["owner"] != json!(user_id)
+                    || self.rows.contains_key(&format!("focus|{session}"))
                     || self
                         .rows
                         .get("timer|active")
@@ -341,7 +347,13 @@ impl Repository {
                 self.put("events", e.id, e)?;
                 Ok(json!(true))
             }
-            ("DELETE", ["calendar", "events", eid]) => self.remove("events", id(eid)?),
+            ("DELETE", ["calendar", "events", eid]) => {
+                let event = id(eid)?;
+                let key = json!(event);
+                self.rows
+                    .retain(|k, v| !k.starts_with("reminders|") || *v != key);
+                self.remove("events", event)
+            }
             ("GET", ["goals"]) => Ok(json!(self.list::<GoalItem>("goals")?)),
             ("POST", ["goals"]) => {
                 let r: CreateGoalRequest = input(b)?;
@@ -373,7 +385,21 @@ impl Repository {
                     },
                 )
             }
-            ("DELETE", ["goals", gid]) => self.remove("goals", id(gid)?),
+            ("DELETE", ["goals", gid]) => {
+                let goal = id(gid)?;
+                let key = json!(goal);
+                self.rows.remove(&format!("links|{goal}"));
+                for (address, row) in &mut self.rows {
+                    if matches!(
+                        address.split_once('|'),
+                        Some(("notes" | "history" | "topics" | "learning" | "vision", _))
+                    ) && row["goal_id"] == key
+                    {
+                        row["goal_id"] = Value::Null;
+                    }
+                }
+                self.remove("goals", goal)
+            }
             ("PATCH", ["goals", gid, "progress"]) => {
                 let mut g: GoalItem = self.get("goals", id(gid)?)?;
                 let req: UpdateGoalProgressRequest = input(b)?;

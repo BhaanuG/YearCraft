@@ -174,12 +174,16 @@ impl Repository {
             ("PUT", ["notes"]) => {
                 let (owner, mut n): (Uuid, Note) = input(b)?;
                 if owner != user_id
-                    || n.body.len() > 100000
-                    || n.title.len() > 512
-                    || n.collection.len() > 256
+                    || n.title.trim().is_empty()
+                    || n.revision < 0
+                    || n.body.chars().count() > 20000
+                    || n.title.chars().count() > 160
+                    || n.collection.chars().count() > 60
                 {
                     return Err("Check account and note length".into());
                 }
+                n.title = n.title.trim().into();
+                n.collection = n.collection.trim().into();
                 if let Some(v) = n.project_id {
                     self.get::<ProjectEdit>("projects", v)?;
                 }
@@ -216,6 +220,7 @@ impl Repository {
                 let mut rows = self.list::<Note>("history")?;
                 rows.retain(|n| n.id == nid);
                 rows.sort_by_key(|n| std::cmp::Reverse(n.revision));
+                rows.truncate(10);
                 Ok(json!(rows))
             }
             ("GET", ["content"]) => Ok(json!(self.list::<ContentItem>("content")?)),

@@ -11,6 +11,97 @@ fn repo() -> Repository {
 }
 
 #[test]
+fn timer_changes_require_current_checkpoint_and_owner() {
+    let mut r = repo();
+    let path = "/api/local/timer";
+    let running = json!({"id":Uuid::new_v4(),"owner":r.owner,"task_id":null,"paused_at":null});
+    let mut paused = running.clone();
+    paused["paused_at"] = json!(1000);
+    r.apply("PUT", path, json!([null, running])).unwrap();
+    r.apply("PUT", path, json!([running, paused])).unwrap();
+    assert!(r.apply("PUT", path, json!([running, null])).is_err());
+    let mut foreign = running.clone();
+    foreign["owner"] = json!(Uuid::new_v4());
+    assert!(r.apply("PUT", path, json!([paused, foreign])).is_err());
+    assert_eq!(r.apply("GET", path, json!(null)).unwrap(), paused);
+    r.apply("PUT", path, json!([paused, null])).unwrap();
+    assert!(r.apply("PUT", path, json!([paused, running])).is_err());
+}
+#[test]
+fn private_note_history_rejects_foreign_and_stale_edits() {
+    let mut r = repo();
+    let owner = r.owner;
+    let id = Uuid::new_v4();
+    let mut n = json!({"id":id,"revision":0,"title":" 読書 ","body":"secret","collection":" shelf ","favorite":false,"pinned":false,"archived":false});
+    assert!(r
+        .apply("PUT", "/api/notes", json!([Uuid::new_v4(), n]))
+        .is_err());
+    for i in 0..12 {
+        n["revision"] = json!(i);
+        n["body"] = json!(format!("private {i}"));
+        assert_eq!(
+            r.apply("PUT", "/api/notes", json!([owner, n])).unwrap(),
+            i + 1
+        );
+    }
+    let before = r.rows.clone();
+    n["body"] = json!("stale");
+    assert!(r.apply("PUT", "/api/notes", json!([owner, n])).is_err());
+    n["revision"] = json!(12);
+    n["title"] = json!("  ");
+    assert!(r.apply("PUT", "/api/notes", json!([owner, n])).is_err());
+    assert_eq!(before, r.rows);
+    let history = r
+        .apply("GET", &format!("/api/notes/{id}/history"), json!(null))
+        .unwrap();
+    assert_eq!(history.as_array().unwrap().len(), 10);
+    assert_eq!(history[0]["revision"], 11);
+    assert_eq!(history[9]["revision"], 2);
+    assert_eq!(history[0]["title"], "読書");
+    r.validate_archive().unwrap();
+}
+#[test]
+fn learning_links_survive_task_and_calendar_changes_independently() {
+    let mut r = repo();
+    let id = Uuid::new_v4();
+    let mut e = json!({"id":id,"title":"Design office","revision":0,"kind":"Internship","stage":"Interview","note":"Portfolio","due":"2028-03-01"});
+    r.apply("PUT", "/api/study", json!({"log":e})).unwrap();
+    assert!(!r.rows.keys().any(|k| k.starts_with("events|")));
+    e["revision"] = json!(1);
+    e["time"] = json!("10:30:00");
+    e["stage"] = json!("Follow-up");
+    r.apply("PUT", "/api/study", json!({"log":e})).unwrap();
+    let before = r.rows.clone();
+    e["revision"] = json!(2);
+    e["title"] = json!("Different record");
+    assert!(r.apply("PUT", "/api/study", json!({"log":e})).is_err());
+    assert_eq!(before, r.rows);
+    let latest = |r: &mut Repository| {
+        r.apply("GET", "/api/study", json!(null)).unwrap()["records"][0]["steps"][0].clone()
+    };
+    let step = latest(&mut r);
+    let task = step["task_id"].as_str().unwrap();
+    assert_eq!(r.rows[&format!("tasks|{task}")]["category"], "Internship");
+    let event = r.rows[&format!("reminders|{task}")]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let event_path = format!("/api/calendar/events/{event}");
+    r.apply("PATCH", &event_path, json!(["2028-03-01", "2028-03-02"]))
+        .unwrap();
+    r.apply("DELETE", &format!("/api/tasks/{task}"), json!(null))
+        .unwrap();
+    let after = latest(&mut r);
+    assert_eq!(after["task_id"], json!(null));
+    assert_eq!(after["event_date"], "2028-03-02");
+    assert_eq!(after["note"], "Portfolio");
+    r.apply("DELETE", &event_path, json!(null)).unwrap();
+    assert_eq!(latest(&mut r)["event_date"], json!(null));
+    assert!(!r.rows.contains_key(&format!("reminders|{task}")));
+    r.validate_archive().unwrap();
+}
+
+#[test]
 fn vision_cards_reject_network_and_active_images() {
     let mut r = repo();
     for url in [

@@ -13,14 +13,16 @@ impl Repository {
     fn study_task(
         &mut self,
         title: &str,
+        category: &str,
         due: NaiveDate,
         minutes: Option<i32>,
         goal: Option<Uuid>,
         project: Option<Uuid>,
     ) -> Result<Uuid> {
-        let task: TaskItem =
+        let mut task: TaskItem =
             input(self.tasks("POST", "/api/tasks", json!({"title":title,"due_date":due}))?)?;
         let id = task.id;
+        task.category = category.trim().into();
         let mut plan: TaskPlan = self.get("plans", id)?;
         plan.estimate_minutes = minutes;
         self.save_task(task, plan)?;
@@ -79,10 +81,18 @@ impl Repository {
             for c in &mut records {
                 for step in &mut c.steps {
                     if let Some(id) = step.task_id {
-                        let task: TaskItem = self.get("tasks", id)?;
-                        step.completed = Some(task.completed);
-                        step.focused = task.focus_minutes;
-                        step.due_date = task.due_date;
+                        // The original task key also identifies the independent calendar link.
+                        if self.rows.contains_key(&format!("tasks|{id}")) {
+                            let task: TaskItem = self.get("tasks", id)?;
+                            step.completed = Some(task.completed);
+                            step.focused = task.focus_minutes;
+                            step.due_date = task.due_date;
+                        } else {
+                            step.task_id = None;
+                            step.due_date = None;
+                            step.completed = None;
+                            step.focused = 0;
+                        }
                         if let Some(event) = self.rows.get(&format!("reminders|{id}")) {
                             let eid: Uuid = input(event.clone())?;
                             let event = self
@@ -127,7 +137,9 @@ impl Repository {
                     self.get::<GoalItem>("goals", id)?;
                 }
                 if let Some(id) = e.project_id {
-                    self.get::<ProjectEdit>("projects", id)?;
+                    if self.get::<ProjectEdit>("projects", id)?.archived && e.revision == 0 {
+                        return Err("Project archived".into());
+                    }
                 }
                 let mut row = self
                     .rows
@@ -148,7 +160,12 @@ impl Repository {
                         project_id: e.project_id,
                         goal_id: e.goal_id,
                     });
-                if row.revision != e.revision || row.kind != e.kind {
+                if row.revision != e.revision
+                    || row.kind != e.kind
+                    || row.title != e.title
+                    || row.goal_id != e.goal_id
+                    || row.project_id != e.project_id
+                {
                     return Err("Record changed. Refresh before adding another step.".into());
                 }
                 let mut step = Step {
@@ -163,11 +180,14 @@ impl Repository {
                     focused: 0,
                 };
                 if let Some(date) = e.due {
-                    let label = format!("{} · {}", e.title, step.stage);
-                    let task = self.study_task(&label, date, None, e.goal_id, e.project_id)?;
+                    let label = format!("{} · {}", step.stage, e.title.trim());
+                    let task =
+                        self.study_task(&label, &e.kind, date, None, e.goal_id, e.project_id)?;
                     step.task_id = Some(task);
-                    let event:CalendarEvent=input(self.life("POST","/api/calendar/events",json!({"title":label,"category":"reminder","event_date":date,"start_time":e.time}))?)?;
-                    self.put("reminders", task, event.id)?;
+                    if let Some(time) = e.time {
+                        let event:CalendarEvent=input(self.life("POST","/api/calendar/events",json!({"title":label,"category":"reminder","event_date":date,"start_time":time}))?)?;
+                        self.put("reminders", task, event.id)?;
+                    }
                 }
                 row.steps.insert(0, step);
                 row.title = e.title;
@@ -208,6 +228,7 @@ impl Repository {
                 let goal_id = goal.or_else(|| course.as_ref().and_then(|c| c.goal_id));
                 let task = self.study_task(
                     &title,
+                    &subject,
                     date,
                     Some(minutes),
                     goal_id,
@@ -244,8 +265,14 @@ impl Repository {
                     .map(|c| self.get::<Record>("learning", c))
                     .transpose()?
                     .and_then(|c| c.project_id);
-                let task =
-                    self.study_task(&t.title, date, t.estimate_minutes, t.goal_id, project)?;
+                let task = self.study_task(
+                    &t.title,
+                    &t.category,
+                    date,
+                    t.estimate_minutes,
+                    t.goal_id,
+                    project,
+                )?;
                 self.put(
                     "topics",
                     task,

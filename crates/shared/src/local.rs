@@ -159,6 +159,49 @@ impl Repository {
         self.put("plans", t.id, p)?;
         self.put("tasks", t.id, t)
     }
+    fn unlink_task(&mut self, id: Uuid) -> Result<()> {
+        // Match the release schema's SET NULL links. Preserve session history
+        // and calendar events, which have their own independent lifetimes.
+        for mut t in self.list::<TaskItem>("tasks")? {
+            let mut plan: TaskPlan = self.get("plans", t.id)?;
+            if t.parent_id == Some(id) || plan.prerequisite == Some(id) {
+                t.parent_id = t.parent_id.filter(|p| *p != id);
+                plan.prerequisite = plan.prerequisite.filter(|p| *p != id);
+                self.save_task(t, plan)?;
+            }
+        }
+        for mut p in self.list::<ProjectEdit>("projects")? {
+            if p.tasks.contains(&id) {
+                p.tasks.retain(|t| *t != id);
+                p.markers.retain(|t| *t != id);
+                p.revision = p
+                    .revision
+                    .checked_add(1)
+                    .ok_or("Invalid project revision")?;
+                self.put("projects", p.id.ok_or("Missing project ID")?, p)?;
+            }
+        }
+        for mut links in self.list::<GoalLinks>("links")? {
+            if links.tasks.contains(&id) {
+                links.tasks.retain(|t| *t != id);
+                self.put("links", links.goal, links)?;
+            }
+        }
+        for mut s in self.list::<FocusSession>("focus")? {
+            if s.task_id == Some(id) {
+                s.task_id = None;
+                self.put("focus", s.id, s)?;
+            }
+        }
+        self.rows.remove(&format!("topics|{id}"));
+        if let Some(timer) = self.rows.get_mut("timer|active") {
+            if timer["task_id"] == json!(id) {
+                timer["task_id"] = Value::Null;
+            }
+        }
+        self.rows.remove(&format!("closed|{id}"));
+        Ok(())
+    }
     fn tasks(&mut self, method: &str, path: &str, body: Value) -> Result<Value> {
         let result = match (method, path) {
             ("GET", "/api/tasks") => {
@@ -239,6 +282,7 @@ impl Repository {
                 let mut t: TaskItem = self.get("tasks", id)?;
                 let plan: TaskPlan = self.get("plans", id)?;
                 if method == "DELETE" {
+                    self.unlink_task(id)?;
                     self.remove("plans", id)?;
                     self.remove("tasks", id)?
                 } else {

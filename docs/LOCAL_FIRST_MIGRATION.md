@@ -30,9 +30,9 @@
 | Home, search and personal dates | Partial | Local aggregation and route coverage. Full linked workflows outstanding. |
 | Tasks and finances | Partial | See the tracker for recurrence, task organization, account operations, exact Decimal reconciliation and outstanding import cases. |
 | Calendar, goals and projects | Partial | Offline event replacement, progress and project creation. Recurrence interchange and linked edits outstanding. |
-| Habits, Focus and health | Partial | Intentional skip, meal and mood journeys. Timer recovery and complete selective erasure coverage outstanding. |
-| Learning and career | Partial | Course creation and application step validation. Reminder changes and revision history outstanding. |
-| Journal and private notes | Partial | Offline entry, goal-linked note, private search and stale edit checks. Revision recovery across devices outstanding. |
+| Habits, Focus and health | Partial | Offline quantity totals, skip, meal, mood and paused timer recovery verified. Full interrupted session and erasure coverage outstanding. |
+| Learning and career | Partial | Course enrollment, interview validation and independent reminder after task deletion verified. Spaced review UI coverage outstanding. |
+| Journal and private notes | Partial | Offline entry, private search, goal link and revision recovery from encrypted backup verified. Physical device transfer outstanding. |
 | Library, content, vision, year dots and reviews | Partial | Reading progress, local image decoding, mood and monthly edits exercised. Broader review workflows outstanding. |
 | Settings and web companion | Partial | Encrypted preferences and stale writes. Full asset recovery outstanding. |
 | Desktop companion | Blocked | Excluded from local-first release. Legacy origin and storage are separate. No private data entry or vault key sharing. |
