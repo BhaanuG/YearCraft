@@ -182,6 +182,7 @@ pub fn shell(options: LeptosOptions) -> impl IntoView {
                 <link rel="icon" type="image/svg+xml" href="/favicon.svg"/>
                 <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png"/>
                 <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png"/>
+                <script>{include_str!("vault_idb.js")}</script>
                 <script>
                     "window.__ycInstallPrompt=null;window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();window.__ycInstallPrompt=e;window.dispatchEvent(new Event('yc-install-ready'));});window.addEventListener('appinstalled',()=>{window.__ycInstallPrompt=null;window.dispatchEvent(new Event('yc-installed'));});if('serviceWorker' in navigator){navigator.serviceWorker.register('/sw.js',{scope:'/'}).then(reg=>{const notify=()=>{if(reg.waiting&&navigator.serviceWorker.controller){window.__ycSwWaiting=reg.waiting;window.dispatchEvent(new Event('yc-sw-update'));}};notify();reg.addEventListener('updatefound',()=>{const nw=reg.installing;if(nw)nw.addEventListener('statechange',()=>{if(nw.state==='installed')notify();});});}).catch(()=>{});}"
                 </script>
@@ -201,12 +202,16 @@ pub fn App() -> impl IntoView {
     provide_meta_context();
     let auth = AuthState::new();
     let vault = vault_store::VaultContext::new();
+    #[cfg(feature = "hydrate")]
+    vault.listen();
     Effect::new(move |previous: Option<Option<Uuid>>| {
         let current = auth.user_id.get();
         if previous.flatten().is_some() && previous.flatten() != current {
             #[cfg(feature = "hydrate")]
             pages::draft::clear();
             pages::focus::clear_timer();
+        }
+        if vault.active_user.get_untracked() != current {
             vault.reset_for_account(current);
         }
         current

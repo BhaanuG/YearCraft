@@ -18,15 +18,6 @@ use yearcraft_shared::vault::{
 };
 use yearcraft_shared::vault::{VaultHeader, VaultKey};
 
-#[cfg(feature = "hydrate")]
-const DB_NAME: &str = "yearcraft-vault-v1";
-#[cfg(feature = "hydrate")]
-const DB_VERSION: u32 = 1;
-#[cfg(feature = "hydrate")]
-const STORE_HEADERS: &str = "headers";
-#[cfg(feature = "hydrate")]
-const STORE_RECORDS: &str = "records";
-
 /// Key format for `records` store guaranteeing strict account + collection + record isolation.
 pub fn record_storage_key(user_id: Uuid, collection: &str, record_id: &str) -> String {
     format!("{user_id}|{collection}|{record_id}")
@@ -68,382 +59,267 @@ pub async fn request_persistent_storage() -> bool {
 }
 
 #[cfg(feature = "hydrate")]
-async fn open_db() -> Result<web_sys::IdbDatabase, String> {
-    use wasm_bindgen::{closure::Closure, JsCast};
-    let idb = web_sys::window()
-        .ok_or("Window unavailable")?
-        .indexed_db()
-        .map_err(|_| "IndexedDB unavailable in this browser")?
-        .ok_or("IndexedDB not supported")?;
+mod browser {
+    use super::*;
+    use serde_json::json;
+    use std::collections::BTreeMap;
+    use wasm_bindgen::prelude::*;
 
-    let req = idb
-        .open_with_u32(DB_NAME, DB_VERSION)
-        .map_err(|_| "Failed to open vault database")?;
-
-    let req_upgrade = req.clone();
-    let on_upgrade = Closure::once_into_js(move || {
-        if let Ok(result) = req_upgrade.result() {
-            if let Ok(db) = result.dyn_into::<web_sys::IdbDatabase>() {
-                let names = db.object_store_names();
-                if !names.contains(STORE_HEADERS) {
-                    let _ = db.create_object_store(STORE_HEADERS);
-                }
-                if !names.contains(STORE_RECORDS) {
-                    let _ = db.create_object_store(STORE_RECORDS);
-                }
-            }
-        }
-    });
-    req.set_onupgradeneeded(Some(on_upgrade.unchecked_ref()));
-
-    let promise = js_sys::Promise::new(&mut |resolve, reject| {
-        let req_ok = req.clone();
-        let reject_ok = reject.clone();
-        let ok_cb = Closure::once_into_js(move || match req_ok.result() {
-            Ok(v) => {
-                let _ = resolve.call1(&wasm_bindgen::JsValue::NULL, &v);
-            }
-            Err(e) => {
-                let _ = reject_ok.call1(&wasm_bindgen::JsValue::NULL, &e);
-            }
-        });
-        let err_cb = Closure::once_into_js(move || {
-            let _ = reject.call1(
-                &wasm_bindgen::JsValue::NULL,
-                &wasm_bindgen::JsValue::from_str("IndexedDB open rejected"),
-            );
-        });
-        req.set_onsuccess(Some(ok_cb.unchecked_ref()));
-        req.set_onerror(Some(err_cb.unchecked_ref()));
-    });
-
-    let val = wasm_bindgen_futures::JsFuture::from(promise)
-        .await
-        .map_err(|_| "Could not open encrypted vault storage".to_string())?;
-    val.dyn_into::<web_sys::IdbDatabase>()
-        .map_err(|_| "Invalid IndexedDB handle".into())
-}
-
-#[cfg(feature = "hydrate")]
-async fn idb_get_str(store_name: &str, key: &str) -> Result<Option<String>, String> {
-    use wasm_bindgen::{closure::Closure, JsCast};
-    let db = open_db().await?;
-    let tx = db
-        .transaction_with_str_and_mode(store_name, web_sys::IdbTransactionMode::Readonly)
-        .map_err(|_| "Read transaction failed")?;
-    let store = tx.object_store(store_name).map_err(|_| "Store missing")?;
-    let req = store
-        .get(&wasm_bindgen::JsValue::from_str(key))
-        .map_err(|_| "Get request failed")?;
-    let promise = js_sys::Promise::new(&mut |resolve, reject| {
-        let r = req.clone();
-        let reject_ok = reject.clone();
-        let ok = Closure::once_into_js(move || match r.result() {
-            Ok(v) => {
-                let _ = resolve.call1(&wasm_bindgen::JsValue::NULL, &v);
-            }
-            Err(e) => {
-                let _ = reject_ok.call1(&wasm_bindgen::JsValue::NULL, &e);
-            }
-        });
-        let err = Closure::once_into_js(move || {
-            let _ = reject.call1(
-                &wasm_bindgen::JsValue::NULL,
-                &wasm_bindgen::JsValue::from_str("IndexedDB read failed"),
-            );
-        });
-        req.set_onsuccess(Some(ok.unchecked_ref()));
-        req.set_onerror(Some(err.unchecked_ref()));
-    });
-    let val = wasm_bindgen_futures::JsFuture::from(promise)
-        .await
-        .map_err(|_| "Vault read failed".to_string())?;
-    if val.is_undefined() || val.is_null() {
-        Ok(None)
-    } else {
-        Ok(val.as_string())
+    #[wasm_bindgen]
+    extern "C" {
+        #[wasm_bindgen(catch,js_name=ycVault)]
+        async fn transact(owner: &str, epoch: u32, command: &str) -> Result<JsValue, JsValue>;
+        #[wasm_bindgen(js_name=ycVaultEpoch)]
+        pub fn epoch() -> u32;
+        #[wasm_bindgen(js_name=ycVaultLock)]
+        pub fn broadcast_lock();
+        #[wasm_bindgen(js_name=ycVaultWatch)]
+        fn watch(callback: JsValue);
     }
-}
 
-#[cfg(feature = "hydrate")]
-async fn idb_put_str(store_name: &str, key: &str, value: &str) -> Result<(), String> {
-    use wasm_bindgen::{closure::Closure, JsCast};
-    let db = open_db().await?;
-    let tx = db
-        .transaction_with_str_and_mode(store_name, web_sys::IdbTransactionMode::Readwrite)
-        .map_err(|_| "Write transaction failed")?;
-    let store = tx.object_store(store_name).map_err(|_| "Store missing")?;
-    let req = store
-        .put_with_key(
-            &wasm_bindgen::JsValue::from_str(value),
-            &wasm_bindgen::JsValue::from_str(key),
+    type Rows = BTreeMap<String, String>;
+    #[derive(serde::Deserialize)]
+    pub struct Snapshot {
+        header: Option<String>,
+        pub revision: Option<String>,
+        rows: Rows,
+    }
+
+    impl VaultContext {
+        pub fn listen(self) {
+            let callback = Closure::<dyn Fn()>::new(move || {
+                self.clear();
+                self.generation.set(epoch());
+            });
+            watch(callback.into_js_value());
+        }
+        pub fn current(self, stamp: u32) -> bool {
+            epoch() == stamp && self.active_user.try_get_untracked().flatten().is_some()
+        }
+        pub fn user(self) -> Result<Uuid, String> {
+            self.active_user
+                .try_get_untracked()
+                .flatten()
+                .ok_or_else(|| "No active account".into())
+        }
+        fn with_key<T>(
+            self,
+            stamp: u32,
+            use_key: impl FnOnce(&VaultKey) -> Result<T, String>,
+        ) -> Result<T, String> {
+            if !self.current(stamp) {
+                return Err("Session changed".into());
+            }
+            self.key
+                .with_value(|k| use_key(k.as_ref().ok_or("Vault locked")?))
+        }
+        async fn read(self, stamp: u32, mode: &str) -> Result<Snapshot, String> {
+            let owner = self.user()?;
+            let value = transact(&owner.to_string(), stamp, &json!({"mode":mode}).to_string())
+                .await
+                .map_err(|_| "Vault storage unavailable")?;
+            if !self.current(stamp) {
+                return Err("Session changed".into());
+            }
+            serde_json::from_str(&value.as_string().ok_or("Storage error")?)
+                .map_err(|_| "Corrupt vault data".into())
+        }
+        pub async fn load_header(self, stamp: u32) -> Result<Option<VaultHeader>, String> {
+            let s = self.read(stamp, "header").await?;
+            let header: Option<VaultHeader> = s
+                .header
+                .map(|v| serde_json::from_str(&v))
+                .transpose()
+                .map_err(|_| "Vault header corrupted")?;
+            if let Some(h) = &header {
+                if h.user_id != self.user()?
+                    || h.schema_version != vault::VAULT_SCHEMA_VERSION
+                    || !h.kdf.meets_production_minimum()
+                {
+                    return Err("Invalid vault owner, version or key settings".into());
+                }
+            }
+            Ok(header)
+        }
+        async fn commit(self, stamp: u32, command: serde_json::Value) -> Result<(), String> {
+            let owner = self.user()?;
+            if !self.current(stamp) {
+                return Err("Session changed".into());
+            }
+            transact(&owner.to_string(), stamp, &command.to_string())
+                .await
+                .map_err(|e| e.as_string().unwrap_or_else(|| "Vault write failed".into()))?;
+            if !self.current(stamp) {
+                return Err("Session changed. Check storage before retrying.".into());
+            }
+            Ok(())
+        }
+        async fn checked(self, stamp: u32, mode: &str) -> Result<Snapshot, String> {
+            let s = self.read(stamp, mode).await?;
+            let h = self.header.get_value().ok_or("Vault locked")?;
+            if h.user_id != self.user()? || s.header.as_deref() != Some(&encode(&h)?) {
+                self.clear();
+                return Err("Vault changed. Reload before retrying.".into());
+            }
+            self.with_key(stamp, |_| Ok(s))
+        }
+    }
+
+    fn encode<T: Serialize>(v: &T) -> Result<String, String> {
+        serde_json::to_string(v).map_err(|_| "Serialization failed".into())
+    }
+
+    fn decode<T: DeserializeOwned>(
+        header: &VaultHeader,
+        key: &VaultKey,
+        address: &str,
+        raw: &str,
+    ) -> Result<T, String> {
+        let env: VaultEnvelope =
+            serde_json::from_str(raw).map_err(|_| "Invalid record envelope")?;
+        if env.collection.is_empty()
+            || env.record_id.is_empty()
+            || env.collection.contains('|')
+            || env.record_id.contains('|')
+            || env.collection == "_backup"
+            || record_storage_key(header.user_id, &env.collection, &env.record_id) != address
+        {
+            return Err("Record address mismatch".into());
+        }
+        let plain =
+            vault::decrypt_record(key, header, &env).map_err(|_| "Record authentication failed")?;
+        serde_json::from_slice(&plain).map_err(|_| "Invalid record payload".into())
+    }
+
+    pub async fn create_and_store_vault(
+        ctx: VaultContext,
+        stamp: u32,
+        passphrase: &str,
+    ) -> Result<(VaultHeader, VaultKey, String), String> {
+        let user_id = ctx.user()?;
+        let s = ctx.read(stamp, "header").await?;
+        if s.header.is_some() {
+            return Err("Vault already exists".into());
+        }
+        let recovery_key = generate_recovery_key()?;
+        let mut dek = [0u8; DEK_LEN];
+        let mut pw_salt = [0u8; SALT_LEN];
+        let mut pw_nonce = [0u8; NONCE_LEN];
+        let mut rec_salt = [0u8; SALT_LEN];
+        let mut rec_nonce = [0u8; NONCE_LEN];
+        fill_random(&mut dek)?;
+        fill_random(&mut pw_salt)?;
+        fill_random(&mut pw_nonce)?;
+        fill_random(&mut rec_salt)?;
+        fill_random(&mut rec_nonce)?;
+
+        let (header, key) = vault::create_vault(
+            user_id,
+            passphrase.as_bytes(),
+            recovery_key.as_bytes(),
+            VaultKdfParams::recommended(),
+            dek,
+            pw_salt,
+            pw_nonce,
+            rec_salt,
+            rec_nonce,
         )
-        .map_err(|_| "Storage quota exceeded or write rejected")?;
-    let promise = js_sys::Promise::new(&mut |resolve, reject| {
-        let ok = Closure::once_into_js(move || {
-            let _ = resolve.call0(&wasm_bindgen::JsValue::NULL);
-        });
-        let err = Closure::once_into_js(move || {
-            let _ = reject.call1(
-                &wasm_bindgen::JsValue::NULL,
-                &wasm_bindgen::JsValue::from_str("Write rejected (quota or storage error)"),
-            );
-        });
-        req.set_onsuccess(Some(ok.unchecked_ref()));
-        req.set_onerror(Some(err.unchecked_ref()));
-    });
-    wasm_bindgen_futures::JsFuture::from(promise)
-        .await
-        .map_err(|_| "Encrypted write failed (existing data preserved)".to_string())?;
-    Ok(())
-}
-
-#[cfg(feature = "hydrate")]
-async fn idb_delete_key(store_name: &str, key: &str) -> Result<(), String> {
-    use wasm_bindgen::{closure::Closure, JsCast};
-    let db = open_db().await?;
-    let tx = db
-        .transaction_with_str_and_mode(store_name, web_sys::IdbTransactionMode::Readwrite)
-        .map_err(|_| "Delete transaction failed")?;
-    let store = tx.object_store(store_name).map_err(|_| "Store missing")?;
-    let req = store
-        .delete(&wasm_bindgen::JsValue::from_str(key))
-        .map_err(|_| "Delete request failed")?;
-    let promise = js_sys::Promise::new(&mut |resolve, reject| {
-        let ok = Closure::once_into_js(move || {
-            let _ = resolve.call0(&wasm_bindgen::JsValue::NULL);
-        });
-        let err = Closure::once_into_js(move || {
-            let _ = reject.call1(
-                &wasm_bindgen::JsValue::NULL,
-                &wasm_bindgen::JsValue::from_str("Delete failed"),
-            );
-        });
-        req.set_onsuccess(Some(ok.unchecked_ref()));
-        req.set_onerror(Some(err.unchecked_ref()));
-    });
-    wasm_bindgen_futures::JsFuture::from(promise)
-        .await
-        .map_err(|_| "Delete failed".to_string())?;
-    Ok(())
-}
-
-#[cfg(feature = "hydrate")]
-async fn idb_all_keys(store_name: &str) -> Result<Vec<String>, String> {
-    use wasm_bindgen::{closure::Closure, JsCast};
-    let db = open_db().await?;
-    let tx = db
-        .transaction_with_str_and_mode(store_name, web_sys::IdbTransactionMode::Readonly)
-        .map_err(|_| "Key scan failed")?;
-    let store = tx.object_store(store_name).map_err(|_| "Store missing")?;
-    let req = store.get_all_keys().map_err(|_| "getAllKeys failed")?;
-    let promise = js_sys::Promise::new(&mut |resolve, reject| {
-        let r = req.clone();
-        let reject_ok = reject.clone();
-        let ok = Closure::once_into_js(move || match r.result() {
-            Ok(v) => {
-                let _ = resolve.call1(&wasm_bindgen::JsValue::NULL, &v);
-            }
-            Err(e) => {
-                let _ = reject_ok.call1(&wasm_bindgen::JsValue::NULL, &e);
-            }
-        });
-        let err = Closure::once_into_js(move || {
-            let _ = reject.call1(
-                &wasm_bindgen::JsValue::NULL,
-                &wasm_bindgen::JsValue::from_str("Key scan rejected"),
-            );
-        });
-        req.set_onsuccess(Some(ok.unchecked_ref()));
-        req.set_onerror(Some(err.unchecked_ref()));
-    });
-    let val = wasm_bindgen_futures::JsFuture::from(promise)
-        .await
-        .map_err(|_| "Vault key scan failed".to_string())?;
-    let arr = js_sys::Array::from(&val);
-    Ok(arr.iter().filter_map(|v| v.as_string()).collect())
-}
-
-/// High-level encrypted vault operations (strictly local — zero network calls).
-#[cfg(feature = "hydrate")]
-pub async fn load_header(user_id: Uuid) -> Result<Option<VaultHeader>, String> {
-    match idb_get_str(STORE_HEADERS, &user_id.to_string()).await? {
-        Some(raw) => serde_json::from_str(&raw)
-            .map(Some)
-            .map_err(|_| "Vault header corrupted".into()),
-        None => Ok(None),
-    }
-}
-
-#[cfg(feature = "hydrate")]
-pub async fn create_and_store_vault(
-    user_id: Uuid,
-    passphrase: &str,
-) -> Result<(VaultHeader, VaultKey, String), String> {
-    let recovery_key = generate_recovery_key()?;
-    let mut dek = [0u8; DEK_LEN];
-    let mut pw_salt = [0u8; SALT_LEN];
-    let mut pw_nonce = [0u8; NONCE_LEN];
-    let mut rec_salt = [0u8; SALT_LEN];
-    let mut rec_nonce = [0u8; NONCE_LEN];
-    fill_random(&mut dek)?;
-    fill_random(&mut pw_salt)?;
-    fill_random(&mut pw_nonce)?;
-    fill_random(&mut rec_salt)?;
-    fill_random(&mut rec_nonce)?;
-
-    let (header, key) = vault::create_vault(
-        user_id,
-        passphrase.as_bytes(),
-        recovery_key.as_bytes(),
-        VaultKdfParams::recommended(),
-        dek,
-        pw_salt,
-        pw_nonce,
-        rec_salt,
-        rec_nonce,
-    )
-    .map_err(|e| e.to_string())?;
-    let json = serde_json::to_string(&header).map_err(|_| "Serialization failed")?;
-    idb_put_str(STORE_HEADERS, &user_id.to_string(), &json).await?;
-    let _ = request_persistent_storage().await;
-    Ok((header, key, recovery_key))
-}
-
-#[cfg(feature = "hydrate")]
-pub async fn rotate_and_store_passphrase(
-    header: &VaultHeader,
-    dek: &VaultKey,
-    new_passphrase: &str,
-) -> Result<VaultHeader, String> {
-    let mut salt = [0u8; SALT_LEN];
-    let mut nonce = [0u8; NONCE_LEN];
-    fill_random(&mut salt)?;
-    fill_random(&mut nonce)?;
-    let updated = vault::rewrap_passphrase(header, dek, new_passphrase.as_bytes(), salt, nonce)
         .map_err(|e| e.to_string())?;
-    let json = serde_json::to_string(&updated).map_err(|_| "Serialization failed")?;
-    idb_put_str(STORE_HEADERS, &updated.user_id.to_string(), &json).await?;
-    Ok(updated)
-}
+        let json = encode(&header)?;
+        ctx.commit(
+            stamp,
+            json!({"mode":"commit","revision":s.revision,"expected":null,"header":json,"rows":{}}),
+        )
+        .await?;
+        Ok((header, key, recovery_key))
+    }
 
-#[cfg(feature = "hydrate")]
-pub async fn put_encrypted<T: Serialize>(
-    header: &VaultHeader,
-    dek: &VaultKey,
-    collection: &str,
-    record_id: &str,
-    value: &T,
-) -> Result<(), String> {
-    let mut nonce = [0u8; NONCE_LEN];
-    fill_random(&mut nonce)?;
-    let bytes = serde_json::to_vec(value).map_err(|_| "Serialization failed")?;
-    let env = vault::encrypt_record(dek, header, collection, record_id, nonce, &bytes)
-        .map_err(|e| e.to_string())?;
-    let encoded = serde_json::to_string(&env).map_err(|_| "Serialization failed")?;
-    let key = record_storage_key(header.user_id, collection, record_id);
-    idb_put_str(STORE_RECORDS, &key, &encoded).await
-}
+    pub async fn rotate(ctx: VaultContext, stamp: u32, pw: &str) -> Result<VaultHeader, String> {
+        let s = ctx.checked(stamp, "header").await?;
+        let h = ctx.header.get_value().ok_or("Vault locked")?;
+        let mut salt = [0; SALT_LEN];
+        let mut nonce = [0; NONCE_LEN];
+        fill_random(&mut salt)?;
+        fill_random(&mut nonce)?;
+        let updated = ctx.with_key(stamp, |key| {
+            vault::rewrap_passphrase(&h, key, pw.as_bytes(), salt, nonce).map_err(|e| e.to_string())
+        })?;
+        ctx.commit(stamp,json!({"mode":"commit","expected":s.header,"revision":s.revision,"header":encode(&updated)?,"rows":{}})).await?;
+        Ok(updated)
+    }
 
-#[cfg(feature = "hydrate")]
-pub async fn get_encrypted<T: DeserializeOwned>(
-    header: &VaultHeader,
-    dek: &VaultKey,
-    collection: &str,
-    record_id: &str,
-) -> Result<Option<T>, String> {
-    let key = record_storage_key(header.user_id, collection, record_id);
-    let Some(raw) = idb_get_str(STORE_RECORDS, &key).await? else {
-        return Ok(None);
-    };
-    let env: VaultEnvelope = serde_json::from_str(&raw).map_err(|_| "Corrupted record envelope")?;
-    let plain = vault::decrypt_record(dek, header, &env).map_err(|e| e.to_string())?;
-    serde_json::from_slice(&plain)
-        .map(Some)
-        .map_err(|_| "Corrupted record payload".into())
-}
-
-#[cfg(feature = "hydrate")]
-pub async fn list_collection<T: DeserializeOwned>(
-    header: &VaultHeader,
-    dek: &VaultKey,
-    collection: &str,
-) -> Result<Vec<(String, T)>, String> {
-    let prefix = format!("{}|{collection}|", header.user_id);
-    let mut out = Vec::new();
-    for key in idb_all_keys(STORE_RECORDS).await? {
-        if let Some(rec_id) = key.strip_prefix(&prefix) {
-            if let Some(item) = get_encrypted::<T>(header, dek, collection, rec_id).await? {
-                out.push((rec_id.to_string(), item));
+    pub async fn export_user_backup(ctx: VaultContext, stamp: u32) -> Result<VaultBackup, String> {
+        let s = ctx.checked(stamp, "snapshot").await?;
+        let h = ctx.header.get_value().ok_or("Vault locked")?;
+        ctx.with_key(stamp, |key| {
+            for (address, raw) in &s.rows {
+                decode::<serde_json::Value>(&h, key, address, raw)?;
             }
-        }
+            let mut nonce = [0; NONCE_LEN];
+            fill_random(&mut nonce)?;
+            // Authenticate both wrapping slots, including the recovery key metadata.
+            let bytes = encode(&(&h, &s.rows))?;
+            vault::export_backup(&h, key, nonce, bytes.as_bytes()).map_err(|e| e.to_string())
+        })
     }
-    Ok(out)
-}
 
-#[cfg(feature = "hydrate")]
-pub async fn export_user_backup(
-    header: &VaultHeader,
-    dek: &VaultKey,
-) -> Result<VaultBackup, String> {
-    let prefix = format!("{}|", header.user_id);
-    let mut snapshot = serde_json::Map::new();
-    for key in idb_all_keys(STORE_RECORDS).await? {
-        if key.starts_with(&prefix) {
-            if let Some(raw) = idb_get_str(STORE_RECORDS, &key).await? {
-                snapshot.insert(key, serde_json::Value::String(raw));
-            }
+    fn confirm(message: &str) -> Result<(), String> {
+        if web_sys::window().and_then(|w| w.confirm_with_message(message).ok()) == Some(true) {
+            Ok(())
+        } else {
+            Err("Cancelled. Nothing changed.".into())
         }
     }
-    let bytes = serde_json::to_vec(&snapshot).map_err(|_| "Backup serialization failed")?;
-    let mut nonce = [0u8; NONCE_LEN];
-    fill_random(&mut nonce)?;
-    vault::export_backup(header, dek, nonce, &bytes).map_err(|e| e.to_string())
-}
 
-#[cfg(feature = "hydrate")]
-pub async fn restore_user_backup(
-    backup: &VaultBackup,
-    passphrase: &str,
-) -> Result<(VaultHeader, VaultKey, usize), String> {
-    let (dek, plain) = vault::restore_backup_with_passphrase(backup, passphrase.as_bytes())
-        .map_err(|e| e.to_string())?;
-    let snapshot: serde_json::Map<String, serde_json::Value> =
-        serde_json::from_slice(&plain).map_err(|_| "Corrupted backup snapshot")?;
-    let header_json = serde_json::to_string(&backup.header).map_err(|_| "Serialization failed")?;
-    idb_put_str(
-        STORE_HEADERS,
-        &backup.header.user_id.to_string(),
-        &header_json,
-    )
-    .await?;
-    let mut count = 0usize;
-    for (k, v) in snapshot {
-        if let Some(raw) = v.as_str() {
-            idb_put_str(STORE_RECORDS, &k, raw).await?;
-            count += 1;
+    pub async fn restore_user_backup(
+        ctx: VaultContext,
+        stamp: u32,
+        backup: &VaultBackup,
+        pw: &str,
+    ) -> Result<(VaultHeader, VaultKey, usize), String> {
+        let s = ctx.read(stamp, "snapshot").await?;
+        if s.header.is_some() {
+            ctx.with_key(stamp, |_| Ok(()))?;
         }
+        if backup.header.schema_version != vault::VAULT_SCHEMA_VERSION
+            || !backup.header.kdf.meets_production_minimum()
+            || backup.envelope.collection != "_backup"
+            || backup.envelope.record_id != "snapshot"
+        {
+            return Err("Invalid backup version or settings".into());
+        }
+        let (key, plain) = vault::restore_backup_for_user(backup, ctx.user()?, pw.as_bytes())
+            .map_err(|_| "Backup or passphrase invalid for this account")?;
+        let rows = match serde_json::from_slice::<(VaultHeader,Rows)>(&plain) {
+            Ok((bound,rows)) if bound==backup.header=>rows,
+            // Legacy exports omitted the header. Require an independent local match.
+            Err(_) if s.header.as_deref()==Some(&encode(&backup.header)?) =>
+                serde_json::from_slice::<Rows>(&plain).map_err(|_|"Invalid backup contents")?,
+            _=>return Err("Backup header cannot be verified. Legacy exports require the original local header.".into()),
+        };
+        for (address, raw) in &rows {
+            decode::<serde_json::Value>(&backup.header, &key, address, raw)?;
+        }
+        let count = rows.len();
+        confirm(&format!("Replace all {} current local records with {count} records from this backup? This cannot be undone.",s.rows.len()))?;
+        ctx.commit(stamp,json!({"mode":"commit","expected":s.header,"revision":s.revision,"replace":true,"header":encode(&backup.header)?,"rows":rows})).await?;
+        Ok((backup.header.clone(), key, count))
     }
-    Ok((backup.header.clone(), dek, count))
-}
 
-#[cfg(feature = "hydrate")]
-pub async fn wipe_user_vault(user_id: Uuid) -> Result<usize, String> {
-    let prefix = format!("{user_id}|");
-    let mut removed = 0usize;
-    for key in idb_all_keys(STORE_RECORDS).await? {
-        if key.starts_with(&prefix) {
-            idb_delete_key(STORE_RECORDS, &key).await?;
-            removed += 1;
-        }
+    pub async fn wipe_user_vault(ctx: VaultContext, stamp: u32) -> Result<usize, String> {
+        let s = ctx.checked(stamp, "snapshot").await?;
+        confirm("Permanently delete this account's encrypted vault and all its local records on this device?")?;
+        ctx.commit(stamp,json!({"mode":"commit","expected":s.header,"revision":s.revision,"replace":true,"header":null,"rows":{}})).await?;
+        Ok(s.rows.len())
     }
-    idb_delete_key(STORE_HEADERS, &user_id.to_string()).await?;
-    Ok(removed)
 }
+#[cfg(feature = "hydrate")]
+pub use browser::*;
 
 /// Reactive in-memory vault session state (never persists unwrapped DEK!).
 #[derive(Clone, Copy)]
 pub struct VaultContext {
+    pub generation: RwSignal<u32>,
     pub unlocked: RwSignal<bool>,
     pub has_vault: RwSignal<bool>,
     pub active_user: RwSignal<Option<Uuid>>,
@@ -454,6 +330,7 @@ pub struct VaultContext {
 impl VaultContext {
     pub fn new() -> Self {
         Self {
+            generation: RwSignal::new(0),
             unlocked: RwSignal::new(false),
             has_vault: RwSignal::new(false),
             active_user: RwSignal::new(None),
@@ -464,13 +341,22 @@ impl VaultContext {
 
     /// Immediately lock vault and drop/zeroize the in-memory DEK.
     pub fn lock(&self) {
+        #[cfg(feature = "hydrate")]
+        broadcast_lock();
+        #[cfg(not(feature = "hydrate"))]
+        self.clear();
+    }
+    fn clear(&self) {
         self.key.set_value(None);
         self.unlocked.set(false);
     }
 
     /// Lock and detach on logout or account switch so no state leaks across users.
     pub fn reset_for_account(&self, user: Option<Uuid>) {
-        self.key.set_value(None);
+        if self.active_user.get_untracked().is_some() {
+            self.lock();
+        }
+        self.clear();
         self.header.set_value(None);
         self.unlocked.set(false);
         self.has_vault.set(false);

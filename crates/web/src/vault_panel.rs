@@ -21,9 +21,29 @@ pub fn LocalVaultPanel() -> impl IntoView {
 
     #[cfg(feature = "hydrate")]
     Effect::new(move |_| {
-        if let Some(uid) = auth.user_id.get() {
+        let _ = vault.generation.get();
+        if !vault.unlocked.get_untracked() && vault.has_vault.get_untracked() {
+            status.set("Vault locked. Unlock again to continue.".into());
+        }
+        busy.set(false);
+        passphrase.set(String::new());
+        new_passphrase.set(String::new());
+        recovery_input.set(String::new());
+        generated_recovery.set(None);
+        backup_json.set(String::new());
+        if vault.active_user.get().is_some() {
+            #[cfg(feature = "hydrate")]
+            let stamp = crate::vault_store::epoch();
             api::spawn(async move {
-                match crate::vault_store::load_header(uid).await {
+                #[cfg(feature = "hydrate")]
+                if !vault.current(stamp) {
+                    return;
+                }
+                let result = vault.load_header(stamp).await;
+                if !vault.current(stamp) {
+                    return;
+                }
+                match result {
                     Ok(Some(hdr)) => {
                         vault.header.set_value(Some(hdr));
                         vault.has_vault.set(true);
@@ -49,12 +69,28 @@ pub fn LocalVaultPanel() -> impl IntoView {
         };
         busy.set(true);
         status.set("Deriving Argon2id key on-device…".into());
+        #[cfg(feature = "hydrate")]
+        let stamp = crate::vault_store::epoch();
         api::spawn(async move {
             #[cfg(feature = "hydrate")]
+            if !vault.current(stamp) {
+                return;
+            }
+            #[cfg(feature = "hydrate")]
             {
-                match crate::vault_store::create_and_store_vault(uid, &pw).await {
+                if vault.user() != Ok(uid) {
+                    return;
+                }
+                let result = crate::vault_store::create_and_store_vault(vault, stamp, &pw).await;
+                if !vault.current(stamp) {
+                    return;
+                }
+                match result {
                     Ok((hdr, key, rec_key)) => {
                         vault.header.set_value(Some(hdr));
+                        if !vault.current(stamp) {
+                            return;
+                        }
                         vault.key.set_value(Some(key));
                         vault.has_vault.set(true);
                         vault.unlocked.set(true);
@@ -79,7 +115,13 @@ pub fn LocalVaultPanel() -> impl IntoView {
         }
         busy.set(true);
         status.set("Unlocking vault on-device…".into());
+        #[cfg(feature = "hydrate")]
+        let stamp = crate::vault_store::epoch();
         api::spawn(async move {
+            #[cfg(feature = "hydrate")]
+            if !vault.current(stamp) {
+                return;
+            }
             #[cfg(feature = "hydrate")]
             {
                 let Some(hdr) = vault.header.try_get_value().flatten() else {
@@ -89,6 +131,9 @@ pub fn LocalVaultPanel() -> impl IntoView {
                 };
                 match yearcraft_shared::vault::unlock_with_passphrase(&hdr, pw.as_bytes()) {
                     Ok(key) => {
+                        if !vault.current(stamp) {
+                            return;
+                        }
                         vault.key.set_value(Some(key));
                         vault.unlocked.set(true);
                         passphrase.set(String::new());
@@ -110,7 +155,13 @@ pub fn LocalVaultPanel() -> impl IntoView {
             return;
         }
         busy.set(true);
+        #[cfg(feature = "hydrate")]
+        let stamp = crate::vault_store::epoch();
         api::spawn(async move {
+            #[cfg(feature = "hydrate")]
+            if !vault.current(stamp) {
+                return;
+            }
             #[cfg(feature = "hydrate")]
             {
                 let Some(hdr) = vault.header.try_get_value().flatten() else {
@@ -121,6 +172,9 @@ pub fn LocalVaultPanel() -> impl IntoView {
                 match yearcraft_shared::vault::unlock_with_recovery_key(&hdr, rec.trim().as_bytes())
                 {
                     Ok(key) => {
+                        if !vault.current(stamp) {
+                            return;
+                        }
                         vault.key.set_value(Some(key));
                         vault.unlocked.set(true);
                         recovery_input.set(String::new());
@@ -145,25 +199,29 @@ pub fn LocalVaultPanel() -> impl IntoView {
             return;
         }
         busy.set(true);
+        #[cfg(feature = "hydrate")]
+        let stamp = crate::vault_store::epoch();
         api::spawn(async move {
             #[cfg(feature = "hydrate")]
+            if !vault.current(stamp) {
+                return;
+            }
+            #[cfg(feature = "hydrate")]
             {
-                let hdr_opt = vault.header.try_get_value().flatten();
-                let key_ok = vault.key.with_value(|k| k.as_ref().map(|v| *v.as_bytes()));
-                if let (Some(hdr), Some(raw_dek)) = (hdr_opt, key_ok) {
-                    let temp = yearcraft_shared::vault::VaultKey::from_bytes(raw_dek);
-                    match crate::vault_store::rotate_and_store_passphrase(&hdr, &temp, &next_pw)
-                        .await
-                    {
-                        Ok(updated) => {
-                            vault.header.set_value(Some(updated));
-                            new_passphrase.set(String::new());
-                            status.set("Vault passphrase rotated cleanly — all encrypted records preserved.".into());
-                        }
-                        Err(e) => status.set(e),
+                let result = crate::vault_store::rotate(vault, stamp, &next_pw).await;
+                if !vault.current(stamp) {
+                    return;
+                }
+                match result {
+                    Ok(updated) => {
+                        vault.header.set_value(Some(updated));
+                        new_passphrase.set(String::new());
+                        status.set(
+                            "Vault passphrase rotated cleanly — all encrypted records preserved."
+                                .into(),
+                        );
                     }
-                } else {
-                    status.set("Unlock the vault first.".into());
+                    Err(e) => status.set(e),
                 }
             }
             #[cfg(not(feature = "hydrate"))]
@@ -174,25 +232,28 @@ pub fn LocalVaultPanel() -> impl IntoView {
 
     let on_export_backup = move |_| {
         busy.set(true);
+        #[cfg(feature = "hydrate")]
+        let stamp = crate::vault_store::epoch();
         api::spawn(async move {
             #[cfg(feature = "hydrate")]
+            if !vault.current(stamp) {
+                return;
+            }
+            #[cfg(feature = "hydrate")]
             {
-                let hdr_opt = vault.header.try_get_value().flatten();
-                let raw_opt = vault.key.with_value(|k| k.as_ref().map(|v| *v.as_bytes()));
-                if let (Some(hdr), Some(raw)) = (hdr_opt, raw_opt) {
-                    let temp = yearcraft_shared::vault::VaultKey::from_bytes(raw);
-                    match crate::vault_store::export_user_backup(&hdr, &temp).await {
-                        Ok(bk) => match serde_json::to_string(&bk) {
-                            Ok(json) => {
-                                backup_json.set(json);
-                                status.set("Encrypted backup generated below. Store it somewhere safe offline.".into());
-                            }
-                            Err(_) => status.set("Could not encode backup.".into()),
-                        },
-                        Err(e) => status.set(e),
-                    }
-                } else {
-                    status.set("Unlock the vault before exporting a backup.".into());
+                let result = crate::vault_store::export_user_backup(vault, stamp).await;
+                if !vault.current(stamp) {
+                    return;
+                }
+                match result {
+                    Ok(bk) => match serde_json::to_string(&bk) {
+                        Ok(json) => {
+                            backup_json.set(json);
+                            status.set("Encrypted backup generated below. Store it somewhere safe offline.".into());
+                        }
+                        Err(_) => status.set("Could not encode backup.".into()),
+                    },
+                    Err(e) => status.set(e),
                 }
             }
             busy.set(false);
@@ -207,13 +268,29 @@ pub fn LocalVaultPanel() -> impl IntoView {
             return;
         }
         busy.set(true);
+        #[cfg(feature = "hydrate")]
+        let stamp = crate::vault_store::epoch();
         api::spawn(async move {
+            #[cfg(feature = "hydrate")]
+            if !vault.current(stamp) {
+                return;
+            }
             #[cfg(feature = "hydrate")]
             {
                 match serde_json::from_str::<yearcraft_shared::vault::VaultBackup>(&raw) {
-                    Ok(bk) => match crate::vault_store::restore_user_backup(&bk, &pw).await {
+                    Ok(bk) => match {
+                        let result =
+                            crate::vault_store::restore_user_backup(vault, stamp, &bk, &pw).await;
+                        if !vault.current(stamp) {
+                            return;
+                        }
+                        result
+                    } {
                         Ok((hdr, key, count)) => {
                             vault.header.set_value(Some(hdr));
+                            if !vault.current(stamp) {
+                                return;
+                            }
                             vault.key.set_value(Some(key));
                             vault.has_vault.set(true);
                             vault.unlocked.set(true);
@@ -236,10 +313,23 @@ pub fn LocalVaultPanel() -> impl IntoView {
             return;
         };
         busy.set(true);
+        #[cfg(feature = "hydrate")]
+        let stamp = crate::vault_store::epoch();
         api::spawn(async move {
             #[cfg(feature = "hydrate")]
+            if !vault.current(stamp) {
+                return;
+            }
+            #[cfg(feature = "hydrate")]
             {
-                match crate::vault_store::wipe_user_vault(uid).await {
+                if vault.user() != Ok(uid) {
+                    return;
+                }
+                let result = crate::vault_store::wipe_user_vault(vault, stamp).await;
+                if !vault.current(stamp) {
+                    return;
+                }
+                match result {
                     Ok(n) => {
                         vault.reset_for_account(Some(uid));
                         generated_recovery.set(None);
@@ -314,18 +404,18 @@ pub fn LocalVaultPanel() -> impl IntoView {
                 </details>
             </Show>
 
-            <Show when=move || vault.unlocked.get()>
+            <Show when=move || vault.unlocked.get() || !vault.has_vault.get()>
                 <details class="yc-mt-2">
                     <summary style="font-size:0.82rem">"Rotate passphrase, backup & local wipe"</summary>
                     <div class="yc-stack yc-mt-2" style="gap:10px">
                         <div class="yc-row" style="flex-wrap:wrap;gap:8px">
                             <input type="password" class="yc-input" style="flex:1;min-width:200px" placeholder="New vault passphrase (10+ chars)" prop:value=new_passphrase on:input=move |ev| new_passphrase.set(event_target_value(&ev))/>
-                            <button type="button" class="yc-btn yc-btn-sm" disabled=busy on:click=on_rotate>"Rotate passphrase"</button>
+                            <button type="button" class="yc-btn yc-btn-sm" disabled=move || busy.get() || !vault.unlocked.get() on:click=on_rotate>"Rotate passphrase"</button>
                         </div>
                         <div class="yc-row" style="flex-wrap:wrap;gap:8px">
-                            <button type="button" class="yc-btn yc-btn-sm" disabled=busy on:click=on_export_backup>"Export encrypted backup"</button>
+                            <button type="button" class="yc-btn yc-btn-sm" disabled=move || busy.get() || !vault.unlocked.get() on:click=on_export_backup>"Export encrypted backup"</button>
                             <button type="button" class="yc-btn yc-btn-sm" disabled=busy on:click=on_restore_backup>"Restore from JSON"</button>
-                            <button type="button" class="yc-btn yc-btn-sm yc-btn-ghost" disabled=busy on:click=on_wipe>"Delete local vault"</button>
+                            <button type="button" class="yc-btn yc-btn-sm yc-btn-ghost" disabled=move || busy.get() || !vault.unlocked.get() on:click=on_wipe>"Delete local vault"</button>
                         </div>
                         <label class="yc-field">
                             <span>"Encrypted backup JSON"</span>

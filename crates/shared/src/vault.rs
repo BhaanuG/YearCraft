@@ -31,6 +31,8 @@ pub enum VaultError {
     UnsupportedVersion(u32),
     #[error("Invalid KDF parameters")]
     InvalidKdfParams,
+    #[error("Vault belongs to a different account")]
+    WrongAccount,
     #[error("Key derivation failed")]
     KeyDerivationFailed,
     #[error("Encryption failed")]
@@ -72,19 +74,28 @@ impl VaultKdfParams {
     }
 
     /// Enforce strict lower AND upper bounds so untrusted/corrupted vault metadata
-    /// cannot trigger unbounded Argon2id memory or CPU consumption (DoS).
+    /// cannot weaken encryption or trigger unbounded Argon2id memory/CPU consumption (DoS).
     fn validate(self) -> Result<Params, VaultError> {
+        const MIN_MEM_KIB: u32 = if cfg!(test) { 128 } else { 19_456 }; // 19 MiB OWASP floor in production
+        const MIN_T_COST: u32 = if cfg!(test) { 1 } else { 2 };
         const MAX_MEM_KIB: u32 = 262_144; // 256 MiB hard cap
         const MAX_T_COST: u32 = 10;
         const MAX_P_COST: u32 = 4;
-        if !(128..=MAX_MEM_KIB).contains(&self.m_cost_kib)
-            || !(1..=MAX_T_COST).contains(&self.t_cost)
+        if !(MIN_MEM_KIB..=MAX_MEM_KIB).contains(&self.m_cost_kib)
+            || !(MIN_T_COST..=MAX_T_COST).contains(&self.t_cost)
             || !(1..=MAX_P_COST).contains(&self.p_cost)
         {
             return Err(VaultError::InvalidKdfParams);
         }
         Params::new(self.m_cost_kib, self.t_cost, self.p_cost, Some(DEK_LEN))
             .map_err(|_| VaultError::InvalidKdfParams)
+    }
+
+    /// Explicitly check OWASP production KDF minimums regardless of test cfg.
+    pub fn meets_production_minimum(self) -> bool {
+        (19_456..=262_144).contains(&self.m_cost_kib)
+            && (2..=10).contains(&self.t_cost)
+            && (1..=4).contains(&self.p_cost)
     }
 }
 
@@ -442,6 +453,19 @@ pub fn restore_backup_with_passphrase(
     Ok((dek, plain))
 }
 
+/// Restore an encrypted backup only after verifying account ownership, schema compatibility,
+/// and authenticated GCM tag integrity.
+pub fn restore_backup_for_user(
+    backup: &VaultBackup,
+    expected_user_id: Uuid,
+    passphrase: &[u8],
+) -> Result<(VaultKey, Vec<u8>), VaultError> {
+    if backup.header.user_id != expected_user_id || backup.envelope.user_id != expected_user_id {
+        return Err(VaultError::WrongAccount);
+    }
+    restore_backup_with_passphrase(backup, passphrase)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -605,5 +629,20 @@ mod tests {
             too_high_iter.validate().err(),
             Some(VaultError::InvalidKdfParams)
         );
+        assert!(VaultKdfParams::recommended().meets_production_minimum());
+        assert!(!VaultKdfParams::fast_for_test().meets_production_minimum());
+    }
+
+    #[test]
+    fn restore_backup_rejects_wrong_account_ownership() {
+        let owner_a = Uuid::new_v4();
+        let owner_b = Uuid::new_v4();
+        let (header, dek) = sample_vault(owner_a);
+        let backup = export_backup(&header, &dek, [15u8; NONCE_LEN], b"{}").expect("export");
+        assert_eq!(
+            restore_backup_for_user(&backup, owner_b, b"my-vault-passphrase-123!").err(),
+            Some(VaultError::WrongAccount)
+        );
+        assert!(restore_backup_for_user(&backup, owner_a, b"my-vault-passphrase-123!").is_ok());
     }
 }
