@@ -37,8 +37,8 @@ pub async fn security_headers(req: Request<Body>, next: Next) -> Response {
         HeaderValue::from_static(
             "default-src 'self'; \
              script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; \
-             style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; \
-             font-src 'self' https://fonts.gstatic.com; \
+             style-src 'self' 'unsafe-inline'; \
+             font-src 'self'; \
              img-src 'self' https: data:; \
              connect-src 'self'; \
              frame-ancestors 'none'; \
@@ -191,10 +191,6 @@ pub fn is_allowed_in_auth_only(path: &str, method: &Method) -> bool {
     matches!(path, "/api/health")
         || path.starts_with("/api/auth/")
         || (path == "/api/account" && *method == Method::DELETE)
-        || matches!(
-            path,
-            "/api/environment/weather" | "/api/environment/geocode"
-        )
 }
 
 /// Middleware rejecting all personal-data `/api/*` endpoints in `AUTH_ONLY_MODE=true`

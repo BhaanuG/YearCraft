@@ -1,7 +1,7 @@
 const {chromium}=require('playwright-core');
 const assert=require('node:assert/strict');
 (async()=>{
-  const origin='http://127.0.0.1:3000';
+  const origin='http://127.0.0.1:'+(process.env.YC_TEST_PORT||'3000');
   const browser=await chromium.launch({channel:'chrome',headless:true});
   try {
     const page=await browser.newPage({baseURL:origin,serviceWorkers:'block'});
@@ -10,22 +10,24 @@ const assert=require('node:assert/strict');
       data:{email:'vault-'+Date.now()+'@example.test',password:'Local-ci-only-482!',display_name:'Local'}});
     assert(registered.ok());
     const personal=[];
-    // Reuse the CI server's auth session and exercise the local-mode shell.
-    await page.route('**/*',async route=>{
-      const req=route.request();
-      const path=new URL(req.url()).pathname;
-      if(path.startsWith('/api/')&&!path.startsWith('/api/auth/')){
-        personal.push(path.split('/')[2]);return route.abort();
-      }
-      if(req.resourceType()!=='document')return route.continue();
-      const response=await route.fetch();
-      const html=await response.text();
-      return route.fulfill({response,body:html.replace('content="server"','content="local"')});
+    const me=await page.request.get('/api/auth/me');
+    assert(me.ok());
+    assert.deepEqual(Object.keys(await me.json()),['user_id']);
+    for(const [method,path] of [['GET','tasks'],['POST','tasks'],['PUT','cash'],['PUT','journal'],['GET','notes'],['GET','intelligence/recommendations'],['GET','environment/weather']]){
+      const response=await page.request.fetch('/api/'+path,{method,headers:{Origin:origin}});
+      assert.equal(response.status(),403,path);
+      assert.match((await response.json()).error,/authentication-only/);
+    }
+    page.on('request',req=>{
+      const url=new URL(req.url());
+      if(url.origin!==origin || (url.pathname.startsWith('/api/')&&!url.pathname.startsWith('/api/auth/')))
+        personal.push(url.origin===origin?url.pathname.split('/')[2]:'external');
     });
     const pass='test-only-local-phrase-26';
     const input=page.getByLabel('Vault passphrase (separate from login)',{exact:true});
     const click=name=>page.getByRole('button',{name,exact:true}).click();
     await page.goto('/Today.rs');
+    assert.equal(await page.locator('meta[name=yc-storage]').getAttribute('content'),'local');
     await input.fill(pass);
     await click('Create local vault');
     await click('I have saved it');

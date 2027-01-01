@@ -121,7 +121,7 @@ pub(crate) struct CreatedId {
 #[derive(Deserialize)]
 pub(crate) struct AuthMePayload {
     pub(crate) user_id: Uuid,
-    pub(crate) preferences: yearcraft_shared::UserPreferences,
+    pub(crate) preferences: Option<yearcraft_shared::UserPreferences>,
 }
 
 #[derive(Deserialize)]

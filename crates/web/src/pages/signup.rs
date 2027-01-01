@@ -36,7 +36,9 @@ pub fn SignUpPage() -> impl IntoView {
                     if let Ok(me) = api::get_json::<AuthMePayload>("/api/auth/me").await {
                         let uid = me.user_id;
                         auth.user_id.set(Some(uid));
-                        auth.apply_prefs(me.preferences);
+                        if let Some(prefs) = me.preferences {
+                            auth.apply_prefs(prefs);
+                        }
                         auth.show_toast("Your personal workspace is ready.");
                         nav("/Home", Default::default());
                     } else {

@@ -165,7 +165,7 @@ impl Default for AuthState {
 #[derive(Deserialize)]
 struct MeResponse {
     user_id: Uuid,
-    preferences: UserPreferences,
+    preferences: Option<UserPreferences>,
 }
 
 pub fn shell(options: LeptosOptions) -> impl IntoView {
@@ -275,7 +275,9 @@ pub fn App() -> impl IntoView {
                         auth.auth_checked.set(true);
                         return;
                     }
-                    auth.apply_prefs(me.preferences);
+                    if let Some(prefs) = me.preferences {
+                        auth.apply_prefs(prefs);
+                    }
                     // Load environment & personal targets in parallel (zero extra waterfall latency).
                     api::spawn(async move {
                         let prior = env_ctx.prefs.get_untracked();

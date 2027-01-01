@@ -326,7 +326,7 @@ pub fn Sidebar() -> impl IntoView {
 #[derive(Deserialize)]
 struct MePayload {
     user_id: Uuid,
-    preferences: UserPreferences,
+    preferences: Option<UserPreferences>,
 }
 
 #[derive(Deserialize)]
@@ -438,7 +438,9 @@ pub fn AuthModal() -> impl IntoView {
                 Ok(_) => {
                     if let Ok(me) = api::get_json::<MePayload>("/api/auth/me").await {
                         auth.user_id.set(Some(me.user_id));
-                        auth.apply_prefs(me.preferences);
+                        if let Some(prefs) = me.preferences {
+                            auth.apply_prefs(prefs);
+                        }
                     }
                     set_password.set(String::new());
                     auth.auth_modal_open.set(false);

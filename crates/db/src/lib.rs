@@ -35,6 +35,15 @@ pub async fn create_user_with_preferences(
     password_hash: &str,
     display_name: &str,
 ) -> Result<UserPublic, sqlx::Error> {
+    create_account(pool, email, password_hash, Some(display_name)).await
+}
+
+pub async fn create_account(
+    pool: &PgPool,
+    email: &str,
+    password_hash: &str,
+    display_name: Option<&str>,
+) -> Result<UserPublic, sqlx::Error> {
     let mut tx = pool.begin().await?;
 
     let row = sqlx::query(
@@ -53,16 +62,18 @@ pub async fn create_user_with_preferences(
     let email: String = row.get("email");
     let created_at: DateTime<Utc> = row.get("created_at");
 
-    sqlx::query(
-        r#"
+    if let Some(display_name) = display_name {
+        sqlx::query(
+            r#"
         INSERT INTO user_preferences (user_id, display_name)
         VALUES ($1, $2)
         "#,
-    )
-    .bind(user_id)
-    .bind(display_name)
-    .execute(&mut *tx)
-    .await?;
+        )
+        .bind(user_id)
+        .bind(display_name)
+        .execute(&mut *tx)
+        .await?;
+    }
 
     tx.commit().await?;
 

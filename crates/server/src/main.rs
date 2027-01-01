@@ -219,6 +219,10 @@ const LOCAL_MODE = false;
 const LOCAL_ASSETS = ['/vault-idb.js','/vault-shell.html','/pkg/yearcraft-web.js','/pkg/yearcraft-web_bg.wasm','/pkg/yearcraft-web.css'];
 const VAULT_CACHE = 'yearcraft-local-shell-v1';
 const STATIC_ASSETS = [
+  "/fonts/inter-latin-wght-normal.woff2",
+  "/fonts/newsreader-latin-standard-normal.woff2",
+  "/fonts/newsreader-latin-standard-italic.woff2",
+  "/fonts/space-grotesk-latin-wght-normal.woff2",
   "/offline.html",
   "/favicon.svg",
   "/manifest.webmanifest",
@@ -816,6 +820,46 @@ async fn main() {
 
     let app = Router::new()
         .route("/assets/landscape-bg.webp", get(landscape_bg))
+        .route(
+            "/fonts/inter-latin-wght-normal.woff2",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "font/woff2")],
+                    include_bytes!("../../web/assets/fonts/inter-latin-wght-normal.woff2")
+                        .as_slice(),
+                )
+            }),
+        )
+        .route(
+            "/fonts/newsreader-latin-standard-normal.woff2",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "font/woff2")],
+                    include_bytes!("../../web/assets/fonts/newsreader-latin-standard-normal.woff2")
+                        .as_slice(),
+                )
+            }),
+        )
+        .route(
+            "/fonts/newsreader-latin-standard-italic.woff2",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "font/woff2")],
+                    include_bytes!("../../web/assets/fonts/newsreader-latin-standard-italic.woff2")
+                        .as_slice(),
+                )
+            }),
+        )
+        .route(
+            "/fonts/space-grotesk-latin-wght-normal.woff2",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "font/woff2")],
+                    include_bytes!("../../web/assets/fonts/space-grotesk-latin-wght-normal.woff2")
+                        .as_slice(),
+                )
+            }),
+        )
         .route("/manifest.webmanifest", get(web_manifest))
         .route("/offline.html", get(offline_page))
         .route(

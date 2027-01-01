@@ -4,7 +4,7 @@ on:
   push:
     branches: [ main ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, release/unified-rc ]
 
 permissions:
   contents: read
@@ -116,6 +116,15 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' -u 'staging:ci-gate-secret' -H 'Origin: https://staging.example.org' -H 'Content-Type: application/json' -d '{}' -X POST http://127.0.0.1:3000/api/auth/register)" = 403
           kill "$gate_srv"
           wait "$gate_srv" || true
+          AUTH_ONLY_MODE=true target/debug/yearcraft-server &
+          local_server=$!
+          trap 'kill "$local_server" || true' EXIT
+          curl --fail --retry-connrefused --retry 12 http://127.0.0.1:3000/readyz
+          NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tests/local-workspace.cjs
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f tests/auth-only.sql
+          kill "$local_server"
+          wait "$local_server" || true
+          trap - EXIT
           target/debug/yearcraft-server &
           server=$!
           trap 'kill "$server" || true' EXIT
@@ -127,7 +136,6 @@ jobs:
           wasm-bindgen target/wasm32-unknown-unknown/wasm-release/examples/dialog_fixture.wasm --target web --out-name dialog --out-dir target/dialog-test
           NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tests/dialog.cjs
           YC_VAULT_PKG=target/site/pkg NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tests/vault.cjs
-          NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tests/local-workspace.cjs
           stat --format='Hydration WASM bytes %s' target/site/pkg/yearcraft-web_bg.wasm
           gzip -c target/site/pkg/yearcraft-web_bg.wasm | wc -c
           node tests/capacity.cjs "$server"
