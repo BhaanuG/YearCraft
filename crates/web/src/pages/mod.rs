@@ -93,6 +93,7 @@ pub(crate) struct CreateVisionBody {
 
 #[derive(Serialize)]
 pub(crate) struct UpsertMonthlyResetBody {
+    pub(crate) previous: Option<chrono::DateTime<chrono::Utc>>,
     pub(crate) month_year: String,
     pub(crate) achievements: String,
     pub(crate) challenges: String,

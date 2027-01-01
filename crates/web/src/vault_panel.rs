@@ -249,8 +249,14 @@ pub fn LocalVaultPanel() -> impl IntoView {
                 match result {
                     Ok(bk) => match serde_json::to_string(&bk) {
                         Ok(json) => {
+                            let download = api::local_mode()
+                                .then(|| crate::vault_store::download_archive(&json));
                             backup_json.set(json);
-                            status.set("Encrypted backup generated below. Store it somewhere safe offline.".into());
+                            status.set(match download{
+                                Some(Ok(()))=>"Encrypted backup prepared. Verify the downloaded file or copy the JSON below.",
+                                Some(Err(_))=>"Download unavailable. Copy the encrypted JSON below and store it safely.",
+                                None=>"Encrypted backup generated below. Store it somewhere safe offline."
+                            }.into());
                         }
                         Err(_) => status.set("Could not encode backup.".into()),
                     },

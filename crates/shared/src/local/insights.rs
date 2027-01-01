@@ -403,6 +403,12 @@ impl Repository {
                     .cloned()
                     .map(input::<HealthLog>)
                     .transpose()?;
+                let profile = self
+                    .rows
+                    .get("prefs|profile")
+                    .cloned()
+                    .map(input::<UserPreferences>)
+                    .transpose()?;
                 let locale = self.dispatch("GET", "/api/preferences/locale", Value::Null)?;
                 let progress = goals
                     .iter()
@@ -411,7 +417,7 @@ impl Repository {
                     .checked_div(goals.len())
                     .unwrap_or_default();
                 Ok(
-                    json!({"hidden_home":[],"onboarding_completed":false,"open_tasks":tasks.iter().filter(|t|!t.completed).count(),"completed_tasks_today":tasks.iter().filter(|t|t.completed_at.is_some_and(|at|at.with_timezone(&zone).date_naive()==self.today)).count(),"active_habits":habits.len(),"habits_done_today":habits.iter().filter(|h|h.completed_today).count(),"upcoming_events":events,"overall_goal_progress":progress,"active_goals":goals.iter().filter(|g|g.progress<100).count(),"finance_summary":FinanceSummary{total_income:income,total_expenses:expenses,net_balance:income-expenses},"water_today":health.as_ref().map_or(0,|h|h.water_glasses),"steps_today":health.as_ref().map_or(0,|h|h.steps),"sleep_hours_today":health.and_then(|h|h.sleep_hours),"latest_journal_excerpt":null,"currency":locale["currency"],"planning_year":locale["planning_year"]}),
+                    json!({"hidden_home":profile.as_ref().map(|v|v.hidden_home.clone()).unwrap_or_default(),"onboarding_completed":profile.as_ref().is_some_and(|v|v.onboarding_completed),"open_tasks":tasks.iter().filter(|t|!t.completed).count(),"completed_tasks_today":tasks.iter().filter(|t|t.completed_at.is_some_and(|at|at.with_timezone(&zone).date_naive()==self.today)).count(),"active_habits":habits.len(),"habits_done_today":habits.iter().filter(|h|h.completed_today).count(),"upcoming_events":events,"overall_goal_progress":progress,"active_goals":goals.iter().filter(|g|g.progress<100).count(),"finance_summary":FinanceSummary{total_income:income,total_expenses:expenses,net_balance:income-expenses},"water_today":health.as_ref().map_or(0,|h|h.water_glasses),"steps_today":health.as_ref().map_or(0,|h|h.steps),"sleep_hours_today":health.and_then(|h|h.sleep_hours),"latest_journal_excerpt":null,"currency":locale["currency"],"planning_year":locale["planning_year"]}),
                 )
             }
             _ => self.extras(m, path, b),

@@ -44,13 +44,17 @@
   setInterval(check, 15000);
   window.ycVaultWatch = callback => { notify = callback; };
   window.ycVaultEpoch = check;
-  window.ycLedgerDownload = (csv,calendar=false) => {
+  function download(content,type,filename) {
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([csv],{type:calendar?'text/calendar;charset=utf-8':'text/csv;charset=utf-8'}));
-    a.download = calendar?'yearcraft.ics':'yearcraft-finances.csv';
+    a.href = URL.createObjectURL(new Blob([content],{type}));
+    a.download = filename;
     a.click();
     setTimeout(()=>URL.revokeObjectURL(a.href),1000);
-  };
+  }
+  window.ycLedgerDownload = (csv,calendar=false) => download(csv,
+    calendar?'text/calendar;charset=utf-8':'text/csv;charset=utf-8',
+    calendar?'yearcraft.ics':'yearcraft-finances.csv');
+  window.ycVaultDownload = archive => download(archive,'application/json','yearcraft-encrypted-backup.json');
   window.ycVaultLock = () => lock(true);
   window.ycVault = (owner, epoch, json) => new Promise((resolve,reject) => {
     const command = JSON.parse(json);

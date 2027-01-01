@@ -14,7 +14,7 @@ const assert=require('node:assert/strict');
         authFailures.push(response.status());
     });
     async function paceReload(){
-      const oldest=authRequests.at(-15);
+      const oldest=authRequests.at(-12);
       if(oldest) {
         const wait=oldest+61000-Date.now();
         if(wait>0)await new Promise(resolve=>setTimeout(resolve,wait));
@@ -87,11 +87,16 @@ const assert=require('node:assert/strict');
     await input.fill(pass);
     await click('Unlock vault');
     await page.getByRole('link',{name:'Data & Account',exact:true}).click();
+    assert.equal(await page.locator('a[href="/api/account/export"]').count(),0);
     await page.getByText('Rotate passphrase, backup & local wipe',{exact:true}).click();
+    const download=page.waitForEvent('download');
     await click('Export encrypted backup');
     const archive=page.getByLabel('Encrypted backup JSON');
     await page.waitForFunction(()=>Array.from(document.querySelectorAll('textarea')).some(t=>t.value.includes('yearcraft-vault-backup-v1')));
     const copy=await archive.inputValue();
+    const file=await download;
+    assert.equal(file.suggestedFilename(),'yearcraft-encrypted-backup.json');
+    assert(require('node:fs').readFileSync(await file.path(),'utf8')===copy);
     assert(!copy.includes(title)&&!copy.includes(recovery));
     const {header,envelope}=JSON.parse(copy);
     assert.notDeepEqual(header.wrapped_dek_passphrase.salt,header.wrapped_dek_recovery.salt);
@@ -131,6 +136,21 @@ const assert=require('node:assert/strict');
       await input.waitFor({state:'hidden'});
       await page.locator('main.yc-workspace').getByRole('heading').first().waitFor();
       await page.waitForLoadState('networkidle');
+      if(route==='Monthly-Reset'){
+        await page.getByText('Habit Check-ins',{exact:true}).waitFor();
+        const wins=page.getByLabel('Monthly wins',{exact:true});
+        for(const text of ['Private reflection','Edited private reflection']){
+          await wins.fill(text);
+          await click('Save reflection');
+          await page.locator('li').getByText(text,{exact:true}).waitFor();
+        }
+        await paceReload();
+        await page.reload();
+        await input.fill(pass);
+        await click('Unlock vault');
+        await page.locator('[aria-label="Monthly wins"]:enabled').waitFor();
+        assert.equal(await wins.inputValue(),'Edited private reflection');
+      }
       assert.deepEqual(personal,[],route+' must not contact external or personal APIs');
       console.log('Authenticated local route',route);
     }

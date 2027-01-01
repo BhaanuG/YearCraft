@@ -6,6 +6,8 @@ Last updated: 2027-01-01
 
 ### PR #4 Advanced Security review
 
+The security test and initial disposition are recorded in `90c73ed`. In a subsequent Windows Chrome run with disposable PostgreSQL, local account export downloaded encrypted JSON byte-for-byte equal to the recovery archive. The cloud export link was absent. The Monthly Reset page loaded the summary, created a reflection, edited it and read the edited text back after reload and unlock. Rust covered exact month totals including leap day, stale edits and retention of existing reflection fields. These are user-requested summaries of records, separate from automated inference.
+
 The [bot review](https://github.com/BhaanuG/YearCraft/pull/4#pullrequestreview-6582614426) summarizes checks rather than creating separate threads. GitHub check 164522389682 at `dc51c2b` has 23 annotations, all “Hard-coded cryptographic value”. Source dispositions below use that revision’s line numbers.
 
 | Source | Disposition | Evidence |

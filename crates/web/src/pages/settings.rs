@@ -2087,11 +2087,13 @@ pub fn SettingsPage() -> impl IntoView {
                                 <h2>"Data & Account"</h2>
                                 <p class="yc-subtle yc-mt-1">"Own your data completely: export a full portable copy, clear browser cache, or permanently remove your account."</p>
 
+                                <Show when=move || !api::local_mode()>
                                 <div class="yc-eyebrow yc-mt-3">"Portable export"</div>
                                 <p class="yc-subtle yc-mt-1">"Downloads all tasks, habits, goals, finances, health logs, journal entries, and intelligence history as JSON."</p>
                                 <div class="yc-row yc-mt-2">
                                     <a href="/api/account/export" class="yc-btn yc-btn-sm yc-btn-primary" download="yearcraft-export.json">"Export data (JSON)"</a>
                                 </div>
+                                </Show>
 
                                 <div class="yc-eyebrow yc-mt-3">"Browser cache"</div>
                                 <p class="yc-subtle yc-mt-1">"Clears cached weather, local artwork visibility fallback, and custom goal drafts stored in this browser. Your PostgreSQL account data stays untouched."</p>

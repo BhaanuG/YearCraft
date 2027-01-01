@@ -573,13 +573,77 @@ impl Repository {
                 row.revision += 1;
                 self.put("balance", row.week, row)
             }
-            ("GET", ["monthly-resets"]) => Ok(json!(self.list::<MonthlyReset>("reflections")?)),
+            ("GET", ["monthly-resets", "summary"]) => {
+                let month_year = validation::validate_month_year(
+                    q.strip_prefix("month_year=").ok_or("Missing month")?,
+                )
+                .map_err(|e| e.to_string())?;
+                let start: NaiveDate = format!("{month_year}-01")
+                    .parse()
+                    .map_err(|_| "Invalid month")?;
+                let inside = |d: NaiveDate| d.with_day(1) == Some(start);
+                let zone = self.zone()?;
+                let mut tx = self.list::<FinancialTransaction>("transactions")?;
+                tx.retain(|t| inside(t.occurred_on));
+                let amounts = calc::compute_finance_summary(&tx);
+                Ok(json!(MonthlySummary {
+                    month_year,
+                    tasks_completed: self
+                        .list::<TaskItem>("tasks")?
+                        .iter()
+                        .filter(|t| t.completed
+                            && inside(
+                                t.due_date.unwrap_or_else(|| t
+                                    .created_at
+                                    .with_timezone(&zone)
+                                    .date_naive())
+                            ))
+                        .count() as i64,
+                    goals_completed: self
+                        .list::<GoalItem>("goals")?
+                        .iter()
+                        .filter(|g| g.progress == 100
+                            && g.completed_at
+                                .is_some_and(|d| inside(d.with_timezone(&zone).date_naive())))
+                        .count() as i64,
+                    habit_checkins: self
+                        .list::<ToggleHabitRequest>("checkins")?
+                        .iter()
+                        .filter(|l| l.completed && !l.skipped && inside(l.logged_on))
+                        .count() as i64,
+                    moods_logged: self
+                        .list::<DailyMood>("mood")?
+                        .iter()
+                        .filter(|d| inside(d.logged_on))
+                        .count() as i64,
+                    total_income: amounts.total_income,
+                    total_expenses: amounts.total_expenses,
+                    net_balance: amounts.net_balance,
+                }))
+            }
+            ("GET", ["monthly-resets"]) => {
+                let mut entries = self.list::<MonthlyReset>("reflections")?;
+                entries.reverse();
+                Ok(json!(entries))
+            }
             ("PUT", ["monthly-resets"]) => {
                 let mut row = b;
                 let period = validation::validate_month_year(
                     row["month_year"].as_str().ok_or("Missing month")?,
                 )
                 .map_err(|e| e.to_string())?;
+                let previous = self.rows.get(&format!("reflections|{period}"));
+                if row["previous"] != previous.map_or(Value::Null, |v| v["updated_at"].clone()) {
+                    return Err("This reflection changed. Reload before editing.".into());
+                }
+                for field in [
+                    "habit_reflection",
+                    "goal_reflection",
+                    "financial_reflection",
+                ] {
+                    row[field] = previous.map_or(json!(""), |old| old[field].clone());
+                }
+                row["month_year"] = json!(period);
                 row["id"] = self
                     .rows
                     .get(&format!("reflections|{period}"))

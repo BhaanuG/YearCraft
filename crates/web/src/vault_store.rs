@@ -79,6 +79,8 @@ mod browser {
         pub fn download_ledger(csv: &str);
         #[wasm_bindgen(js_name=ycLedgerDownload)]
         pub fn download_calendar(ics: &str, calendar: bool);
+        #[wasm_bindgen(catch,js_name=ycVaultDownload)]
+        pub fn download_archive(archive: &str) -> Result<(), JsValue>;
     }
 
     type Rows = BTreeMap<String, String>;

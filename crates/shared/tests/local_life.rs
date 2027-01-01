@@ -11,6 +11,49 @@ fn repo() -> Repository {
 }
 
 #[test]
+fn monthly_review_uses_calendar_boundaries_and_preserves_private_edits() {
+    let mut r = repo();
+    for (day, income, amount) in [
+        ("2028-02-01", true, "10.05"),
+        ("2028-02-29", false, "3.12"),
+        ("2028-03-01", false, "6.00"),
+    ] {
+        r.apply(
+            "POST",
+            "/api/finances/transactions",
+            json!({"category":"Fixture","amount":amount,"is_income":income,"occurred_on":day}),
+        )
+        .unwrap();
+    }
+    let path = "/api/monthly-resets/summary?month_year=";
+    assert!(r
+        .apply("GET", &format!("{path}2028-13"), json!(null))
+        .is_err());
+    let summary: yearcraft_shared::MonthlySummary = serde_json::from_value(
+        r.apply("GET", &format!("{path}2028-02"), json!(null))
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(summary.net_balance, rust_decimal::Decimal::new(693, 2));
+    let mut request = json!({"month_year":"2028-02","achievements":"one","challenges":"","lessons":"","next_priorities":""});
+    let path = "/api/monthly-resets";
+    let first = r.apply("PUT", path, request.clone()).unwrap();
+    let address = "reflections|2028-02";
+    r.rows.get_mut(address).unwrap()["goal_reflection"] = json!("prior link");
+    request["achievements"] = json!("two");
+    assert!(r.apply("PUT", path, request.clone()).is_err());
+    request["previous"] = first["updated_at"].clone();
+    let updated = r.apply("PUT", path, request).unwrap();
+    assert_eq!(updated["id"], first["id"]);
+    assert_eq!(updated["goal_reflection"], "prior link");
+    assert_eq!(
+        r.apply("GET", path, json!(null)).unwrap()[0]["achievements"],
+        "two"
+    );
+    r.validate_archive().unwrap();
+}
+
+#[test]
 fn monthly_forecasts_score_only_observed_months_and_forget_withdrawn_data() {
     let mut r = repo();
     let mut last_expense = serde_json::Value::Null;
