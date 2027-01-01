@@ -28,7 +28,14 @@ const assert=require('node:assert/strict');
     const me=await page.request.get('/api/auth/me');
     assert(me.ok());
     assert.deepEqual(Object.keys(await me.json()),['user_id']);
-    for(const [method,path] of [['GET','tasks'],['POST','tasks'],['PUT','cash'],['PUT','journal'],['GET','notes'],['GET','intelligence/recommendations'],['GET','environment/weather']]){
+    const probes=[
+      ['GET','tasks'],['POST','tasks'],['PUT','cash'],['PUT','journal'],['GET','notes'],
+      ['GET','intelligence/recommendations'],['GET','environment/weather'],
+      // Legacy desktop companion uses a separate WebView profile. Never accept its personal data.
+      ['GET','health-logs'],['GET','preferences/targets'],['POST','wellness/events'],
+      ['PUT','health-logs/water'],['PUT','mood']
+    ];
+    for(const [method,path] of probes){
       const response=await page.request.fetch('/api/'+path,{method,headers:{Origin:origin}});
       assert.equal(response.status(),403,path);
       assert.match((await response.json()).error,/authentication-only/);

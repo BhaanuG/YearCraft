@@ -34,11 +34,15 @@ Acceptance comparison against `release/unified-rc` at `492a701` for [draft PR #4
 | Health | Partial | Selective sleep erasure preserves hydration in Rust. Full consent and derived insight cleanup across all record types outstanding. |
 | Learning and career | Implemented | Study, revision and application handlers. Need linked scheduling and reminder journeys. |
 | Journal and notes | Partial | Stale journal edit and private search tests. Full revision history restoration and links outstanding. |
-| Library, vision, year dots and reviews | Implemented | Books, vision, mood and review records. Full UI edit, reopen and export evidence outstanding. |
+| Library, vision, year dots and reviews | Partial | Verified book progress across restart and monthly reflection save, edit and reload. Vision, mood and wider review parity still open. |
 | Preferences and web companion | Partial | Encrypted profile and companion settings, stale write regression. Native companion bridge remains open. |
 | Recovery | Partial | Browser restore after IndexedDB loss with account session and recovery key. Invalid credential rejected. Rust rejects wrong owner, changed ciphertext, malformed typed records and future schema. Not all collection relationships or upgrade paths tested. |
 | Intelligence | Partial | Synthetic six-month history followed by three forecasts. Last-month errors −10, −10, −10 give MAE 10, RMSE 10 and bias −10 in currency units. Removing an expense suppresses metrics below three observations. Finance consent withdrawal removes predictions. No real-user accuracy claim. |
 | Physical devices and external review | Blocked | No physical mobile devices or independent human sign-off in this run. Existing cryptographic alert remains open for authorized review. |
+
+Windows Chrome cold-start evidence on the build from `4773df8` includes reading progress (12 → 48 pages), calendar deletion and replacement after restart, persisted goal progress, project creation, course enrollment, rejection of an undated interview, a dated internship step with reminder and a meal check-in. The latter workflows ran offline with the local server stopped. This is scoped journey coverage, not complete CRUD verification.
+
+**Desktop exclusion.** The native Tauri app runs in a different storage origin. Its legacy `desktop/src/index.html` uses a loopback API and an unencrypted localStorage queue. Do not distribute it as a vault client. No keys or records are bridged to it. The authenticated HTTP regression verifies rejection of its health reads, target reads, wellness events, water and mood writes. That rejection cannot protect data entered into a legacy installed client. Use the browser companion in vault mode. Native pairing and physical mobile checks remain release gates.
 
 Earlier integration evidence at `0af027e` includes [CI](https://github.com/BhaanuG/YearCraft/actions/runs/53125079049) and [CodeQL](https://github.com/BhaanuG/YearCraft/actions/runs/53125079044). The history exception is scoped to the exact synthetic loopback credential fingerprint from the base commit. Current CI generates a fresh gate token. No production credentials are used.
 
