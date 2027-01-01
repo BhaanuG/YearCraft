@@ -68,6 +68,8 @@ pub struct LinkChoices {
 pub mod calendar_import;
 pub mod environment;
 pub mod intelligence;
+pub mod ledger;
+pub mod local;
 pub mod nlp;
 pub mod occasions;
 pub mod study;

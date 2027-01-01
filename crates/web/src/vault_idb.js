@@ -44,6 +44,13 @@
   setInterval(check, 15000);
   window.ycVaultWatch = callback => { notify = callback; };
   window.ycVaultEpoch = check;
+  window.ycLedgerDownload = csv => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+    a.download = 'yearcraft-finances.csv';
+    a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  };
   window.ycVaultLock = () => lock(true);
   window.ycVault = (owner, epoch, json) => new Promise((resolve,reject) => {
     const command = JSON.parse(json);

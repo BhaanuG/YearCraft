@@ -75,6 +75,8 @@ mod browser {
         pub fn broadcast_lock();
         #[wasm_bindgen(js_name=ycVaultWatch)]
         fn watch(callback: JsValue);
+        #[wasm_bindgen(js_name=ycLedgerDownload)]
+        pub fn download_ledger(csv: &str);
     }
 
     type Rows = BTreeMap<String, String>;
@@ -85,8 +87,77 @@ mod browser {
         rows: Rows,
     }
 
+    thread_local! {
+        static SESSION:std::cell::Cell<Option<VaultContext>>=const {std::cell::Cell::new(None)};
+    }
+
+    pub async fn execute<T: DeserializeOwned>(
+        method: &str,
+        path: &str,
+        body: serde_json::Value,
+    ) -> Result<T, String> {
+        let ctx = SESSION.with(|s| s.get()).ok_or("Vault unavailable")?;
+        let stamp = epoch();
+        if !ctx.unlocked.get_untracked() {
+            return Err("Unlock your local vault first.".into());
+        }
+        let snapshot = ctx.checked(stamp, "snapshot").await?;
+        let header = ctx.header.get_value().ok_or("Vault locked")?;
+        let owner = ctx.user()?;
+        let prefix = format!("{owner}|");
+        let (response, changes) = ctx.with_key(stamp, |key| {
+            let mut rows = yearcraft_shared::local::Records::new();
+            for (address, raw) in &snapshot.rows {
+                let name = address.strip_prefix(&prefix).ok_or("Account mismatch")?;
+                let value = decode::<serde_json::Value>(&header, key, address, raw)?;
+                if value.get("user_id").is_some_and(|v| v != &json!(owner)) {
+                    return Err("Invalid record owner".into());
+                }
+                rows.insert(name.to_owned(), value);
+            }
+            let now = js_sys::Date::new_0();
+            let today = chrono::NaiveDate::from_ymd_opt(
+                now.get_full_year() as i32,
+                now.get_month() + 1,
+                now.get_date(),
+            )
+            .ok_or("Invalid device date")?;
+            let mut repo = yearcraft_shared::local::Repository {
+                owner,
+                today,
+                rows: rows.clone(),
+            };
+            let response = serde_json::from_value::<T>(repo.apply(method, path, body)?)
+                .map_err(|_| "Incompatible response. Nothing saved.")?;
+            let mut changes = BTreeMap::new();
+            for (address, value) in &repo.rows {
+                if rows.get(address) == Some(value) {
+                    continue;
+                }
+                let (kind, id) = address.split_once('|').ok_or("Missing record ID")?;
+                let mut nonce = [0; NONCE_LEN];
+                fill_random(&mut nonce)?;
+                let encrypted =
+                    vault::encrypt_record(key, &header, kind, id, nonce, encode(value)?.as_bytes())
+                        .map_err(|_| "Encryption failed")?;
+                changes.insert(format!("{prefix}{address}"), Some(encode(&encrypted)?));
+            }
+            for deleted in rows.keys().filter(|k| !repo.rows.contains_key(*k)) {
+                changes.insert(format!("{prefix}{deleted}"), None);
+            }
+            Ok((response, changes))
+        })?;
+        if !changes.is_empty() {
+            ctx.commit(stamp,json!({"mode":"commit","expected":snapshot.header,"revision":snapshot.revision,"rows":changes})).await?;
+        }
+        if !ctx.current(stamp) {
+            return Err("Session changed".into());
+        }
+        Ok(response)
+    }
     impl VaultContext {
         pub fn listen(self) {
+            SESSION.with(|s| s.set(Some(self)));
             let callback = Closure::<dyn Fn()>::new(move || {
                 self.clear();
                 self.generation.set(epoch());
@@ -319,6 +390,7 @@ pub use browser::*;
 /// Reactive in-memory vault session state (never persists unwrapped DEK!).
 #[derive(Clone, Copy)]
 pub struct VaultContext {
+    pub recovery: RwSignal<Option<String>>,
     pub generation: RwSignal<u32>,
     pub unlocked: RwSignal<bool>,
     pub has_vault: RwSignal<bool>,
@@ -330,6 +402,7 @@ pub struct VaultContext {
 impl VaultContext {
     pub fn new() -> Self {
         Self {
+            recovery: RwSignal::new(None),
             generation: RwSignal::new(0),
             unlocked: RwSignal::new(false),
             has_vault: RwSignal::new(false),
@@ -347,6 +420,7 @@ impl VaultContext {
         self.clear();
     }
     fn clear(&self) {
+        self.recovery.set(None);
         self.key.set_value(None);
         self.unlocked.set(false);
     }

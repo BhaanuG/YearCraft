@@ -16,6 +16,7 @@ pub fn TodayPage() -> impl IntoView {
     let date_label = today.format("%A, %d %B %Y").to_string();
 
     let (tasks, set_tasks) = signal(Vec::<TaskItem>::new());
+    let task_failure = RwSignal::new(None::<String>);
     let filter = RwSignal::new("All".to_string());
     let sort = RwSignal::new("Recent".to_string());
     let query = RwSignal::new(String::new());
@@ -25,8 +26,11 @@ pub fn TodayPage() -> impl IntoView {
     let reload = move || {
         api::spawn(async move {
             match api::get_json::<Vec<TaskItem>>("/api/tasks").await {
-                Ok(rows) => set_tasks.set(rows),
-                Err(e) => auth.show_toast(e),
+                Ok(rows) => {
+                    task_failure.set(None);
+                    set_tasks.set(rows)
+                }
+                Err(e) => task_failure.set(Some(e)),
             }
         })
     };
@@ -418,7 +422,8 @@ pub fn TodayPage() -> impl IntoView {
                          </For>
                        </details>
                        <form class="yc-inline-form" on:submit=add_task>
-                           <input aria-label="New task" maxlength="280" required disabled=saving type="text" class="yc-input" placeholder="Add a task (e.g. 'Call mom tomorrow' or 'Pay rent last day of month')..." prop:value=task_input on:input=move |ev| set_task_input.set(event_target_value(&ev))/>
+                           {move ||task_failure.get().map(|error|view!{<p role="alert">{error}<button type="button" on:click=move |_|reload()>"Retry"</button></p>})}
+                           <input aria-label="New task" maxlength="280" required disabled=move ||saving.get()||task_failure.get().is_some() type="text" class="yc-input" placeholder="Add a task (e.g. 'Call mom tomorrow' or 'Pay rent last day of month')..." prop:value=task_input on:input=move |ev| set_task_input.set(event_target_value(&ev))/>
                            <button disabled=saving type="submit" class="yc-btn yc-btn-primary">"Add task"</button>
                        </form>
                        <label><input type="checkbox" bind:checked=inbox/>" Use Inbox for tasks without a date"</label>

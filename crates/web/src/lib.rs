@@ -167,11 +167,19 @@ struct MeResponse {
 }
 
 pub fn shell(options: LeptosOptions) -> impl IntoView {
+    let storage = if std::env::var("AUTH_ONLY_MODE")
+        .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes"))
+    {
+        "local"
+    } else {
+        "server"
+    };
     view! {
         <!DOCTYPE html>
         <html lang="en">
             <head>
                 <meta charset="utf-8"/>
+                <meta name="yc-storage" content=storage/>
                 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
                 <meta name="theme-color" content="#2d5a43"/>
                 <meta name="mobile-web-app-capable" content="yes"/>
@@ -326,6 +334,8 @@ pub fn App() -> impl IntoView {
                                 >"×"</button>
                             </div>
                         </Show>
+                        <Show when=move || !api::local_mode() || auth.user_id.get().is_none() || (vault.unlocked.get() && vault.recovery.get().is_none())
+                            fallback=move ||view!{<Card><h1>"Unlock this device"</h1><vault_panel::LocalVaultPanel/></Card>}>
                         <Routes fallback=|| view! { <Card><h2>"Page not found"</h2><p class="yc-muted">"Use the standard .rs page URLs from the navigation."</p></Card> }>
                             // Single canonical .rs standard routes (no duplicates or legacy aliases)
                             <Route path=StaticSegment("") view=HomePage/>
@@ -366,6 +376,7 @@ pub fn App() -> impl IntoView {
                             <Route path=(StaticSegment("Monthly-Reset"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=move || if auth.user_id.get().is_some() { view! { <MonthlyResetPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
                             <Route path=(StaticSegment("Settings"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=move || if auth.user_id.get().is_some() { view! { <SettingsPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
                         </Routes>
+                        </Show>
                     </div>
                 </main>
                 <Show when=move || auth.auth_checked.get() && auth.user_id.get().is_none()>

@@ -14,7 +14,7 @@ pub fn LocalVaultPanel() -> impl IntoView {
     let passphrase = RwSignal::new(String::new());
     let new_passphrase = RwSignal::new(String::new());
     let recovery_input = RwSignal::new(String::new());
-    let generated_recovery = RwSignal::new(Option::<String>::None);
+    let generated_recovery = vault.recovery;
     let backup_json = RwSignal::new(String::new());
     let status = RwSignal::new(String::new());
     let busy = RwSignal::new(false);
