@@ -34,15 +34,15 @@ Acceptance comparison against `release/unified-rc` at `492a701` for [draft PR #4
 | Workflow | Status | Evidence and open checks |
 | --- | --- | --- |
 | Registration, auth-only mode and task persistence | Verified | Real server HTML and cookie session, encrypted task, reload, integrity failure. Direct personal API probes blocked. SQL checks fixture ownership across public user_id tables except sessions. |
-| Recurring tasks, dependencies and bulk edits | Partial | Rust recurrence and rollback cases. Full editing and undo journeys outstanding. |
-| Finances | Partial | Chrome offline 41.25 expense and restart. Rust transfer and CSV cases. UI reconciliation of every debt, budget and savings flow outstanding. |
-| Calendar and ICS | Implemented | Shared parser and export. Need full imported recurrence and timezone round trips through UI. |
+| Recurring tasks, dependencies and bulk edits | Partial | Chrome restarted offline with a 45-minute estimate and prerequisite, cancelled deletion, normalized tags across two tasks and generated the next weekly task. Rust checks leap-month recurrence, duplicate selection, rollback, tag limits and immutable completed plans. UI cycle rejection and template replay remain open. |
+| Finances | Partial | Chrome updated Checking from 95 to 100, recorded Wallet 45.67 and debt 12.34, restarted offline, transferred 10.01, repaid 12.34, set a 70 budget and contributed 20.01 toward 80. Tracked net remained 133.33 after reopening and encrypted restore. No external or personal API requests observed. UI CSV round trip and more complex competing goals remain open. Legacy undated budgets remain visible until edited. |
+| Calendar and ICS | Partial | Shared parser and export. Need full imported recurrence and timezone round trips through UI. |
 | Goals and projects | Partial | Local links and progress. Need full linked deletion, undo and forecast equivalence checks. |
 | Habits and Focus | Partial | Quantity skip and paused effort tests. Need historical schedule and interrupted session UI coverage. |
 | Health | Partial | Selective sleep erasure preserves hydration in Rust. Full consent and derived insight cleanup across all record types outstanding. |
-| Learning and career | Implemented | Study, revision and application handlers. Need linked scheduling and reminder journeys. |
+| Learning and career | Partial | Offline enrollment and interview date validation with linked reminder verified. Revision and rescheduling journeys remain open. |
 | Journal and notes | Partial | Stale journal edit and private search tests. Full revision history restoration and links outstanding. |
-| Library, vision, year dots and reviews | Partial | Verified book progress across restart and monthly reflection save, edit and reload. Vision, mood and wider review parity still open. |
+| Library, vision, year dots and reviews | Partial | Verified book progress across restart, offline device image and mood reopening and monthly reflection save, edit and reload. Wider review parity remains open. |
 | Preferences and web companion | Partial | Encrypted profile and companion settings, stale write regression. Native companion bridge remains open. |
 | Recovery | Partial | Browser restore after IndexedDB loss with account session and recovery key. Invalid credential rejected. Rust rejects wrong owner, changed ciphertext, malformed typed records and future schema. Not all collection relationships or upgrade paths tested. |
 | Intelligence | Partial | Synthetic six-month history followed by three forecasts. Last-month errors −10, −10, −10 give MAE 10, RMSE 10 and bias −10 in currency units. Removing an expense suppresses metrics below three observations. Finance consent withdrawal removes predictions. No real-user accuracy claim. |

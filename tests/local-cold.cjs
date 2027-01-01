@@ -16,6 +16,15 @@ const crypto=require('node:crypto');
   });
   try {
     const page=await context.newPage();
+    const unexpected=[];
+    context.on('request',request=>{
+      const u=new URL(request.url());
+      if(!['http:','https:'].includes(u.protocol))return;
+      if(u.origin!==origin || request.method()!=='GET' ||
+         (u.pathname.startsWith('/api/')&&u.pathname!=='/api/auth/me')){
+        unexpected.push(request.resourceType());
+      }
+    });
     page.setDefaultTimeout(90000);
     const pass='synthetic-archive-only-27482';
     const input=page.getByLabel('Vault passphrase (separate from login)',{exact:true});
@@ -41,6 +50,32 @@ const crypto=require('node:crypto');
       await click('Add task');
       await page.getByRole('checkbox',{name,exact:true}).waitFor();
     };
+    const cash=async()=>{
+      await open('Finances');
+      await page.getByText('Cash plan & upcoming payments',{exact:true}).click();
+    };
+    const entry=async(type,name,amount,expected)=>{
+      await page.getByLabel('Entry type').selectOption(type);
+      if(typeof name==='string'){
+        await page.getByLabel('Name or budget category').fill(name);
+        if(type==='account')await page.getByLabel('Keep in reserve').fill('5');
+        if(type==='goal')await page.getByLabel('First payment or target date').fill('2035-10-31');
+      }else{
+        await page.getByLabel('From account').selectOption({label:name[0]});
+        await page.getByLabel('Destination').selectOption({label:name[1]});
+      }
+      await page.getByLabel('Plan amount').fill(amount);
+      await click('Confirm cash entry');
+      await page.getByText(expected).first().waitFor({timeout:15000});
+    };
+    const verifyCash=async()=>{
+      await cash();
+      await page.getByText(/^Tracked net balance.*133\.33$/).waitFor();
+      await page.getByText(/Repayment .*Wallet.*Bicycle/).waitFor();
+      await page.getByText(/Transfer .*Wallet.*Checking/).waitFor();
+      await page.getByText(/20\.01 of .*80\.00/).waitFor();
+      await page.getByText(/0\.00 of .*70\.00 this month/).waitFor();
+    };
     if(phase==='online'){
       const res=await context.request.post(origin+'/api/auth/register',{headers:{Origin:origin},
         data:{email:'vault-'+crypto.randomUUID()+'@example.test',password:'Synthetic-ci-2384!'}});
@@ -50,6 +85,23 @@ const crypto=require('node:crypto');
       await click('Create local vault');
       await click('I have saved it');
       await add(title);
+      await add('Collect samples');
+      await page.getByText('Working hours & estimates',{exact:true}).click();
+      await page.locator('summary').filter({hasText:'Collect samples'}).click();
+      const estimate=page.locator('form').filter({has:page.getByRole('button',{name:'Save estimate'})}).filter({visible:true});
+      await estimate.getByLabel('Total minutes').fill('45');
+      await estimate.getByLabel('Requires').selectOption({label:title});
+      await click('Save estimate');
+      await page.getByText('Plan saved. Review your next block in Insights.',{exact:true}).waitFor();
+      await page.getByLabel('New task',{exact:true}).fill('Review garden every Monday');
+      await click('Add task');
+      await page.getByRole('checkbox',{name:'Review garden',exact:true}).waitFor();
+      await cash();
+      await entry('account','Checking','95',/95\.00 .*reserve/);
+      await entry('account','Checking','100',/100\.00 .*reserve/);
+      await entry('account','Wallet','45.67',/45\.67 .*reserve/);
+      await entry('debt','Bicycle','12.34',/Bicycle .*12\.34 owed/);
+      await page.getByText(/^Tracked net balance.*133\.33$/).waitFor();
       await open('Library');
       await page.getByLabel('Book title',{exact:true}).fill(book);
       await page.getByLabel('Total pages',{exact:true}).fill('240');
@@ -72,6 +124,36 @@ const crypto=require('node:crypto');
         if(first)await add('Saved without server');
         else await page.getByRole('checkbox',{name:'Saved without server',exact:true}).waitFor();
       }
+      const row=page.locator('.yc-task-row').filter({hasText:'Collect samples'});
+      await page.getByText('Working hours & estimates',{exact:true}).click();
+      await page.locator('summary').filter({hasText:'Collect samples'}).click();
+      const estimate=page.locator('form').filter({has:page.getByRole('button',{name:'Save estimate'})}).filter({visible:true});
+      assert.equal(await estimate.getByLabel('Total minutes').inputValue(),'45');
+      assert.equal(await estimate.locator('select option:checked').last().innerText(),title);
+      await page.getByText('Working hours & estimates',{exact:true}).click();
+      await row.getByLabel('Delete task').click();
+      await row.getByText('Undo',{exact:true}).click();
+      await page.getByText('Organize tasks',{exact:true}).click();
+      for(const name of [title,'Collect samples'])await page.getByLabel('Select '+name,{exact:true}).check();
+      await page.getByLabel('Change field').selectOption({label:'Tags'});
+      await page.getByLabel(/Replace tags/).fill('Garden, GARDEN, spring');
+      await click('Apply to selected');
+      await page.getByText('Tasks updated.',{exact:true}).waitFor();
+      await open('Today');
+      await row.getByText(/#garden.*#spring/).waitFor();
+      assert.equal(await page.locator('.yc-task-row').filter({hasText:'#garden'}).count(),2);
+      await page.getByRole('checkbox',{name:'Review garden',exact:true}).check();
+      await page.getByLabel('Task view').selectOption('Upcoming');
+      await page.locator('.yc-task-row').filter({hasText:'Review garden'}).first().waitFor();
+      console.log('Offline task deletion cancellation, bulk tags and recurrence passed');
+      await cash();
+      await entry('transfer',['Wallet','Checking'],'10.01',/Transfer .*Wallet.*Checking/);
+      await entry('repayment',['Wallet','Bicycle'],'12.34',/Repayment .*Wallet.*Bicycle/);
+      await entry('budget','Books','70',/0\.00 of .*70\.00 this month/);
+      await entry('goal','Reading fund','80',/0\.00 of .*80\.00/);
+      await entry('contribution',['Checking','Reading fund'],'20.01',/20\.01 of .*80\.00/);
+      await verifyCash();
+      console.log('Offline account, budget, transfer, repayment and savings reconciliation passed');
       await open('Library');
       await savedBook.click();
       assert.equal(await pages.inputValue(),'12');
@@ -192,7 +274,7 @@ const crypto=require('node:crypto');
       const downloaded=page.waitForEvent('download');
       await click('Export encrypted backup');
       const archive=fs.readFileSync(await (await downloaded).path(),'utf8');
-      for(const value of [title,event,book,'Reading notes','Private test reflection','Offline walk','Test oats','Design office','Local image']){
+      for(const value of [title,event,book,'Reading notes','Private test reflection','Offline walk','Test oats','Design office','Local image','Reading fund','Bicycle','Collect samples']){
         assert(!archive.includes(value));
       }
       const backup=page.getByLabel('Encrypted backup JSON');
@@ -207,6 +289,7 @@ const crypto=require('node:crypto');
       page.once('dialog',dialog=>dialog.accept());
       await click('Restore from JSON');
       await page.getByRole('button',{name:'Unlock vault',exact:true}).waitFor();
+      await verifyCash();
       await open('Library');
       await savedBook.click();
       assert.equal(await pages.inputValue(),'48');
@@ -221,6 +304,7 @@ const crypto=require('node:crypto');
       });
       assert.equal(privateCache,false);
     }
+    assert.deepEqual(unexpected,[],'No external, personal API or mutation requests from the app');
     console.log('Authenticated vault cold launch phase passed',phase);
   }finally{await context.close();}
 })().catch(e=>{console.error(e.message);process.exitCode=1});

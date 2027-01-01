@@ -10,38 +10,33 @@
 
 | Table / Endpoint | Purpose | Migration Action |
 | --- | --- | --- |
-| `users` (`id`, `email`, `password_hash`, security fields) | Account identity & Argon2id login hash | **Retain** (strip personal profile/preference columns in Phase 2 migration) |
+| `users` (`id`, `email`, `password_hash`, security fields) | Account identity & Argon2id login hash | Retain historical records. No destructive migration is authorized. |
 | `sessions` (SHA-256 token hash, expiry, revocation) | `HttpOnly; SameSite=Lax; Secure` sessions | **Retain** |
 | `/api/auth/register`, `/login`, `/logout`, `/me`, `/sessions`, `/sessions/:id`, `/oauth/:provider` | Authentication, rate limiting, CSRF | **Retain** |
 | `/healthz`, `/readyz`, `/api/health` | Operational health probes | **Retain** |
 | `/manifest.webmanifest`, `/sw.js`, `/offline.html`, `/icons/*.png`, `/pkg/*` | Static PWA shell delivery | **Retain** (never cache private records) |
-| `/api/environment/weather`, `/api/environment/geocode` | Optional stateless public weather proxy | **Retain** (rounded coords only, no user records stored) |
+| `/api/environment/weather`, `/api/environment/geocode` | Optional stateless public weather proxy | Blocked in auth-only mode |
 
 ---
 
-## Phases 3–5 — Personal Data & Intelligence Migration Matrix (Moving to Encrypted Local Vault)
+## Local-first acceptance against release/unified-rc
 
-| Module | Current API Routes | Current DB Tables (51 total across 39 migrations) | Target Encrypted Vault Collection | Status |
-| --- | --- | --- | --- | --- |
-| **Vault Core** | *(new)* | N/A | `crates/shared/src/vault.rs` (`AES-256-GCM` + `Argon2id` + AAD + wrapped DEK + backup envelope) | **Implemented (this increment)** |
-| **Browser Storage Layer** | N/A | N/A | IndexedDB (`yearcraft-vault-v1`, per-`user_id` stores, atomic txn, quota & persistent storage API) | Planned (Phase 3b) |
-| **Home & Dashboard** | `/api/dashboard`, `/api/search`, `/api/occasions` | Aggregated queries, `occasions` | Computed locally from decrypted vault collections | Planned (Phase 4) |
-| **Today & Tasks** | `/api/tasks`, `/api/tasks/:id`, `/api/planning` | `tasks`, `task_templates`, `planning_prefs` | `tasks`, `task_templates`, `planning_prefs` | Planned (Phase 4) |
-| **Calendar** | `/api/calendar/events`, `/export.ics`, `/import` | `calendar_events` | `calendar_events` | Planned (Phase 4) |
-| **Goals & Projects** | `/api/goals`, `/:id/progress`, `/:id/milestones`, `/api/goal-links`, `/api/projects`, `/api/balance` | `goals`, `goal_milestones`, `goal_links`, `projects`, `balance_weeks` | `goals`, `goal_milestones`, `projects`, `balance_weeks` | Planned (Phase 4) |
-| **Habits & Routines** | `/api/habits`, `/:id/routine`, `/:id/toggle` | `habits`, `habit_logs`, `habit_skips` | `habits`, `habit_logs` | Planned (Phase 4) |
-| **Focus Studio** | `/api/focus-sessions`, `/:id` | `focus_sessions` | `focus_sessions` | Planned (Phase 4) |
-| **Finances & Cash** | `/api/finances/*`, `/api/cash` | `transactions`, `savings_goals`, `cash_accounts`, `cash_rules`, `savings_entries`, `cash_debts`, `cash_movements`, `budgets` | `finances`, `cash_book` (exact `Decimal`) | Planned (Phase 4) |
-| **Health & Wellness** | `/api/health-logs`, `/water`, `/mood`, `/workouts`, `/meals`, `/wellness/*` | `health_logs`, `daily_moods`, `workouts`, `meals`, `wellness_prefs`, `wellness_events` | `wellness` | Planned (Phase 4) |
-| **Learning & Career** | `/api/study` | `learning_records`, `learning_steps`, `study_topics` | `learning` | Planned (Phase 4) |
-| **Journal & Private Notes** | `/api/journal`, `/journal/history`, `/api/notes`, `/notes/:id/history` | `journal_entries`, `journal_history`, `private_notes`, `note_history` | `journal`, `private_notes` (replaces single-tab draft recovery) | Planned (Phase 4) |
-| **Library, Content, Vision** | `/api/books`, `/api/content`, `/api/vision-board`, `/api/monthly-resets` | `books`, `content_items`, `vision_board`, `monthly_resets` | `library`, `content`, `vision_board`, `monthly_resets` | Planned (Phase 4) |
-| **Settings & Environment** | `/api/preferences/*` | `user_preferences`, `user_environment_prefs`, `custom_targets` | `preferences` | Planned (Phase 4) |
-| **Auto-Rig Companion** | Local `localStorage` | Browser-local only | `companion_assets` (encrypted IndexedDB blob store) | Planned (Phase 4) |
-| **Personal Intelligence Engine** | `/api/intelligence/*`, `/api/day-plan`, server `insights::worker` | `intelligence_prefs`, `intelligence_jobs`, `insights`, `intelligence_history`, `intelligence_predictions`, `period_reviews`, `planning_notices`, `effort_predictions` | Pure-Rust WASM Web Worker engine + local checkpoints (`intelligence_*`) | Planned (Phase 5) |
-| **Account Export / Delete** | `/api/account/export`, `DELETE /api/account` | All tables | Encrypted backup export/restore + verified PostgreSQL → vault importer + local wipe | Planned (Phase 7) |
+[Production tracker](PRODUCTION_TRACKER.md) owns detailed results and remaining checks. Verified applies only to the named journey. Local repository routes dispatch inside WASM. Auth-only servers reject personal endpoints. An offline unlock authenticates the vault credential and cannot consult server revocation while disconnected.
 
----
+| Workflow | Status | Evidence or boundary |
+| --- | --- | --- |
+| IndexedDB vault and auth-only shell | Verified | Account isolation, transaction abort, concurrent writes, locking, authenticated browser restart and offline unlock |
+| Recovery | Partial | Recovery key after storage loss and corrupted archive rejection. Wider schema upgrade coverage remains open. |
+| Home, search and personal dates | Partial | Local aggregation and route coverage. Full linked workflows outstanding. |
+| Tasks and finances | Partial | See the tracker for recurrence, task organization, account operations, exact Decimal reconciliation and outstanding import cases. |
+| Calendar, goals and projects | Partial | Offline event replacement, progress and project creation. Recurrence interchange and linked edits outstanding. |
+| Habits, Focus and health | Partial | Intentional skip, meal and mood journeys. Timer recovery and complete selective erasure coverage outstanding. |
+| Learning and career | Partial | Course creation and application step validation. Reminder changes and revision history outstanding. |
+| Journal and private notes | Partial | Offline entry, goal-linked note, private search and stale edit checks. Revision recovery across devices outstanding. |
+| Library, content, vision, year dots and reviews | Partial | Reading progress, local image decoding, mood and monthly edits exercised. Broader review workflows outstanding. |
+| Settings and web companion | Partial | Encrypted preferences and stale writes. Full asset recovery outstanding. |
+| Desktop companion | Blocked | Excluded from local-first release. Legacy origin and storage are separate. No private data entry or vault key sharing. |
+| Intelligence | Partial | Rust in WASM, consent-gated feedback and encrypted monthly prediction checkpoints. No full worker, notification or forecast parity claim. |
 
 ## Cryptographic Design Decisions (`crates/shared/src/vault.rs`)
 

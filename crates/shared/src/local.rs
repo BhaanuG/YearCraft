@@ -181,7 +181,12 @@ impl Repository {
                     .map(|(id, t, _)| (id, t.title))
                     .collect();
                 return Ok(json!(PlanningData {
-                    tasks: self.list("plans")?,
+                    tasks: self
+                        .list::<TaskItem>("tasks")?
+                        .into_iter()
+                        .filter(|t| !t.completed)
+                        .map(|t| self.get("plans", t.id))
+                        .collect::<Result<Vec<_>>>()?,
                     templates,
                     hours: self
                         .rows
@@ -305,6 +310,9 @@ impl Repository {
             }
             Task(p) => {
                 let mut t: TaskItem = self.get("tasks", p.id)?;
+                if t.completed {
+                    return Err("Reopen this task before editing its plan".into());
+                }
                 t.priority = p.priority;
                 t.due_date = p.due_date;
                 self.save_task(t, p)?;
@@ -338,20 +346,42 @@ impl Repository {
                 self.save_task(t, p)?;
             }
             Organize { ids, edit } if (1..=100).contains(&ids.len()) => {
+                if ids.iter().collect::<HashSet<_>>().len() != ids.len() {
+                    return Err("Select each task only once".into());
+                }
+                let edit = match edit {
+                    TaskEdit::Tags(tags) => {
+                        if tags.len() > 12
+                            || tags
+                                .iter()
+                                .any(|v| v.trim().is_empty() || v.chars().count() > 32)
+                        {
+                            return Err("Use up to 12 tags of 1–32 characters each".into());
+                        }
+                        let mut tags = tags
+                            .iter()
+                            .map(|v| v.trim().to_lowercase())
+                            .collect::<Vec<_>>();
+                        tags.sort();
+                        tags.dedup();
+                        TaskEdit::Tags(tags)
+                    }
+                    other => other,
+                };
                 for id in ids {
                     let mut t: TaskItem = self.get("tasks", id)?;
                     match &edit {
                         TaskEdit::Parent(parent) => t.parent_id = *parent,
-                        TaskEdit::Tags(tags)
-                            if tags.len() <= 10
-                                && tags.iter().all(|v| !v.trim().is_empty() && v.len() <= 40) =>
-                        {
-                            t.tags = tags.clone()
+                        TaskEdit::Tags(tags) => t.tags.clone_from(tags),
+                        TaskEdit::Category(c) if c.chars().count() <= 60 => {
+                            t.category = c.trim().into()
                         }
-                        TaskEdit::Category(c) if c.len() <= 80 => t.category = c.trim().into(),
                         TaskEdit::Priority(n) => t.priority = *n,
+                        TaskEdit::StopRepeating if t.completed => {
+                            return Err("Select open occurrences only".into())
+                        }
                         TaskEdit::StopRepeating => t.recurrence = None,
-                        _ => return Err("Check category and tags".into()),
+                        _ => return Err("Use a category of at most 60 characters".into()),
                     }
                     self.save_task(t, self.get("plans", id)?)?;
                 }
@@ -359,6 +389,23 @@ impl Repository {
             _ => return Err("Invalid availability or task selection".into()),
         }
         Ok(json!({}))
+    }
+    fn month_budgets(&self) -> Result<Vec<cash::Budget>> {
+        let mut current = Vec::new();
+        for b in self.list::<cash::Budget>("budgets")? {
+            // Legacy entries have no month. Preserve them until individually edited.
+            if let Some(value) = self.rows.get(&format!("budget_month|{}", b.id)) {
+                let month: NaiveDate = input(value.clone())?;
+                if month.day() != 1 {
+                    return Err("Invalid budget month".into());
+                }
+                if Some(month) != self.today.with_day(1) {
+                    continue;
+                }
+            }
+            current.push(b);
+        }
+        Ok(current)
     }
     fn book(&self) -> Result<cash::CashBook> {
         let accounts = self.list::<cash::Account>("accounts")?;
@@ -381,7 +428,7 @@ impl Repository {
                     )
                 })
                 .sum::<Decimal>();
-        let mut budgets = self.list::<cash::Budget>("budgets")?;
+        let mut budgets = self.month_budgets()?;
         let transactions = self.list::<FinancialTransaction>("transactions")?;
         for b in &mut budgets {
             b.spent = transactions
@@ -415,7 +462,7 @@ impl Repository {
         let label = |s: &str| validation::validate_title(s, 80).map_err(|e| e.to_string());
         let change: cash::CashChange = input(command.clone())?;
         let id = Uuid::new_v4();
-        if let Move { id, .. } | Contribution { id, .. } = &change {
+        if let Move { id, .. } | Contribution { id, .. } | Goal { id, .. } = &change {
             if let Some(old) = self.rows.get(&format!("receipts|{id}")) {
                 return if old == &command {
                     Ok(json!({}))
@@ -430,25 +477,37 @@ impl Repository {
                 name,
                 balance,
                 reserve,
-            } if valid(balance) && valid(reserve) && reserve <= balance => {
+            } if valid(balance.abs()) && valid(reserve) => {
+                let name = label(&name)?;
+                let id = self
+                    .list::<cash::Account>("accounts")?
+                    .iter()
+                    .find(|a| a.name == name)
+                    .map_or(id, |a| a.id);
                 self.put(
                     "accounts",
                     id,
                     cash::Account {
                         id,
-                        name: label(&name)?,
+                        name,
                         balance,
                         reserve,
                     },
                 )?;
             }
-            Debt { name, outstanding } if positive(outstanding) => {
+            Debt { name, outstanding } if valid(outstanding) => {
+                let name = label(&name)?;
+                let id = self
+                    .list::<cash::Debt>("debts")?
+                    .iter()
+                    .find(|d| d.name == name)
+                    .map_or(id, |d| d.id);
                 self.put(
                     "debts",
                     id,
                     cash::Debt {
                         id,
-                        name: label(&name)?,
+                        name,
                         outstanding,
                     },
                 )?;
@@ -460,17 +519,24 @@ impl Repository {
                 monthly,
                 kind,
             } if positive(amount)
+                && (1..=9999).contains(&due.year())
                 && matches!(
                     kind.as_str(),
                     "expense" | "income" | "bill" | "subscription"
                 ) =>
             {
+                let name = label(&name)?;
+                let id = self
+                    .list::<cash::Rule>("rules")?
+                    .iter()
+                    .find(|r| r.name == name && r.kind == kind)
+                    .map_or(id, |r| r.id);
                 self.put(
                     "rules",
                     id,
                     cash::Rule {
                         id,
-                        name: label(&name)?,
+                        name,
                         amount,
                         due,
                         monthly,
@@ -481,13 +547,14 @@ impl Repository {
             RemoveRule(id) => {
                 self.remove("rules", id)?;
             }
-            Budget { category, limit } if positive(limit) => {
+            Budget { category, limit } if valid(limit) => {
                 let category = label(&category)?;
                 let id = self
-                    .list::<cash::Budget>("budgets")?
+                    .month_budgets()?
                     .iter()
                     .find(|b| b.category.eq_ignore_ascii_case(&category))
                     .map_or(id, |b| b.id);
+                self.put("budget_month", id, self.today.with_day(1))?;
                 self.put(
                     "budgets",
                     id,
@@ -560,15 +627,22 @@ impl Repository {
                 title,
                 target,
                 due,
-            } if positive(target) => {
-                let mut g: SavingsGoal = self.get("savings", id)?;
-                if target < g.current_amount {
-                    return Err("Target below amount saved".into());
+            } if positive(target) && due >= self.today && due.year() <= 9999 => {
+                if self.rows.contains_key(&format!("savings|{id}")) {
+                    return Err("Savings goal already exists".into());
                 }
-                g.title = label(&title)?;
-                g.target_amount = target;
-                g.target_date = Some(due);
-                self.put("savings", id, g)?;
+                self.put(
+                    "savings",
+                    id,
+                    SavingsGoal {
+                        id,
+                        user_id: self.owner,
+                        title: label(&title)?,
+                        target_amount: target,
+                        current_amount: Decimal::ZERO,
+                        target_date: Some(due),
+                    },
+                )?;
             }
             _ => return Err("Invalid amount or commitment".into()),
         }
