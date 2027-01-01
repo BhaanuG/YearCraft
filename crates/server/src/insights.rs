@@ -691,9 +691,23 @@ async fn queue_recovery() {
     assert!(linked().await.unwrap().iter().any(|r| r
         .supporting_data
         .contains("six weeks of linked completions")));
+    // Completions 4,11,18,25,32,39 days ago. Only day 39 was within seven days of execution.
+    sqlx::query("INSERT INTO insights(user_id,rec_key,category,payload,valid_until,current_version,status,operation,result_id,executed_at)
+        SELECT user_id,'practice:'||id,'goal',jsonb_build_object('title','Practice'),now(),false,'accepted','task',id,now()-interval '41 days'
+        FROM tasks WHERE user_id=$1 AND goal_id=$2").bind(other).bind(pace_goal).execute(&pool).await.unwrap();
+    let rate = |d: yearcraft_shared::planning::DayPlan| {
+        d.outcomes
+            .into_iter()
+            .find(|s| s.starts_with("Recommendation follow-through"))
+    };
+    assert!(rate(crate::planning::day(&pool, other).await.unwrap())
+        .unwrap()
+        .contains("1 of 7"));
+    assert!(rate(crate::planning::day(&pool, id).await.unwrap()).is_none());
     crate::planning::change(&pool, other, PlanChange::Reset)
         .await
         .unwrap();
+    assert!(rate(crate::planning::day(&pool, other).await.unwrap()).is_none());
     assert!(linked()
         .await
         .unwrap()

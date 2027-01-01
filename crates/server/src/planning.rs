@@ -272,7 +272,24 @@ pub async fn day(pool: &PgPool, id: Uuid) -> Result<DayPlan, Error> {
  LEFT JOIN goal_milestones m ON m.user_id=$1 AND m.id=i.result_id AND i.operation='milestone' AND $3
  LEFT JOIN goals g ON g.user_id=$1 AND g.id=coalesce(t.goal_id,m.goal_id) AND $3
  WHERE i.user_id=$1 AND executed_at IS NOT NULL AND (operation<>'task' OR $2) ORDER BY executed_at DESC LIMIT 10").bind(id).bind(prefs.scheduling_enabled).bind(prefs.goals_enabled).fetch_all(pool).await?;
-    if prefs.scheduling_enabled {
+    if prefs.scheduling_enabled && d.options.adaptive {
+        let follow_through=sqlx::query_scalar::<_,String>("WITH actions AS (
+            SELECT DISTINCT ON (t.id) t.id,i.executed_at,t.completed_at,g.id AS goal,g.progress
+            FROM insights i JOIN tasks t ON t.user_id=$1 AND t.id=i.result_id
+            LEFT JOIN planning_preferences p ON p.user_id=$1
+            LEFT JOIN goals g ON g.user_id=$1 AND g.id=t.goal_id AND $2
+            WHERE i.user_id=$1 AND i.operation='task' AND i.undone_at IS NULL
+              AND i.executed_at>greatest(now()-interval '90 days',p.reset_at)
+              AND i.executed_at<=now()-interval '168 hours'
+              AND ((NOT t.completed AND t.completed_at IS NULL) OR
+                   (t.completed AND t.completed_at BETWEEN i.executed_at AND now()))
+            ORDER BY t.id,i.executed_at)
+            SELECT format('Recommendation follow-through: %s of %s retained tasks created 7–90 days ago are complete with a recorded finish within 168 hours.%s Current records exclude undone or deleted tasks and cannot establish impact.',
+                count(*) FILTER(WHERE completed_at<=executed_at+interval '168 hours'),count(*),
+                CASE WHEN count(DISTINCT goal)>=3 THEN format(' %s of %s distinct linked goals are now marked complete.',
+                    count(DISTINCT goal) FILTER(WHERE progress=100),count(DISTINCT goal)) ELSE '' END)
+            FROM actions HAVING count(*)>=3").bind(id).bind(prefs.goals_enabled).fetch_optional(pool).await?;
+        d.outcomes.extend(follow_through);
         let summary = sqlx::query_scalar::<_,String>("SELECT format('Recorded focus only (180 days, %s completed estimates). Mean absolute error %s min vs %s using latest completion. RMSE %s min. Signed bias %s min (positive means overestimate). Unrecorded work is unknown.',count(*),round(avg(abs(predicted-observed)),1),round(avg(abs(last_minutes-observed)),1),round(sqrt(avg(power((predicted-observed)::numeric,2))),1),round(avg(predicted-observed),1)) FROM effort_results WHERE user_id=$1 HAVING count(*)>=3").bind(id).fetch_optional(pool).await?;
         d.outcomes.extend(summary);
     }
