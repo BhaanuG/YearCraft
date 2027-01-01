@@ -5,7 +5,7 @@ use crate::{
 };
 use rust_decimal::MathematicalOps;
 #[derive(Serialize, Deserialize)]
-struct Forecast {
+pub(super) struct Forecast {
     month: NaiveDate,
     issued: DateTime<Utc>,
     estimate: Decimal,

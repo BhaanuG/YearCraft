@@ -137,12 +137,7 @@ impl VaultKey {
 
 impl Drop for VaultKey {
     fn drop(&mut self) {
-        for b in &mut self.bytes {
-            // Volatile zeroization to resist dead-store elimination.
-            unsafe {
-                std::ptr::write_volatile(b, 0);
-            }
-        }
+        zeroize::Zeroize::zeroize(&mut self.bytes);
     }
 }
 
@@ -170,12 +165,12 @@ fn derive_kek(
     secret: &[u8],
     salt: &[u8; SALT_LEN],
     kdf: VaultKdfParams,
-) -> Result<[u8; DEK_LEN], VaultError> {
+) -> Result<zeroize::Zeroizing<[u8; DEK_LEN]>, VaultError> {
     let params = kdf.validate()?;
     let argon2 = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
-    let mut out = [0u8; DEK_LEN];
+    let mut out = zeroize::Zeroizing::new([0u8; DEK_LEN]);
     argon2
-        .hash_password_into(secret, salt, &mut out)
+        .hash_password_into(secret, salt, out.as_mut_slice())
         .map_err(|_| VaultError::KeyDerivationFailed)?;
     Ok(out)
 }
@@ -203,8 +198,9 @@ fn wrap_dek(
     kdf: VaultKdfParams,
     aad: &[u8],
 ) -> Result<WrappedKey, VaultError> {
-    let mut kek = derive_kek(secret, &salt, kdf)?;
-    let cipher = Aes256Gcm::new_from_slice(&kek).map_err(|_| VaultError::EncryptionFailed)?;
+    let kek = derive_kek(secret, &salt, kdf)?;
+    let cipher =
+        Aes256Gcm::new_from_slice(kek.as_slice()).map_err(|_| VaultError::EncryptionFailed)?;
     let ciphertext = cipher
         .encrypt(
             &nonce.into(),
@@ -214,9 +210,6 @@ fn wrap_dek(
             },
         )
         .map_err(|_| VaultError::EncryptionFailed)?;
-    for b in &mut kek {
-        unsafe { std::ptr::write_volatile(b, 0) };
-    }
     Ok(WrappedKey {
         salt,
         nonce,
@@ -230,20 +223,20 @@ fn unwrap_dek(
     kdf: VaultKdfParams,
     aad: &[u8],
 ) -> Result<VaultKey, VaultError> {
-    let mut kek = derive_kek(secret, &wrapped.salt, kdf)?;
-    let cipher = Aes256Gcm::new_from_slice(&kek).map_err(|_| VaultError::DecryptionFailed)?;
-    let plain = cipher
-        .decrypt(
-            &wrapped.nonce.into(),
-            Payload {
-                msg: wrapped.ciphertext.as_slice(),
-                aad,
-            },
-        )
-        .map_err(|_| VaultError::DecryptionFailed)?;
-    for b in &mut kek {
-        unsafe { std::ptr::write_volatile(b, 0) };
-    }
+    let kek = derive_kek(secret, &wrapped.salt, kdf)?;
+    let cipher =
+        Aes256Gcm::new_from_slice(kek.as_slice()).map_err(|_| VaultError::DecryptionFailed)?;
+    let plain = zeroize::Zeroizing::new(
+        cipher
+            .decrypt(
+                &wrapped.nonce.into(),
+                Payload {
+                    msg: wrapped.ciphertext.as_slice(),
+                    aad,
+                },
+            )
+            .map_err(|_| VaultError::DecryptionFailed)?,
+    );
     if plain.len() != DEK_LEN {
         return Err(VaultError::DecryptionFailed);
     }
@@ -460,10 +453,30 @@ pub fn restore_backup_for_user(
     expected_user_id: Uuid,
     passphrase: &[u8],
 ) -> Result<(VaultKey, Vec<u8>), VaultError> {
+    restore_account_archive(backup, expected_user_id, passphrase, false)
+}
+
+pub fn restore_account_archive(
+    backup: &VaultBackup,
+    expected_user_id: Uuid,
+    secret: &[u8],
+    recovery: bool,
+) -> Result<(VaultKey, Vec<u8>), VaultError> {
     if backup.header.user_id != expected_user_id || backup.envelope.user_id != expected_user_id {
         return Err(VaultError::WrongAccount);
     }
-    restore_backup_with_passphrase(backup, passphrase)
+    if backup.format != "yearcraft-vault-backup-v1"
+        || backup.envelope.collection != "_backup"
+        || backup.envelope.record_id != "snapshot"
+    {
+        return Err(VaultError::DecryptionFailed);
+    }
+    if !recovery {
+        return restore_backup_with_passphrase(backup, secret);
+    }
+    let key = unlock_with_recovery_key(&backup.header, secret)?;
+    let bytes = decrypt_record(&key, &backup.header, &backup.envelope)?;
+    Ok((key, bytes))
 }
 
 #[cfg(test)]
@@ -644,5 +657,20 @@ mod tests {
             Some(VaultError::WrongAccount)
         );
         assert!(restore_backup_for_user(&backup, owner_a, b"my-vault-passphrase-123!").is_ok());
+        let recovery = b"recovery-key-9999-xxxx-yyyy";
+        assert_eq!(
+            restore_account_archive(&backup, owner_a, recovery, true)
+                .unwrap()
+                .1,
+            b"{}"
+        );
+        assert!(restore_account_archive(&backup, owner_b, recovery, true).is_err());
+        assert!(restore_account_archive(&backup, owner_a, b"wrong", true).is_err());
+        let mut bad = backup.clone();
+        bad.envelope.ciphertext[0] ^= 1;
+        assert!(restore_account_archive(&bad, owner_a, recovery, true).is_err());
+        bad = backup;
+        bad.header.schema_version += 1;
+        assert!(restore_account_archive(&bad, owner_a, recovery, true).is_err());
     }
 }

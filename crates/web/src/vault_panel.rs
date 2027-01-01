@@ -16,6 +16,7 @@ pub fn LocalVaultPanel() -> impl IntoView {
     let recovery_input = RwSignal::new(String::new());
     let generated_recovery = vault.recovery;
     let backup_json = RwSignal::new(String::new());
+    let use_recovery = RwSignal::new(false);
     let status = RwSignal::new(String::new());
     let busy = RwSignal::new(false);
 
@@ -262,9 +263,14 @@ pub fn LocalVaultPanel() -> impl IntoView {
 
     let on_restore_backup = move |_| {
         let raw = backup_json.get_untracked();
-        let pw = passphrase.get_untracked();
+        let recovery = use_recovery.get_untracked();
+        let pw = if recovery {
+            recovery_input.get_untracked().trim().to_owned()
+        } else {
+            passphrase.get_untracked()
+        };
         if raw.trim().is_empty() || pw.is_empty() {
-            status.set("Paste an encrypted backup and enter its passphrase.".into());
+            status.set("Paste an encrypted backup and enter its credential above.".into());
             return;
         }
         busy.set(true);
@@ -279,23 +285,31 @@ pub fn LocalVaultPanel() -> impl IntoView {
             {
                 match serde_json::from_str::<yearcraft_shared::vault::VaultBackup>(&raw) {
                     Ok(bk) => match {
-                        let result =
-                            crate::vault_store::restore_user_backup(vault, stamp, &bk, &pw).await;
+                        let result = crate::vault_store::restore_user_backup(
+                            vault, stamp, &bk, &pw, recovery,
+                        )
+                        .await;
                         if !vault.current(stamp) {
                             return;
                         }
                         result
                     } {
-                        Ok((hdr, key, count)) => {
+                        Ok((hdr, count)) => {
                             vault.header.set_value(Some(hdr));
                             if !vault.current(stamp) {
                                 return;
                             }
-                            vault.key.set_value(Some(key));
                             vault.has_vault.set(true);
-                            vault.unlocked.set(true);
                             passphrase.set(String::new());
-                            status.set(format!("Restored {count} encrypted record(s) locally."));
+                            backup_json.set(String::new());
+                            use_recovery.set(false);
+                            recovery_input.set(String::new());
+                            busy.set(false);
+                            vault.lock();
+                            let _ = status.try_set(format!(
+                                "Restored {count} encrypted record(s). Unlock again."
+                            ));
+                            return;
                         }
                         Err(e) => status.set(e),
                     },
@@ -303,7 +317,7 @@ pub fn LocalVaultPanel() -> impl IntoView {
                 }
             }
             #[cfg(not(feature = "hydrate"))]
-            let _ = (raw, pw);
+            let _ = (raw, pw, recovery);
             busy.set(false);
         });
     };
@@ -398,7 +412,7 @@ pub fn LocalVaultPanel() -> impl IntoView {
                 <details class="yc-mt-2">
                     <summary style="font-size:0.82rem">"Unlock with recovery key"</summary>
                     <div class="yc-row yc-mt-1" style="flex-wrap:wrap;gap:8px">
-                        <input type="text" class="yc-input" style="flex:1;min-width:200px" placeholder="64-character recovery key" prop:value=recovery_input on:input=move |ev| recovery_input.set(event_target_value(&ev))/>
+                        <input type="password" aria-label="Vault recovery key" autocomplete="off" class="yc-input" style="flex:1;min-width:200px" placeholder="64-character recovery key" prop:value=recovery_input on:input=move |ev| recovery_input.set(event_target_value(&ev))/>
                         <button type="button" class="yc-btn yc-btn-sm" disabled=busy on:click=on_unlock_recovery>"Recover vault"</button>
                     </div>
                 </details>
@@ -407,6 +421,9 @@ pub fn LocalVaultPanel() -> impl IntoView {
             <Show when=move || vault.unlocked.get() || !vault.has_vault.get()>
                 <details class="yc-mt-2">
                     <summary style="font-size:0.82rem">"Rotate passphrase, backup & local wipe"</summary>
+                    <p>"Losing both your vault passphrase and recovery key makes even an encrypted backup unreadable. Resetting your sign-in password cannot recover it."</p>
+                    <label><input type="checkbox" bind:checked=use_recovery/>"Restore using a recovery key"</label>
+                    <Show when=move || use_recovery.get()><label>"Backup recovery key"<input type="password" autocomplete="off" class="yc-input" bind:value=recovery_input/></label></Show>
                     <div class="yc-stack yc-mt-2" style="gap:10px">
                         <div class="yc-row" style="flex-wrap:wrap;gap:8px">
                             <input type="password" class="yc-input" style="flex:1;min-width:200px" placeholder="New vault passphrase (10+ chars)" prop:value=new_passphrase on:input=move |ev| new_passphrase.set(event_target_value(&ev))/>

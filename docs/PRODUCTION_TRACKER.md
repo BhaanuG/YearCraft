@@ -4,6 +4,29 @@ Last updated: 2027-01-01
 
 ## Local-first branch · in progress
 
+Acceptance comparison against `release/unified-rc` at `492a701` for [draft PR #4](https://github.com/BhaanuG/YearCraft/pull/4). Verified applies to the named journey only. Implemented means a local handler exists. Partial means at least one original behavior or its test remains open.
+
+| Workflow | Status | Evidence and open checks |
+| --- | --- | --- |
+| Registration, auth-only mode and task persistence | Verified | Real server HTML and cookie session, encrypted task, reload, integrity failure. Direct personal API probes blocked. SQL checks fixture ownership across public user_id tables except sessions. |
+| Recurring tasks, dependencies and bulk edits | Partial | Rust recurrence and rollback cases. Full editing and undo journeys outstanding. |
+| Finances | Partial | Chrome offline 41.25 expense and restart. Rust transfer and CSV cases. UI reconciliation of every debt, budget and savings flow outstanding. |
+| Calendar and ICS | Implemented | Shared parser and export. Need full imported recurrence and timezone round trips through UI. |
+| Goals and projects | Partial | Local links and progress. Need full linked deletion, undo and forecast equivalence checks. |
+| Habits and Focus | Partial | Quantity skip and paused effort tests. Need historical schedule and interrupted session UI coverage. |
+| Health | Partial | Selective sleep erasure preserves hydration in Rust. Full consent and derived insight cleanup across all record types outstanding. |
+| Learning and career | Implemented | Study, revision and application handlers. Need linked scheduling and reminder journeys. |
+| Journal and notes | Partial | Stale journal edit and private search tests. Full revision history restoration and links outstanding. |
+| Library, vision, year dots and reviews | Implemented | Books, vision, mood and review records. Full UI edit, reopen and export evidence outstanding. |
+| Preferences and web companion | Partial | Encrypted profile and companion settings, stale write regression. Native companion bridge remains open. |
+| Recovery | Partial | Browser restore after IndexedDB loss with account session and recovery key. Invalid credential rejected. Rust rejects wrong owner, changed ciphertext, malformed typed records and future schema. Not all collection relationships or upgrade paths tested. |
+| Intelligence | Partial | Synthetic six-month history followed by three forecasts. Last-month errors −10, −10, −10 give MAE 10, RMSE 10 and bias −10 in currency units. Removing an expense suppresses metrics below three observations. Finance consent withdrawal removes predictions. No real-user accuracy claim. |
+| Physical devices and external review | Blocked | No physical mobile devices or independent human sign-off in this run. Existing cryptographic alert remains open for authorized review. |
+
+Earlier integration evidence at `0af027e` includes [CI](https://github.com/BhaanuG/YearCraft/actions/runs/53125079049) and [CodeQL](https://github.com/BhaanuG/YearCraft/actions/runs/53125079044). The history exception is scoped to the exact synthetic loopback credential fingerprint from the base commit. Current CI generates a fresh gate token. No production credentials are used.
+
+Windows headless Chrome with local PostgreSQL 17 passed the authenticated route sweep in `tests/local-workspace.cjs`. Home, Today, Focus, Insights, Calendar, Health, Goals, Finances, Library, Content, Vision Board, Year in Dots, Monthly Reset and Settings opened without observed third-party or non-auth API requests. The test disables service workers to check unmodified server responses. A separate persistent-profile test covers the real WASM offline shell with synthetic identity. This does not verify every action, native client or background transport.
+
 With `AUTH_ONLY_MODE=true`, personal requests run through the browser vault. Unsupported requests fail locally. Existing PostgreSQL records are untouched. Keep this mode isolated from production until migration and parity checks pass.
 
 - `890036d` and `39f3611` introduced guarded vault transactions and local task and money operations. The repository reads an account snapshot and commits changed ciphertext with a revision check. Large vault reads still need performance testing.

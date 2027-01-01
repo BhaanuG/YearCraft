@@ -55,6 +55,69 @@ impl Repository {
             .ok_or("Record missing")?;
         Ok(Value::Null)
     }
+    /// Validate a decrypted candidate before asking to replace the live snapshot.
+    pub fn validate_archive(&self) -> Result<()> {
+        if !self.rows.is_empty() && self.rows.get("schema|repository") != Some(&json!(1)) {
+            return Err("Missing or incompatible repository schema".into());
+        }
+        let owner = json!(self.owner);
+        for (address, v) in &self.rows {
+            if ["user_id", "owner"]
+                .iter()
+                .any(|k| v.get(*k).is_some_and(|id| id != &owner))
+            {
+                return Err("Backup record belongs to another account".into());
+            }
+            let (collection, id) = address.split_once('|').ok_or("Invalid record address")?;
+            if matches!(
+                collection,
+                "tasks"
+                    | "plans"
+                    | "projects"
+                    | "goals"
+                    | "events"
+                    | "habits"
+                    | "transactions"
+                    | "accounts"
+                    | "savings"
+                    | "topics"
+            ) && v["id"].as_str() != Some(id)
+            {
+                return Err("Backup record identifier mismatch".into());
+            }
+        }
+        self.check_tasks()?;
+        self.book()?;
+        for t in self.list::<study::Topic>("topics")? {
+            self.get::<TaskItem>("tasks", t.id)?;
+        }
+        self.list::<study::Record>("learning")?;
+        self.list::<ProjectEdit>("projects")?;
+        self.list::<GoalItem>("goals")?;
+        self.list::<GoalLinks>("links")?;
+        self.list::<CalendarEvent>("events")?;
+        self.list::<HealthLog>("health")?;
+        self.list::<MealItem>("meals")?;
+        self.list::<WorkoutItem>("workouts")?;
+        self.list::<DailyMood>("mood")?;
+        self.list::<HabitItem>("habits")?;
+        self.list::<ToggleHabitRequest>("checkins")?;
+        self.list::<FocusSession>("focus")?;
+        self.list::<Book>("books")?;
+        self.list::<VisionBoardItem>("vision")?;
+        self.list::<Note>("notes")?;
+        self.list::<Note>("history")?;
+        self.list::<JournalEntry>("journal")?;
+        self.list::<JournalEntry>("revisions")?;
+        self.list::<analysis::Forecast>("predictions")?;
+        self.list::<MonthlyReset>("reflections")?;
+        if let Some(profile) = self.rows.get("prefs|profile") {
+            input::<UserPreferences>(profile.clone())?;
+        }
+        self.zone()?;
+        self.consent()?;
+        Ok(())
+    }
     fn check_tasks(&self) -> Result<()> {
         let tasks = self.list::<TaskItem>("tasks")?;
         let ids: HashSet<_> = tasks.iter().map(|t| t.id).collect();

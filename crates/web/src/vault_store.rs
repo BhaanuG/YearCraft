@@ -281,8 +281,8 @@ mod browser {
         passphrase: &str,
     ) -> Result<(VaultHeader, VaultKey, String), String> {
         let user_id = ctx.user()?;
-        let s = ctx.read(stamp, "header").await?;
-        if s.header.is_some() {
+        let s = ctx.read(stamp, "snapshot").await?;
+        if s.header.is_some() || !s.rows.is_empty() {
             return Err("Vault already exists".into());
         }
         let recovery_key = generate_recovery_key()?;
@@ -360,7 +360,8 @@ mod browser {
         stamp: u32,
         backup: &VaultBackup,
         pw: &str,
-    ) -> Result<(VaultHeader, VaultKey, usize), String> {
+        recovery: bool,
+    ) -> Result<(VaultHeader, usize), String> {
         let s = ctx.read(stamp, "snapshot").await?;
         if s.header.is_some() {
             ctx.with_key(stamp, |_| Ok(()))?;
@@ -372,8 +373,9 @@ mod browser {
         {
             return Err("Invalid backup version or settings".into());
         }
-        let (key, plain) = vault::restore_backup_for_user(backup, ctx.user()?, pw.as_bytes())
-            .map_err(|_| "Backup or passphrase invalid for this account")?;
+        let owner = ctx.user()?;
+        let (key, plain) = vault::restore_account_archive(backup, owner, pw.as_bytes(), recovery)
+            .map_err(|_| "Backup or credential invalid for this account")?;
         let rows = match serde_json::from_slice::<(VaultHeader,Rows)>(&plain) {
             Ok((bound,rows)) if bound==backup.header=>rows,
             // Legacy exports omitted the header. Require an independent local match.
@@ -381,13 +383,25 @@ mod browser {
                 serde_json::from_slice::<Rows>(&plain).map_err(|_|"Invalid backup contents")?,
             _=>return Err("Backup header cannot be verified. Legacy exports require the original local header.".into()),
         };
+        let prefix = format!("{owner}|");
+        let mut candidate = yearcraft_shared::local::Repository {
+            owner,
+            today: chrono::Utc::now().date_naive(),
+            rows: Default::default(),
+        };
         for (address, raw) in &rows {
-            decode::<serde_json::Value>(&backup.header, &key, address, raw)?;
+            let name = address.strip_prefix(&prefix).ok_or("Invalid account")?;
+            candidate
+                .rows
+                .insert(name.to_owned(), decode(&backup.header, &key, address, raw)?);
         }
+        candidate.validate_archive()?;
+        drop(candidate);
+        drop(key);
         let count = rows.len();
         confirm(&format!("Replace all {} current local records with {count} records from this backup? This cannot be undone.",s.rows.len()))?;
         ctx.commit(stamp,json!({"mode":"commit","expected":s.header,"revision":s.revision,"replace":true,"header":encode(&backup.header)?,"rows":rows})).await?;
-        Ok((backup.header.clone(), key, count))
+        Ok((backup.header.clone(), count))
     }
 
     pub async fn wipe_user_vault(ctx: VaultContext, stamp: u32) -> Result<usize, String> {

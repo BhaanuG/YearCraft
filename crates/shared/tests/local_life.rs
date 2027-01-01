@@ -11,6 +11,81 @@ fn repo() -> Repository {
 }
 
 #[test]
+fn monthly_forecasts_score_only_observed_months_and_forget_withdrawn_data() {
+    let mut r = repo();
+    let mut last_expense = serde_json::Value::Null;
+    for month in 1..=9 {
+        let day = chrono::NaiveDate::from_ymd_opt(2028, month, 1).unwrap();
+        r.today = day;
+        r.apply("PUT", "/api/local/checkpoint", json!(null))
+            .unwrap();
+        if month == 7 {
+            let issued = r.rows.clone();
+            r.apply("PUT", "/api/local/checkpoint", json!(null))
+                .unwrap();
+            assert_eq!(issued, r.rows);
+        }
+        r.today = day.succ_opt().unwrap();
+        for (income, amount) in [(true, 150 + month * 10), (false, 100)] {
+            last_expense=r.apply("POST","/api/finances/transactions",json!({
+                "category":"Fixture","is_income":income,"occurred_on":r.today,"amount":amount.to_string()
+            })).unwrap();
+        }
+    }
+    r.today = "2028-11-07".parse().unwrap();
+    r.apply("PUT", "/api/local/checkpoint", json!(null))
+        .unwrap();
+    let scores = |r: &mut Repository| {
+        r.apply("GET", "/api/intelligence/predictions", json!(null))
+            .unwrap()["summaries"]
+            .clone()
+    };
+    let results = scores(&mut r);
+    assert_eq!(results[0]["evaluated_count"], 3);
+    // Last-month baseline predicts 110, 120, 130. Observations are 120, 130, 140.
+    for (key, expected) in [("mae", 10), ("rmse", 10), ("bias", -10)] {
+        let v: rust_decimal::Decimal = serde_json::from_value(results[0][key].clone()).unwrap();
+        assert_eq!(v, rust_decimal::Decimal::from(expected));
+    }
+    assert!(!r.rows.contains_key("predictions|2028-10-01"));
+    r.apply(
+        "DELETE",
+        &format!(
+            "/api/finances/transactions/{}",
+            last_expense["id"].as_str().unwrap()
+        ),
+        json!(null),
+    )
+    .unwrap();
+    let corrected = scores(&mut r);
+    assert_eq!(corrected[0]["evaluated_count"], 2);
+    assert!(corrected[0]["mae"].is_null());
+    let prefs = yearcraft_shared::intelligence::IntelligencePreferences {
+        finance_enabled: false,
+        ..Default::default()
+    };
+    r.apply("PUT", "/api/intelligence/preferences", json!(prefs))
+        .unwrap();
+    assert_eq!(scores(&mut r), json!([]));
+}
+
+#[test]
+fn archive_rejects_malformed_future_and_foreign_records() {
+    let mut r = repo();
+    r.apply("POST", "/api/habits", json!({"name":"Walk"}))
+        .unwrap();
+    r.validate_archive().unwrap();
+    r.rows.insert("schema|repository".into(), json!(2));
+    assert!(r.validate_archive().is_err());
+    r.rows.insert("schema|repository".into(), json!(1));
+    r.rows.insert("notes|invalid".into(), json!({}));
+    assert!(r.validate_archive().is_err());
+    r.rows.remove("notes|invalid");
+    r.owner = Uuid::new_v4();
+    assert!(r.validate_archive().is_err());
+}
+
+#[test]
 fn private_journal_survives_reopen_and_rejects_stale_edit() {
     let mut r = repo();
     let entry = json!({"entry_date":r.today,"title":"private","content":"secret"});
