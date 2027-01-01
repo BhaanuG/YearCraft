@@ -393,6 +393,19 @@ pub async fn linked(
     } else {
         vec![]
     };
+    let pace = if tasks.iter().any(|t| t.0.is_some() && !t.3) {
+        sqlx::query_as::<_,(Uuid,NaiveDate,i64)>("WITH observed AS (
+          SELECT t.goal_id, (t.completed_at AT TIME ZONE coalesce(e.timezone,p.timezone))::date AS day
+          FROM tasks t JOIN user_preferences p USING(user_id) LEFT JOIN user_environment_prefs e USING(user_id)
+          LEFT JOIN planning_preferences a USING(user_id)
+          WHERE t.user_id=$1 AND t.goal_id IS NOT NULL AND t.completed AND coalesce(a.adaptive,true)
+          AND t.completed_at>greatest(now()-interval '44 days',a.reset_at) AND t.completed_at<=now())
+          SELECT goal_id,$2::date-7*(1+(($2::date-day-1)/7)) AS start_day,count(*)
+          FROM observed WHERE day BETWEEN $2::date-42 AND $2::date-1 GROUP BY goal_id,start_day ORDER BY start_day")
+            .bind(id).bind(today).fetch_all(pool).await?
+    } else {
+        vec![]
+    };
     if let Some(days) = goals
         .iter()
         .filter(|g| g.progress < 100 && tasks.iter().any(|t| t.0 == Some(g.id)))
@@ -429,6 +442,25 @@ pub async fn linked(
             .collect::<Vec<_>>();
         if !work.is_empty() {
             sources.extend(work.iter().map(|t| t.1));
+            let remaining = work.iter().filter(|t| !t.3).count();
+            if remaining > 0 {
+                let weeks: Vec<_> = pace
+                    .iter()
+                    .filter(|p| p.0 == g.id)
+                    .map(|p| (p.1, Some(rust_decimal::Decimal::from(p.2))))
+                    .collect();
+                if let Some(rate) = yearcraft_shared::accuracy::weekly_pace(&weeks, today) {
+                    let periods = (rust_decimal::Decimal::from(remaining) / rate.central).ceil();
+                    let method = if rate.median_won {
+                        "three-week median"
+                    } else {
+                        "last week"
+                    };
+                    evidence.push(format!("Limited evidence from six weeks of linked completions. At {} tasks per week ({method}), allow roughly {periods} weeks for {remaining} open tasks of comparable size. This pace assumes unchanged scope. Calendar limits and prerequisites may delay completion",rate.central));
+                } else {
+                    evidence.push("No pace estimate. Personalization and six consecutive weeks of linked completions are needed".into());
+                }
+            }
             let horizon = today + Duration::days(364);
             let end = g.target_date.unwrap_or(horizon).min(horizon);
             let mut competing = 0;
@@ -526,9 +558,9 @@ pub async fn linked(
             }
         }
         if let Some(h) = habit.filter(|_| prefs.habits_enabled) {
-            let n=sqlx::query_scalar::<_,i64>("SELECT count(*) FROM habit_logs WHERE user_id=$1 AND habit_id=$2 AND completed AND logged_on BETWEEN $3::date-6 AND $3").bind(id).bind(h).bind(today).fetch_one(pool).await?;
+            let (n,skips,logged)=sqlx::query_as::<_,(i64,i64,i64)>("SELECT count(*) FILTER (WHERE completed AND NOT skipped),count(*) FILTER (WHERE skipped),count(*) FROM habit_logs WHERE user_id=$1 AND habit_id=$2 AND logged_on BETWEEN $3::date-6 AND $3").bind(id).bind(h).bind(today).fetch_one(pool).await?;
             sources.push(h);
-            evidence.push(format!("{n} linked habit days in the last seven"));
+            evidence.push(if logged==0 {"No linked habit entries in seven days. Progress is unknown".into()}else{format!("{n} recorded completions and {skips} intentional skips across {logged} linked habit entries in seven days")});
         }
         if let Some(s) = savings.filter(|_| prefs.finance_enabled) {
             let remaining=sqlx::query_scalar::<_,rust_decimal::Decimal>("SELECT greatest(target_amount-current_amount,0) FROM savings_goals WHERE user_id=$1 AND id=$2").bind(id).bind(s).fetch_one(pool).await?;
@@ -553,7 +585,7 @@ pub async fn linked(
  urgency:if risk{InsightUrgency::Attention}else{InsightUrgency::Info},title:format!("Plan for {}",g.title),
  observation:if risk{"Review the deadline or available resources before adding more work.".into()}else{"Check the linked work before choosing a next step.".into()},
  supporting_data:evidence.join(". "),reason:format!("{next}. A smaller checkpoint can make the remaining work easier to track."),
- assumptions:"Capacity excludes bookings and breaks. Linked bookings count toward estimates. This estimate assumes flexible tasks with dated work through the target or next 365 days counted first. Prerequisites run first. Only bookings after their completion count. Independent undated work is excluded. This is one possible order. Missing estimates use recorded focus on at least three same-title completions over 180 days (median, or latest if three or more scored forecasts favor it). Unlogged work is unknown when personalization allows. Otherwise no date is projected.".into(),
+ assumptions:"Capacity excludes bookings and breaks. Linked bookings count toward estimates. This estimate assumes flexible tasks with dated work through the target or next 365 days counted first. Prerequisites run first. Only bookings after their completion count. Independent undated work is excluded. This is one possible order. Missing estimates use recorded focus on at least three same-title completions over 180 days (median, or latest if three or more scored forecasts favor it). Unlogged work is unknown. Personalization must be enabled to infer effort. Missing durations limit this estimate.".into(),
  suggested_action_label:"Create next-step task".into(),action:RecommendationAction::CreateTask{title:next,due_date:Some(today)},module_href:format!("/Goals/{}",g.id)});
     }
     Ok(out)

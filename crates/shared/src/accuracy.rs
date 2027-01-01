@@ -274,8 +274,25 @@ pub fn monthly(rows: &[Point], today: chrono::NaiveDate) -> Option<Outlook> {
     {
         return None;
     }
-    let median = replay(rows, 31, |past, _| median3(past))?;
-    let last = replay(rows, 31, |past, _| {
+    compare(rows, 31)
+}
+
+/// Six complete trailing weeks. Empty weeks cannot distinguish inactivity from missing logs.
+pub fn weekly_pace(rows: &[Point], today: chrono::NaiveDate) -> Option<Outlook> {
+    if rows.len() != 6
+        || rows.iter().enumerate().any(|(i, (date, value))| {
+            (today - *date).num_days() != 7 * (6 - i as i64)
+                || value.is_none_or(|v| v <= D::ZERO || !v.fract().is_zero())
+        })
+    {
+        return None;
+    }
+    compare(rows, 7)
+}
+
+fn compare(rows: &[Point], gap: i64) -> Option<Outlook> {
+    let median = replay(rows, gap, |past, _| median3(past))?;
+    let last = replay(rows, gap, |past, _| {
         if past.len() >= 3 {
             past.last()?.1
         } else {

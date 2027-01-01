@@ -679,7 +679,36 @@ async fn queue_recovery() {
         .unwrap(),
         3
     );
+    let pace_goal=sqlx::query_scalar::<_,Uuid>("INSERT INTO goals(user_id,title,target_date) VALUES($1,'Weekly practice',current_date+30) RETURNING id")
+        .bind(other).fetch_one(&pool).await.unwrap();
+    sqlx::query("INSERT INTO tasks(user_id,title,goal_id,completed,completed_at,estimate_minutes)
+        SELECT $1,'Practice',$2,n>0,CASE WHEN n>0 THEN now()-(n*7-3)*interval '1 day' END,20 FROM generate_series(0,6) n")
+        .bind(other).bind(pace_goal).execute(&pool).await.unwrap();
+    let goals = db::list_goals(&pool, other).await.unwrap();
+    let prefs = db::get_intelligence_prefs(&pool, other).await.unwrap();
+    let today = crate::cash::day(&pool, other).await.unwrap();
+    let linked = || crate::schedule::linked(&pool, other, today, &goals, &prefs);
+    assert!(linked().await.unwrap().iter().any(|r| r
+        .supporting_data
+        .contains("six weeks of linked completions")));
     crate::planning::change(&pool, other, PlanChange::Reset)
+        .await
+        .unwrap();
+    assert!(linked()
+        .await
+        .unwrap()
+        .iter()
+        .any(|r| r.supporting_data.contains("No pace estimate")));
+    sqlx::query("DELETE FROM tasks WHERE user_id=$1 AND goal_id=$2")
+        .bind(other)
+        .bind(pace_goal)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM goals WHERE user_id=$1 AND id=$2")
+        .bind(other)
+        .bind(pace_goal)
+        .execute(&pool)
         .await
         .unwrap();
     assert_eq!(median(other).await.unwrap(), None);

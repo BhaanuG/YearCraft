@@ -4,11 +4,32 @@ use rust_decimal::Decimal as D;
 use uuid::Uuid;
 use yearcraft_shared::accuracy::{
     adaptive_beats_baseline, assess_evidence, interval_coverage, monthly, replay, scenario_band,
-    EvidenceInput, EvidenceQuality, OutcomeDirection, Point,
+    weekly_pace, EvidenceInput, EvidenceQuality, OutcomeDirection, Point,
 };
 use yearcraft_shared::{cash::*, intelligence::*, planning, study::*, HabitItem};
 fn date(m: u32, d: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(2028, m, d).unwrap()
+}
+#[test]
+fn weekly_pace_requires_six_complete_periods() {
+    let today = date(3, 1);
+    let mut rows: Vec<_> = [2, 2, 2, 8, 2, 2]
+        .into_iter()
+        .enumerate()
+        .map(|(i, n)| {
+            (
+                today - chrono::Duration::weeks(6 - i as i64),
+                Some(D::from(n)),
+            )
+        })
+        .collect();
+    let result = weekly_pace(&rows, today).unwrap();
+    assert_eq!(result.central, D::from(2));
+    assert_eq!(result.median.mae, D::from(2));
+    assert_eq!(result.last.mae, D::from(4));
+    assert!(weekly_pace(&rows, date(3, 2)).is_none());
+    rows[3].1 = None;
+    assert!(weekly_pace(&rows, today).is_none());
 }
 #[test]
 fn irregular_cash_flow_and_baseline_fallback() {
