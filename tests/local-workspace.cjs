@@ -45,6 +45,33 @@ const assert=require('node:assert/strict');
     await page.goto('/Today.rs');
     assert.equal(await page.locator('meta[name=yc-storage]').getAttribute('content'),'local');
     await input.fill(pass);
+    // Fail precisely the 96-bit Web Crypto request, without reading random key material.
+    await page.evaluate(()=>{
+      const generate=Crypto.prototype.getRandomValues;
+      Crypto.prototype.getRandomValues=function(buffer){
+        if(buffer.byteLength===12){
+          Crypto.prototype.getRandomValues=generate;
+          throw new DOMException('Synthetic entropy failure','OperationError');
+        }
+        return generate.call(this,buffer);
+      };
+    });
+    await click('Create local vault');
+    await page.getByText(/CSPRNG failed/).waitFor();
+    assert(await page.evaluate(async()=>{
+      const db=await new Promise((resolve,reject)=>{
+        const req=indexedDB.open('yearcraft-vault-v1');
+        req.onsuccess=()=>resolve(req.result);
+        req.onerror=()=>reject(req.error);
+      });
+      const tx=db.transaction(['headers','records']);
+      const headers=tx.objectStore('headers').count(),records=tx.objectStore('records').count();
+      return new Promise((resolve,reject)=>{
+        tx.oncomplete=()=>{db.close();resolve(headers.result===0&&records.result===0);};
+        tx.onabort=()=>reject(tx.error);
+      });
+    }));
+    await input.fill(pass);
     await click('Create local vault');
     const recovery=await page.locator('.yc-custom-upload-box code').innerText();
     await click('I have saved it');
@@ -66,6 +93,17 @@ const assert=require('node:assert/strict');
     await page.waitForFunction(()=>Array.from(document.querySelectorAll('textarea')).some(t=>t.value.includes('yearcraft-vault-backup-v1')));
     const copy=await archive.inputValue();
     assert(!copy.includes(title)&&!copy.includes(recovery));
+    const {header,envelope}=JSON.parse(copy);
+    assert.notDeepEqual(header.wrapped_dek_passphrase.salt,header.wrapped_dek_recovery.salt);
+    await click('Export encrypted backup');
+    await page.waitForFunction(old=>Array.from(document.querySelectorAll('textarea')).some(t=>{
+      if(!t.value.includes('yearcraft-vault-backup-v1'))return false;
+      return JSON.parse(t.value).envelope.nonce.join(',')!==old;
+    }),envelope.nonce.join(','));
+    const sample=[header.wrapped_dek_passphrase.nonce,header.wrapped_dek_recovery.nonce,
+      envelope.nonce,JSON.parse(await archive.inputValue()).envelope.nonce];
+    assert(sample.every(n=>n.length===12&&n.some(b=>b!==0)));
+    assert.equal(new Set(sample.map(n=>n.join(','))).size,sample.length);
     await page.goto('about:blank');
     const cdp=await page.context().newCDPSession(page);
     await cdp.send('Storage.clearDataForOrigin',{origin,storageTypes:'indexeddb'});

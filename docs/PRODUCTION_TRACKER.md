@@ -4,6 +4,21 @@ Last updated: 2027-01-01
 
 ## Local-first branch · in progress
 
+### PR #4 Advanced Security review
+
+The [bot review](https://github.com/BhaanuG/YearCraft/pull/4#pullrequestreview-6582614426) summarizes checks rather than creating separate threads. GitHub check 164522389682 at `dc51c2b` has 23 annotations, all “Hard-coded cryptographic value”. Source dispositions below use that revision’s line numbers.
+
+| Source | Disposition | Evidence |
+| --- | --- | --- |
+| shared/src/vault.rs 492–496, 510, 544, 567, 593–594, 607, 628–631, 654 | False positives for production (16) | Deterministic fixtures inside the test-only module. These values never enter a production vault. |
+| shared/src/vault.rs 243 | False positive (1) | After successful authenticated unwrap and a DEK length check, copy_from_slice overwrites the entire destination before construction. |
+| web/src/vault_store.rs 151, 290–293, 342 | False positives (6) | The initial buffers are filled via Web Crypto getRandomValues. Failure returns before wrapping, encryption or storage. The call sites cover individual records, both wrap salts and IVs, and archives. |
+| Earlier check on 452eebc, shared/src/vault.rs 176 | False positive | Argon2id fills the output buffer before return. The other 23 earlier annotations correspond to the same sites above. Key derivation and unwrap temporaries now use Zeroizing. |
+
+These dispositions concern fixed values only. A random 96-bit nonce has a nonzero collision probability. The authenticated browser regression rejects failure of the first 12-byte random request and checks both stores remain empty. It compares a sample of wrap and repeated backup IVs without recording credentials. This does not prove universal uniqueness.
+
+No alert has been dismissed. Independent human acceptance still requires reviewing both wrapping paths, per-key nonce limits, restore ownership and archive parsing, session revocation versus offline access, and the separate open PR #2 draft.rs thread. Do not treat workflow success as sign-off.
+
 Acceptance comparison against `release/unified-rc` at `492a701` for [draft PR #4](https://github.com/BhaanuG/YearCraft/pull/4). Verified applies to the named journey only. Implemented means a local handler exists. Partial means at least one original behavior or its test remains open.
 
 | Workflow | Status | Evidence and open checks |
