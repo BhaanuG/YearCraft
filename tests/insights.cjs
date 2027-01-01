@@ -277,7 +277,10 @@ const assert = require('node:assert/strict');
       await page.getByText('Life balance wheel',{exact:true}).click();
       const health=page.getByRole('slider',{name:/Health/});
       await page.getByText('Start at 5',{exact:false}).waitFor();
+      // The default instructions render before the stored check-in has loaded.
+      await health.and(page.locator(':enabled')).waitFor();
       await health.press('End');
+      assert.equal(await health.inputValue(),'10');
       await page.getByLabel('One small change for this week').fill('Walk outside');
       await page.getByRole('button',{name:'Save check-in'}).click();
       await page.getByText('Check-in saved.').waitFor();
