@@ -44,10 +44,10 @@
   setInterval(check, 15000);
   window.ycVaultWatch = callback => { notify = callback; };
   window.ycVaultEpoch = check;
-  window.ycLedgerDownload = csv => {
+  window.ycLedgerDownload = (csv,calendar=false) => {
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
-    a.download = 'yearcraft-finances.csv';
+    a.href = URL.createObjectURL(new Blob([csv],{type:calendar?'text/calendar;charset=utf-8':'text/csv;charset=utf-8'}));
+    a.download = calendar?'yearcraft.ics':'yearcraft-finances.csv';
     a.click();
     setTimeout(()=>URL.revokeObjectURL(a.href),1000);
   };

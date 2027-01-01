@@ -2,6 +2,16 @@
 
 Last updated: 2027-01-01
 
+## Local-first branch · in progress
+
+With `AUTH_ONLY_MODE=true`, personal requests run through the browser vault. Unsupported requests fail locally. Existing PostgreSQL records are untouched. Keep this mode isolated from production until migration and parity checks pass.
+
+- `890036d` and `39f3611` introduced guarded vault transactions and local task and money operations. The repository reads an account snapshot and commits changed ciphertext with a revision check. Large vault reads still need performance testing.
+- Local handlers now cover calendar and ICS, projects and goals, routines, focus, health, learning and career, journals and notes, books, mood, vision, reminders, preferences, companion settings and reviews. Handler coverage does not establish full UI parity or native companion support.
+- Local analysis includes planning, recommendations and monthly financial forecast checkpoints. Forecasts require opening on day one before current-month entries. Missed forecasts are not backfilled. Full outcome tracking across categories, recommendation lifecycle parity, incremental worker execution and long-running catch-up remain open.
+- Rust regressions in `local_life.rs` passed for private journal search and stale edits, companion write conflicts, account-checked selective sleep removal and quantity targets on skips. Chrome `tests/vault.cjs` passed restart, isolation, failed replacement, conflicting writes, locking and offline vault selection with a stopped fixture server. Private API responses were unavailable offline. The fixture serves mock package assets.
+- Release gates include authenticated browser restart with real WASM, offline unlock and mutation replay across modules, backup recovery with realistic relationships, and verification of network isolation across every personal workflow. Keep independent encrypted backups. Browser storage eviction can remove the only local copy.
+
 ## Status Legend
 - `Verified` — Implemented, persisted in Neon PostgreSQL, authorized server-side, tested, and verified.
 - `In Progress` — Partially implemented or actively being upgraded.

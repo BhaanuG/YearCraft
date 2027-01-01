@@ -683,7 +683,7 @@ pub fn WellnessCompanion() -> impl IntoView {
         let phase_val = StoredValue::new_local(0.0_f64);
         Effect::new(move |_| {
             let is_vis = visible.get();
-            if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+            if let Some(s) = crate::companion_store::storage() {
                 let on = s
                     .get_item("yc_wellness_autorig_on")
                     .ok()
@@ -828,7 +828,7 @@ pub fn WellnessCompanion() -> impl IntoView {
                 if auth.user_id.get_untracked().is_none() {
                     return;
                 }
-                let storage = web_sys::window().and_then(|w| w.local_storage().ok().flatten());
+                let storage = crate::companion_store::storage();
                 let enabled = storage
                     .as_ref()
                     .and_then(|s| s.get_item("yc_wellness_enabled").ok().flatten())
@@ -913,7 +913,7 @@ pub fn WellnessCompanion() -> impl IntoView {
     Effect::new(move |_| {
         set_interval(
             move || {
-                if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                if let Some(s) = crate::companion_store::storage() {
                     if s.get_item("yc_wellness_preview").ok().flatten().as_deref() == Some("1") {
                         let _ = s.remove_item("yc_wellness_preview");
                         if let Some(ch) = s.get_item("yc_wellness_character").ok().flatten() {

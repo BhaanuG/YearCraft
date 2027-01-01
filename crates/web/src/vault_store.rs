@@ -77,6 +77,8 @@ mod browser {
         fn watch(callback: JsValue);
         #[wasm_bindgen(js_name=ycLedgerDownload)]
         pub fn download_ledger(csv: &str);
+        #[wasm_bindgen(js_name=ycLedgerDownload)]
+        pub fn download_calendar(ics: &str, calendar: bool);
     }
 
     type Rows = BTreeMap<String, String>;
@@ -115,13 +117,24 @@ mod browser {
                 }
                 rows.insert(name.to_owned(), value);
             }
-            let now = js_sys::Date::new_0();
-            let today = chrono::NaiveDate::from_ymd_opt(
-                now.get_full_year() as i32,
-                now.get_month() + 1,
-                now.get_date(),
-            )
-            .ok_or("Invalid device date")?;
+            let default_zone = crate::environment::browser_timezone();
+            let zone = rows
+                .get("environment|default")
+                .and_then(|p| p["timezone"].as_str())
+                .unwrap_or(&default_zone);
+            let today = chrono::Utc::now()
+                .with_timezone(
+                    &zone
+                        .parse::<chrono_tz::Tz>()
+                        .map_err(|_| "Invalid timezone")?,
+                )
+                .date_naive();
+            rows.entry("environment|default".into()).or_insert_with(|| {
+                json!(yearcraft_shared::environment::EnvironmentPreferences {
+                    timezone: default_zone,
+                    ..Default::default()
+                })
+            });
             let mut repo = yearcraft_shared::local::Repository {
                 owner,
                 today,

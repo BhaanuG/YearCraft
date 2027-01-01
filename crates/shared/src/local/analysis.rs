@@ -1,0 +1,418 @@
+use super::*;
+use crate::{
+    intelligence::IntelligencePreferences,
+    planning::{DayPlan, Options, PlanChange, Review},
+};
+use rust_decimal::MathematicalOps;
+#[derive(Serialize, Deserialize)]
+struct Forecast {
+    month: NaiveDate,
+    issued: DateTime<Utc>,
+    estimate: Decimal,
+    baseline: Decimal,
+    model: String,
+    actual: Option<Decimal>,
+}
+fn net(rows: &[FinancialTransaction], month: NaiveDate) -> Option<Decimal> {
+    let mut income = None;
+    let mut expense = None;
+    for t in rows
+        .iter()
+        .filter(|t| t.occurred_on.with_day(1) == Some(month))
+    {
+        let total = if t.is_income {
+            &mut income
+        } else {
+            &mut expense
+        };
+        *total.get_or_insert(Decimal::ZERO) += t.amount;
+    }
+    Some(income? - expense?)
+}
+impl Repository {
+    pub(super) fn consent(&self) -> Result<IntelligencePreferences> {
+        self.rows
+            .get("prefs|intelligence")
+            .cloned()
+            .map(input)
+            .transpose()
+            .map(Option::unwrap_or_default)
+    }
+    fn options(&self) -> Result<Options> {
+        Ok(self
+            .rows
+            .get("prefs|options")
+            .cloned()
+            .map(input)
+            .transpose()?
+            .unwrap_or(Options {
+                adaptive: true,
+                alerts: true,
+                push: false,
+                quiet_start: 22,
+                quiet_end: 7,
+            }))
+    }
+    pub(super) fn maintain(&mut self, path: &str) -> Result<()> {
+        let prefs = self.consent()?;
+        if !prefs.enabled || !prefs.finance_enabled {
+            self.rows.retain(|k, _| !k.starts_with("predictions|"));
+            return Ok(());
+        }
+        if !path.starts_with("/api/finances/")
+            && !matches!(
+                path,
+                "/api/local/checkpoint" | "/api/intelligence/preferences"
+            )
+        {
+            return Ok(());
+        }
+        let first = self.today.with_day(1).ok_or("Invalid planning month")?;
+        let transactions = self.list::<FinancialTransaction>("transactions")?;
+        let mut past = Vec::new();
+        for mut f in self.list::<Forecast>("predictions")? {
+            if (first - f.month).num_days() > 400 {
+                self.rows.remove(&format!("predictions|{}", f.month));
+                continue;
+            }
+            if f.month >= first {
+                continue;
+            }
+            f.actual = net(&transactions, f.month);
+            self.put("predictions", f.month, &f)?;
+            if let Some(actual) = f.actual {
+                past.push((f.estimate - actual, f.baseline - actual));
+            }
+        }
+        // A partial current month is never retrospectively counted as a forward forecast.
+        if self.today == first
+            && !self.rows.contains_key(&format!("predictions|{first}"))
+            && !transactions.iter().any(|t| t.occurred_on >= first)
+        {
+            let mut history = Vec::new();
+            for n in (1..=6).rev() {
+                let d = first
+                    .checked_sub_months(chrono::Months::new(n))
+                    .ok_or("Invalid month")?;
+                history.push((d, net(&transactions, d)));
+            }
+            if let Some(outlook) = accuracy::monthly(&history, first) {
+                let baseline = history[5].1.ok_or("Missing monthly observations")?;
+                let improved = past.len() < 3
+                    || past.iter().map(|p| p.0.abs()).sum::<Decimal>()
+                        < past.iter().map(|p| p.1.abs()).sum::<Decimal>();
+                let use_median = improved && outlook.median_won;
+                self.put(
+                    "predictions",
+                    first,
+                    Forecast {
+                        month: first,
+                        issued: Utc::now(),
+                        baseline,
+                        actual: None,
+                        estimate: if use_median {
+                            outlook.central
+                        } else {
+                            baseline
+                        },
+                        model: if use_median {
+                            "median-3-v1"
+                        } else {
+                            "last-month-v1"
+                        }
+                        .into(),
+                    },
+                )?;
+            }
+        }
+        self.put("checkpoint", "monthly", self.today)?;
+        Ok(())
+    }
+    fn scores(&self) -> Result<Value> {
+        let rows = self.list::<Forecast>("predictions")?;
+        let errors = rows
+            .iter()
+            .filter_map(|r| r.actual.map(|v| r.estimate - v))
+            .collect::<Vec<_>>();
+        let n = errors.len();
+        let mut summary = json!({"category":"monthly_net","unit":self.rows.get("locale|default").and_then(|v|v["currency"].as_str()).unwrap_or("INR"),"model_version":"rolling-v1","evaluated_count":n,"pending_count":rows.iter().filter(|r|r.month.with_day(1)==self.today.with_day(1)).count(),"expired_count":rows.iter().filter(|r|r.actual.is_none()&&r.month<self.today.with_day(1).unwrap_or(self.today)).count(),"evidence_quality":accuracy::EvidenceQuality::from_samples(n).label()});
+        if n >= 3 {
+            let count = Decimal::from(n);
+            let mut sum = Decimal::ZERO;
+            for e in &errors {
+                sum = sum
+                    .checked_add(e.checked_mul(*e).ok_or("Error exceeds precision")?)
+                    .ok_or("Error exceeds precision")?;
+            }
+            summary["mae"] =
+                json!((errors.iter().map(|v| v.abs()).sum::<Decimal>() / count).round_dp(2));
+            summary["bias"] = json!((errors.iter().copied().sum::<Decimal>() / count).round_dp(2));
+            summary["rmse"] = json!((sum / count).sqrt().map(|v| v.round_dp(2)));
+        }
+        Ok(if rows.is_empty() {
+            json!({"summaries":[]})
+        } else {
+            json!({"summaries":[summary]})
+        })
+    }
+    fn review(&self, period: &str, start: NaiveDate, end: NaiveDate) -> Result<Review> {
+        let zone = self.zone()?;
+        let prefs = self.consent()?;
+        let inside =
+            |at: DateTime<Utc>| (start..end).contains(&at.with_timezone(&zone).date_naive());
+        let mut r = Review {
+            period: period.into(),
+            starts_on: start,
+            ends_before: end,
+            completed_tasks: 0,
+            focus_minutes: 0,
+            milestones: None,
+            details: Default::default(),
+            reflection: self
+                .rows
+                .get(&format!("reflection|{period}:{start}"))
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .into(),
+        };
+        if prefs.enabled && prefs.scheduling_enabled {
+            r.completed_tasks = self
+                .list::<TaskItem>("tasks")?
+                .iter()
+                .filter(|t| t.completed && t.completed_at.is_some_and(inside))
+                .count() as i64;
+            r.focus_minutes = self
+                .list::<FocusSession>("focus")?
+                .iter()
+                .filter(|s| s.mode != "break" && inside(s.started_at))
+                .map(|s| i64::from(s.actual_minutes))
+                .sum();
+        }
+        if prefs.enabled && prefs.goals_enabled {
+            r.milestones = Some(
+                self.list::<GoalItem>("goals")?
+                    .iter()
+                    .flat_map(|g| &g.milestones)
+                    .filter(|m| m.completed && m.completed_at.is_some_and(inside))
+                    .count() as i64,
+            );
+        }
+        if prefs.enabled && prefs.habits_enabled {
+            let checkins = self.list::<ToggleHabitRequest>("checkins")?;
+            let completed = checkins
+                .iter()
+                .filter(|r| (start..end).contains(&r.logged_on) && r.completed && !r.skipped)
+                .count();
+            if completed > 0 {
+                r.details
+                    .insert("Habit completions".into(), completed.to_string());
+            }
+        }
+        Ok(r)
+    }
+    pub(super) fn reviews(&self) -> Result<Vec<Review>> {
+        let day = self.today;
+        let first = day.with_day(1).ok_or("Invalid month")?;
+        let monday = day - chrono::Duration::days(day.weekday().num_days_from_monday().into());
+        let quarter = first
+            .with_month(1 + day.month0() / 3 * 3)
+            .ok_or("Invalid quarter")?;
+        let year = first.with_month(1).ok_or("Invalid year")?;
+        let mut reviews = vec![];
+        for (period, start, end) in [
+            ("weekly", monday - chrono::Duration::weeks(1), monday),
+            ("monthly", first - chrono::Months::new(1), first),
+            ("quarterly", quarter - chrono::Months::new(3), quarter),
+            ("annual", year - chrono::Months::new(12), year),
+        ] {
+            let r = self.review(period, start, end)?;
+            if r.completed_tasks != 0
+                || r.focus_minutes != 0
+                || r.milestones.unwrap_or_default() != 0
+                || !r.details.is_empty()
+                || !r.reflection.is_empty()
+            {
+                reviews.push(r);
+            }
+        }
+        Ok(reviews)
+    }
+    pub(super) fn day(&mut self, m: &str, path: &str, b: Value) -> Result<Value> {
+        match (m, path) {
+            ("PUT", "/api/local/checkpoint") => Ok(Value::Null),
+            ("GET", "/api/intelligence/predictions") => self.scores(),
+            ("PUT", "/api/day-plan") => {
+                match input::<PlanChange>(b)? {
+                    PlanChange::Options(o)
+                        if (0..24).contains(&o.quiet_start)
+                            && (0..24).contains(&o.quiet_end)
+                            && !o.push =>
+                    {
+                        self.put("prefs", "options", o)?;
+                    }
+                    PlanChange::Reset => {
+                        self.rows.retain(|k, _| !k.starts_with("feedback|"));
+                        self.put("prefs", "reset", Utc::now())?;
+                    }
+                    PlanChange::Reflect {
+                        period,
+                        starts_on,
+                        text,
+                    } if text.len() <= 10000
+                        && self
+                            .reviews()?
+                            .iter()
+                            .any(|r| r.period == period && r.starts_on == starts_on) =>
+                    {
+                        self.put("reflection", format!("{period}:{starts_on}"), text)?;
+                    }
+                    _ => return Err("Unavailable notification or invalid preference".into()),
+                }
+                Ok(json!({}))
+            }
+            ("GET", "/api/day-plan") => {
+                let prefs = self.consent()?;
+                let mut d = DayPlan {
+                    options: self.options()?,
+                    today: self.today,
+                    brief: vec![],
+                    notices: vec![],
+                    reviews: self.reviews()?,
+                    today_free: None,
+                    week_free: None,
+                    workload: 0,
+                    unknown: 0,
+                    quiet: false,
+                    outcomes: vec![],
+                    targets: vec![],
+                };
+                if prefs.enabled && prefs.scheduling_enabled {
+                    let mut tasks = self.list::<TaskItem>("tasks")?;
+                    tasks.sort_by_key(|t| {
+                        (
+                            t.due_date.is_none(),
+                            t.due_date,
+                            std::cmp::Reverse(t.priority),
+                        )
+                    });
+                    let reset = self
+                        .rows
+                        .get("prefs|reset")
+                        .cloned()
+                        .map(input::<DateTime<Utc>>)
+                        .transpose()?;
+                    let events = self.list::<CalendarEvent>("events")?;
+                    let now = Utc::now().with_timezone(&self.zone()?);
+                    let hours = self
+                        .rows
+                        .get("hours|default")
+                        .cloned()
+                        .map(input::<Hours>)
+                        .transpose()?;
+                    if let Some(h) = hours {
+                        let mut total = 0;
+                        for i in 0..7 {
+                            let day = self.today + chrono::Duration::days(i);
+                            let mut free = 0;
+                            if h.weekdays
+                                .contains(&day.weekday().number_from_monday().to_string())
+                            {
+                                let start = day.and_time(h.starts).max(now.naive_local());
+                                let end = (day
+                                    + chrono::Duration::days(i64::from(h.ends <= h.starts)))
+                                .and_time(h.ends);
+                                let mut busy = events
+                                    .iter()
+                                    .filter_map(|e| {
+                                        let from =
+                                            e.event_date.and_time(e.start_time.unwrap_or_default());
+                                        let until = if e.all_day {
+                                            e.event_date.succ_opt()?.and_time(NaiveTime::MIN)
+                                        } else {
+                                            let t = e.end_time?;
+                                            (e.event_date
+                                                + chrono::Duration::days(i64::from(
+                                                    t <= from.time(),
+                                                )))
+                                            .and_time(t)
+                                        };
+                                        (from < end && until > start)
+                                            .then_some((from.max(start), until.min(end)))
+                                    })
+                                    .collect::<Vec<_>>();
+                                busy.sort();
+                                let mut cursor = start;
+                                for (from, to) in busy.into_iter().chain([(end, end)]) {
+                                    free +=
+                                        ((from - cursor).num_minutes() - i64::from(h.pause)).max(0);
+                                    cursor = cursor.max(to);
+                                }
+                            }
+                            if i == 0 {
+                                d.today_free = Some(free)
+                            }
+                            total += free;
+                        }
+                        d.week_free = Some(total);
+                    }
+                    for task in tasks.iter().filter(|t| {
+                        !t.completed
+                            && t.due_date
+                                .is_some_and(|date| date <= self.today + chrono::Duration::days(6))
+                    }) {
+                        let p: TaskPlan = self.get("plans", task.id)?;
+                        let learned = if p.estimate_minutes.is_none() && d.options.adaptive {
+                            let mut times = tasks
+                                .iter()
+                                .filter(|t| {
+                                    t.completed
+                                        && t.title.trim().eq_ignore_ascii_case(task.title.trim())
+                                        && t.focus_minutes > 0
+                                        && t.completed_at.is_some_and(|at| {
+                                            at <= Utc::now()
+                                                && at > Utc::now() - chrono::Duration::days(180)
+                                                && reset.is_none_or(|r| at > r)
+                                        })
+                                })
+                                .map(|t| t.focus_minutes)
+                                .collect::<Vec<_>>();
+                            times.sort();
+                            (times.len() >= 3).then(|| times[(times.len() - 1) / 2])
+                        } else {
+                            None
+                        };
+                        if let Some(estimate) = p.estimate_minutes.map(i64::from).or(learned) {
+                            if estimate > task.focus_minutes {
+                                d.workload += estimate - task.focus_minutes
+                            } else {
+                                d.unknown += 1
+                            }
+                        } else {
+                            d.unknown += 1
+                        }
+                        if d.brief.len() < 3 {
+                            let blocked = p
+                                .prerequisite
+                                .is_some_and(|id| tasks.iter().any(|t| t.id == id && !t.completed));
+                            d.brief.push(format!(
+                                "{}{}{}",
+                                task.title,
+                                if blocked { " · prerequisite open" } else { "" },
+                                learned
+                                    .map(|v| format!(" · estimated {v} min from logged focus"))
+                                    .unwrap_or_default()
+                            ));
+                        }
+                    }
+                }
+                if prefs.enabled && prefs.habits_enabled {
+                    if let Some(h) = self.habits(self.today)?.iter().find(|h| h.needs_checkin()) {
+                        d.brief.push(format!("Habit · {}", h.name))
+                    }
+                }
+                Ok(json!(d))
+            }
+            _ => Err("This action is unavailable in local mode. No data was sent.".into()),
+        }
+    }
+}

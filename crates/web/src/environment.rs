@@ -182,6 +182,12 @@ pub fn current_env_state(
 
 #[cfg(feature = "hydrate")]
 fn load_local_prefs() -> EnvironmentPreferences {
+    if crate::api::local_mode() {
+        return EnvironmentPreferences {
+            timezone: browser_timezone(),
+            ..Default::default()
+        };
+    }
     let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) else {
         let mut p = EnvironmentPreferences::default();
         p.timezone = browser_timezone();
@@ -206,6 +212,9 @@ fn load_local_prefs() -> EnvironmentPreferences {
 
 #[cfg(feature = "hydrate")]
 fn save_local_prefs(prefs: &EnvironmentPreferences) {
+    if crate::api::local_mode() {
+        return;
+    }
     if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
         if let Ok(json) = serde_json::to_string(prefs) {
             let _ = storage.set_item(PREFS_STORAGE_KEY, &json);

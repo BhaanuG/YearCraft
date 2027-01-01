@@ -204,7 +204,17 @@ pub fn CalendarPage() -> impl IntoView {
         <details>
         <summary>"Export events"</summary>
         <p>"Includes saved events and reminders. Times follow the importing calendar’s local clock. Task and goal deadlines stay in YearCraft."</p>
-        <a href="/api/calendar/export.ics" download="yearcraft.ics" rel="external">"Download calendar (.ics)"</a>
+        <Show when=api::local_mode fallback=||view!{<a href="/api/calendar/export.ics" download="yearcraft.ics" rel="external">"Download calendar (.ics)"</a>}>
+          <button type="button" class="yc-btn" on:click=move |_| {
+            #[cfg(feature="hydrate")]
+            api::spawn(async move {
+                match api::get_json::<String>("/api/calendar/export.ics").await{
+                    Ok(text)=>crate::vault_store::download_calendar(&text,true),
+                    Err(e)=>auth.show_toast(e)
+                }
+            })
+          }>"Download calendar (.ics)"</button>
+        </Show>
         </details>
         <CalendarImport set_events/>
         <div class="yc-cal-layout">

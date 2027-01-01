@@ -1,5 +1,10 @@
 //! A transaction is short-lived. The caller publishes only the encrypted write set on success.
 use crate::*;
+mod analysis;
+mod extras;
+mod insights;
+mod learn;
+mod life;
 use chrono::Datelike;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
@@ -691,12 +696,25 @@ impl Repository {
                 }
                 Ok(Value::String(csv))
             }
-            _ => Err("This action is unavailable in local mode. No data was sent.".into()),
+            _ => self.life(method, path, body),
         }
     }
     pub fn apply(&mut self, method: &str, path: &str, body: Value) -> Result<Value> {
         let before = self.rows.clone();
-        let result = self.dispatch(method, path, body);
+        if self
+            .rows
+            .get("schema|repository")
+            .is_some_and(|v| v != &json!(1))
+        {
+            return Err("Unsupported vault schema. Update YearCraft before editing.".into());
+        }
+        let result = self.dispatch(method, path, body).and_then(|output| {
+            if method != "GET" && (before != self.rows || path == "/api/local/checkpoint") {
+                self.maintain(path)?;
+                self.put("schema", "repository", 1)?;
+            }
+            Ok(output)
+        });
         if result.is_err() {
             self.rows = before;
         }

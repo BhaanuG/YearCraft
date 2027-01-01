@@ -4,6 +4,8 @@
 
 pub mod api;
 pub mod auto_rig;
+#[cfg(feature = "hydrate")]
+mod companion_store;
 pub mod components;
 pub mod environment;
 pub mod pages;
@@ -210,6 +212,12 @@ pub fn App() -> impl IntoView {
     provide_meta_context();
     let auth = AuthState::new();
     let vault = vault_store::VaultContext::new();
+    let local_ready = RwSignal::new(false);
+    #[cfg(feature = "hydrate")]
+    if let Some(owner) = api::offline_owner() {
+        auth.user_id.set(Some(owner));
+        auth.auth_checked.set(true);
+    }
     #[cfg(feature = "hydrate")]
     vault.listen();
     Effect::new(move |previous: Option<Option<Uuid>>| {
@@ -256,10 +264,17 @@ pub fn App() -> impl IntoView {
     // Check active HttpOnly session on client load and hydrate persisted environment preferences.
     #[cfg(feature = "hydrate")]
     Effect::new(move |_| {
+        if api::offline_owner().is_some() {
+            return;
+        }
         api::spawn(async move {
             match api::get_json::<MeResponse>("/api/auth/me").await {
                 Ok(me) => {
                     auth.user_id.set(Some(me.user_id));
+                    if api::local_mode() {
+                        auth.auth_checked.set(true);
+                        return;
+                    }
                     auth.apply_prefs(me.preferences);
                     // Load environment & personal targets in parallel (zero extra waterfall latency).
                     api::spawn(async move {
@@ -295,6 +310,60 @@ pub fn App() -> impl IntoView {
         });
     });
 
+    #[cfg(feature = "hydrate")]
+    Effect::new(move |_| {
+        if !api::local_mode() {
+            return;
+        }
+        if !vault.unlocked.get() {
+            local_ready.set(false);
+            companion_store::clear();
+            auth.display_name.set(String::new());
+            auth.year_word.set(String::new());
+            auth.hidden_modules.set(vec![]);
+            auth.targets.set(PersonalTargets::default());
+            auth.toast.set(None);
+            env_ctx.apply_preferences(Default::default());
+            return;
+        }
+        let stamp = vault_store::epoch();
+        api::spawn(async move {
+            if let Err(error) = companion_store::load(auth, vault, stamp).await {
+                if vault.current(stamp) {
+                    auth.show_toast(error);
+                }
+            }
+            if !vault.current(stamp) {
+                return;
+            }
+            local_ready.set(true);
+            if let Err(e) =
+                api::send_json::<_, serde_json::Value>("PUT", "/api/local/checkpoint", &()).await
+            {
+                if vault.current(stamp) {
+                    auth.show_toast(e);
+                }
+            }
+            if let Ok(Some(p)) = api::get_json::<Option<UserPreferences>>("/api/preferences").await
+            {
+                if !vault.current(stamp) {
+                    return;
+                }
+                auth.apply_prefs(p);
+            }
+            if let Ok(p) = api::get_json("/api/preferences/environment").await {
+                if !vault.current(stamp) {
+                    return;
+                }
+                env_ctx.apply_preferences(p);
+            }
+            if let Ok(t) = api::get_json("/api/preferences/targets").await {
+                if vault.current(stamp) {
+                    auth.targets.set(t);
+                }
+            }
+        });
+    });
     // Keep DOM theme attributes synchronized with reactive signals.
     #[cfg(feature = "hydrate")]
     Effect::new(move |_| {
@@ -334,7 +403,7 @@ pub fn App() -> impl IntoView {
                                 >"×"</button>
                             </div>
                         </Show>
-                        <Show when=move || !api::local_mode() || auth.user_id.get().is_none() || (vault.unlocked.get() && vault.recovery.get().is_none())
+                        <Show when=move || !api::local_mode() || auth.user_id.get().is_none() || (vault.unlocked.get() && local_ready.get() && vault.recovery.get().is_none())
                             fallback=move ||view!{<Card><h1>"Unlock this device"</h1><vault_panel::LocalVaultPanel/></Card>}>
                         <Routes fallback=|| view! { <Card><h2>"Page not found"</h2><p class="yc-muted">"Use the standard .rs page URLs from the navigation."</p></Card> }>
                             // Single canonical .rs standard routes (no duplicates or legacy aliases)
@@ -392,7 +461,7 @@ pub fn App() -> impl IntoView {
                 </Show>
             </div>
             <AuthModal/>
-            <WellnessCompanion/>
+            <Show when=move || !api::local_mode() || (local_ready.get() && vault.unlocked.get())><WellnessCompanion/></Show>
             <PwaBanner/>
         </Router>
     }
@@ -440,4 +509,12 @@ fn PageTitle() -> impl IntoView {
 pub fn hydrate() {
     console_error_panic_hook::set_once();
     leptos::mount::hydrate_body(App);
+}
+
+#[cfg(feature = "hydrate")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn open_offline() {
+    if api::local_mode() && api::offline_owner().is_some() {
+        leptos::mount::mount_to_body(App);
+    }
 }

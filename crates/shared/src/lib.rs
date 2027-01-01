@@ -67,6 +67,7 @@ pub struct LinkChoices {
 }
 pub mod calendar_import;
 pub mod environment;
+pub mod ical;
 pub mod intelligence;
 pub mod ledger;
 pub mod local;
@@ -881,7 +882,7 @@ pub struct Notebook {
     pub goals: Vec<(uuid::Uuid, String)>,
     pub projects: Vec<(uuid::Uuid, String)>,
     pub owner: uuid::Uuid,
-    pub key: [u8; 32],
+    pub key: Option<[u8; 32]>,
     pub notes: Vec<Note>,
 }
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq)]

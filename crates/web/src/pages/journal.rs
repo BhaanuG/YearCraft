@@ -349,9 +349,9 @@ fn Notes() -> impl IntoView {
                     loaded.set(true);
                     status.set(String::new());
                     #[cfg(feature = "hydrate")]
-                    {
-                        key.set(Some(book.key));
-                        let (queue, failed) = super::draft::recover(&book.key);
+                    if let Some(secret) = book.key {
+                        key.set(Some(secret));
+                        let (queue, failed) = super::draft::recover(&secret);
                         unreadable.set(failed);
                         if queue.len() == 1 {
                             let (id, n) = queue[0].clone();
@@ -431,7 +431,7 @@ fn Notes() -> impl IntoView {
         })
     };
     view! {<Card><details><summary>"Private notes"</summary>
-       <p>"Notes stay out of general search and recommendations. Save queues an encrypted copy on this browser until confirmed. Reopen notes online in the same session to retry. Signing out or losing your session makes unsynced edits unavailable."</p>
+       <p>{if api::local_mode(){"Notes stay in this device's vault and are excluded from general search and recommendations. Wait for save confirmation before closing."}else{"Notes stay out of general search and recommendations. Save queues an encrypted copy on this browser until confirmed. Reopen notes online in the same session to retry. Signing out or losing your session makes unsynced edits unavailable."}}</p>
        <p role="status">{status}</p>
        <Show when=move ||unreadable.get()><p role="alert">"Some local saves could not be read. Storage may be unavailable, damaged or tied to another session. Keep any open edits until saved."</p></Show>
        <Show when=move ||editing.with(Option::is_none)>

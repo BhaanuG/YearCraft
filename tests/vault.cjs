@@ -50,8 +50,44 @@ const path = require('node:path');
     assert.equal(saved.rows[key],'cipher2');
     await run(reopened,'one',{...init,replace:true,expected:saved.header,revision:saved.revision});
     assert.equal((await run(reopened,'one')).rows[key],'cipher1');
+    await offlinePicker(context,run);
     console.log('IndexedDB restart, isolation, race, abort, lock and replacement passed');
   } finally {
     await context.close();
   }
 })().catch(error=>{console.error(error);process.exitCode=1;});
+
+async function offlinePicker(context,run) {
+  const worker=fs.readFileSync('crates/server/src/main.rs','utf8')
+    .split('let sw = r##"')[1].split('"##')[0].replace('const LOCAL_MODE = false;', 'const LOCAL_MODE = true;');
+  const server=require('node:http').createServer((req,res)=>{
+    res.setHeader('Content-Type',req.url.endsWith('.js')?'text/javascript':'text/html');
+    if(req.url==='/sw.js') return res.end(worker);
+    if(req.url==='/vault-idb.js') return res.end(fs.readFileSync('crates/web/src/vault_idb.js'));
+    if(req.url==='/vault-shell.html') return res.end(fs.readFileSync('crates/web/src/local_shell.html'));
+    res.end(req.url==='/api/tasks'?'private fixture':'');
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  try {
+    const origin='http://127.0.0.1:'+server.address().port;
+    const page=await context.newPage();
+    await page.goto(origin);
+    await page.addScriptTag({url:'/vault-idb.js'});
+    await run(page,'aaaaaaaa-bbbb-cccc-dddd-eeee11112222',
+      {mode:'commit',expected:null,revision:null,header:'wrapped',rows:{}});
+    await page.evaluate(async()=>{await navigator.serviceWorker.register('/sw.js');await navigator.serviceWorker.ready;});
+    await page.reload();
+    assert.equal(await page.evaluate(async()=>(await fetch('/api/tasks')).text()),'private fixture');
+    assert.equal(await page.evaluate(async()=>!!await caches.match('/api/tasks')),false);
+    server.close();
+    server.closeAllConnections();
+    await context.setOffline(true);
+    await page.goto(origin+'/Today.rs');
+    await page.getByRole('button',{name:'Vault ending 11112222'}).waitFor({timeout:5000});
+    assert.equal(await page.evaluate(()=>fetch('/api/tasks').then(()=>true,()=>false)),false);
+    console.log('Offline vault picker and private API exclusion passed');
+  } finally {
+    await context.setOffline(false);
+    if(server.listening) server.close();
+  }
+}

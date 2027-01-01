@@ -3617,7 +3617,7 @@ pub async fn notes(State(state): State<AppState>, headers: HeaderMap) -> Respons
                 [("cache-control", "private, no-store")],
                 Json(yearcraft_shared::Notebook {
                     owner,
-                    key,
+                    key: Some(key),
                     notes: rows,
                     goals,
                     projects,

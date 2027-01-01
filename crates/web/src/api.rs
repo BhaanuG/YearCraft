@@ -15,8 +15,18 @@ pub fn local_mode() -> bool {
 }
 
 #[cfg(feature = "hydrate")]
+pub fn offline_owner() -> Option<uuid::Uuid> {
+    web_sys::window()?
+        .document()?
+        .document_element()?
+        .get_attribute("data-offline-vault")?
+        .parse()
+        .ok()
+}
+#[cfg(feature = "hydrate")]
 fn personal(url: &str) -> bool {
-    local_mode() && !url.starts_with("/api/auth/") && url != "/api/account"
+    offline_owner().is_some()
+        || (local_mode() && !url.starts_with("/api/auth/") && url != "/api/account")
 }
 
 #[cfg(feature = "hydrate")]

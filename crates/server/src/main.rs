@@ -215,6 +215,9 @@ async fn offline_page() -> impl IntoResponse {
 async fn service_worker() -> impl IntoResponse {
     // Safe static-shell Service Worker: NEVER caches private /api/* or authenticated HTML responses.
     let sw = r##"const SHELL_CACHE = "yearcraft-shell-v3";
+const LOCAL_MODE = false;
+const LOCAL_ASSETS = ['/vault-idb.js','/vault-shell.html','/pkg/yearcraft-web.js','/pkg/yearcraft-web_bg.wasm','/pkg/yearcraft-web.css'];
+const VAULT_CACHE = 'yearcraft-local-shell-v1';
 const STATIC_ASSETS = [
   "/offline.html",
   "/favicon.svg",
@@ -228,6 +231,11 @@ const STATIC_ASSETS = [
 ];
 
 self.addEventListener("install", (event) => {
+  if (LOCAL_MODE) {
+    event.waitUntil(caches.open(VAULT_CACHE).then(cache=>cache.addAll(
+      LOCAL_ASSETS.map(url=>new Request(url,{credentials:'omit',cache:'reload',redirect:'error'}))
+    )));
+  }
   event.waitUntil(
     caches.open(SHELL_CACHE).then((c) => c.addAll(STATIC_ASSETS)).catch(() => {})
   );
@@ -243,7 +251,8 @@ self.addEventListener("message", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== SHELL_CACHE).map((k) => caches.delete(k)))
+      Promise.all(keys.filter(k=> (k.startsWith('yearcraft-shell-') && k!==SHELL_CACHE) ||
+        (k.startsWith('yearcraft-local-shell-') && (!LOCAL_MODE || k!==VAULT_CACHE))).map(k=>caches.delete(k)))
     )
   );
   self.clients.claim();
@@ -258,8 +267,12 @@ self.addEventListener("fetch", (event) => {
   // Navigation requests: always network-first (never cache authenticated HTML), fall back to branded offline shell.
   if (req.mode === "navigate") {
     event.respondWith(
-      fetch(req).catch(() => caches.match("/offline.html"))
+      fetch(req).catch(() => caches.match(LOCAL_MODE ? "/vault-shell.html" : "/offline.html"))
     );
+    return;
+  }
+  if (LOCAL_MODE && LOCAL_ASSETS.includes(url.pathname) && !url.search) {
+    event.respondWith(fetch(req).catch(()=>caches.open(VAULT_CACHE).then(c=>c.match(url.pathname))));
     return;
   }
   // Always fetch CSS network-first so UI updates show up immediately; cache fallback for offline.
@@ -338,7 +351,14 @@ self.addEventListener("notificationclick", (event) => {
                 HeaderValue::from_static("no-cache, no-store, must-revalidate"),
             ),
         ],
-        sw,
+        sw.replace(
+            "const LOCAL_MODE = false;",
+            if security::auth_only_mode() {
+                "const LOCAL_MODE = true;"
+            } else {
+                "const LOCAL_MODE = false;"
+            },
+        ),
     )
 }
 
@@ -798,6 +818,22 @@ async fn main() {
         .route("/assets/landscape-bg.webp", get(landscape_bg))
         .route("/manifest.webmanifest", get(web_manifest))
         .route("/offline.html", get(offline_page))
+        .route(
+            "/vault-shell.html",
+            get(|| async { axum::response::Html(include_str!("../../web/src/local_shell.html")) }),
+        )
+        .route(
+            "/vault-idb.js",
+            get(|| async {
+                (
+                    [(
+                        header::CONTENT_TYPE,
+                        "application/javascript; charset=utf-8",
+                    )],
+                    include_str!("../../web/src/vault_idb.js"),
+                )
+            }),
+        )
         .route("/sw.js", get(service_worker))
         .route(
             "/icons/icon-192.png",
