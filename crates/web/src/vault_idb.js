@@ -44,6 +44,26 @@
   setInterval(check, 15000);
   window.ycVaultWatch = callback => { notify = callback; };
   window.ycVaultEpoch = check;
+  // Decode and re-encode locally so file metadata and active formats never reach the card.
+  window.ycVisionImage = async file => {
+    if (file.size > 1572864) throw new Error('Image too large');
+    const bytes = new Uint8Array(await file.slice(0,12).arrayBuffer());
+    const starts = (...magic) => magic.every((v,i)=>bytes[i]===v);
+    if (!starts(0x89,80,78,71,13,10,26,10) && !starts(255,216,255) &&
+        !(starts(82,73,70,70) && String.fromCharCode(...bytes.slice(8))==='WEBP'))
+      throw new Error('Unsupported image');
+    const bitmap = await createImageBitmap(file);
+    try {
+      const scale=Math.min(1,1200/Math.max(bitmap.width,bitmap.height));
+      const canvas=document.createElement('canvas');
+      canvas.width=Math.max(1,Math.round(scale*bitmap.width));
+      canvas.height=Math.max(1,Math.round(scale*bitmap.height));
+      canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);
+      const data=canvas.toDataURL('image/webp',0.85);
+      if(data.length>2097152) throw new Error('Image too large');
+      return data;
+    } finally { bitmap.close(); }
+  };
   function download(content,type,filename) {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([content],{type}));

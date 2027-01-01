@@ -241,11 +241,13 @@ impl Repository {
             }
             ("GET", ["vision-board"]) => Ok(json!(self.list::<VisionBoardItem>("vision")?)),
             ("POST", ["vision-board"]) => {
-                let image_url = b["image_url"]
-                    .as_str()
-                    .map(validation::validate_image_url)
-                    .transpose()
-                    .map_err(|e| e.to_string())?;
+                let image_url: Option<String> = input(b["image_url"].clone())?;
+                if image_url
+                    .as_deref()
+                    .is_some_and(|url| !validation::local_card_image(url))
+                {
+                    return Err("Choose a supported image from this device.".into());
+                }
                 self.put(
                     "vision",
                     key,

@@ -217,7 +217,7 @@ async fn service_worker() -> impl IntoResponse {
     let sw = r##"const SHELL_CACHE = "yearcraft-shell-v3";
 const LOCAL_MODE = false;
 const LOCAL_ASSETS = ['/vault-idb.js','/vault-shell.html','/pkg/yearcraft-web.js','/pkg/yearcraft-web_bg.wasm','/pkg/yearcraft-web.css'];
-const VAULT_CACHE = 'yearcraft-local-shell-v1';
+const VAULT_CACHE = 'yearcraft-local-shell-v2';
 const STATIC_ASSETS = [
   "/fonts/inter-latin-wght-normal.woff2",
   "/fonts/newsreader-latin-standard-normal.woff2",

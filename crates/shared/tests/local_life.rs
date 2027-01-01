@@ -11,6 +11,26 @@ fn repo() -> Repository {
 }
 
 #[test]
+fn vision_cards_reject_network_and_active_images() {
+    let mut r = repo();
+    for url in [
+        "https://example.test/track",
+        "http://localhost/private",
+        "data:image/svg+xml;base64,PHN2Zz4=",
+        "data:image/png;base64,invalid",
+    ] {
+        assert!(r
+            .apply(
+                "POST",
+                "/api/vision-board",
+                json!({"title":"Local","image_url":url})
+            )
+            .is_err());
+    }
+    assert!(r.rows.is_empty());
+}
+
+#[test]
 fn monthly_review_uses_calendar_boundaries_and_preserves_private_edits() {
     let mut r = repo();
     for (day, income, amount) in [

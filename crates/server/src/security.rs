@@ -32,10 +32,7 @@ pub async fn security_headers(req: Request<Body>, next: Next) -> Response {
         "permissions-policy",
         HeaderValue::from_static("camera=(), microphone=(), geolocation=()"),
     );
-    headers.insert(
-        "content-security-policy",
-        HeaderValue::from_static(
-            "default-src 'self'; \
+    let policy = "default-src 'self'; \
              script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; \
              style-src 'self' 'unsafe-inline'; \
              font-src 'self'; \
@@ -43,8 +40,17 @@ pub async fn security_headers(req: Request<Body>, next: Next) -> Response {
              connect-src 'self'; \
              frame-ancestors 'none'; \
              base-uri 'self'; \
-             form-action 'self'",
-        ),
+             form-action 'self'";
+    headers.insert(
+        "content-security-policy",
+        if auth_only_mode() {
+            HeaderValue::from_str(
+                &policy.replace("img-src 'self' https: data:", "img-src 'self' data:"),
+            )
+            .expect("static local policy")
+        } else {
+            HeaderValue::from_static(policy)
+        },
     );
 
     res

@@ -49,7 +49,8 @@ const assert=require('node:assert/strict');
     const pass='test-only-local-phrase-26';
     const input=page.getByLabel('Vault passphrase (separate from login)',{exact:true});
     const click=name=>page.getByRole('button',{name,exact:true}).click();
-    await page.goto('/Today.rs');
+    const documentResponse=await page.goto('/Today.rs');
+    assert.match(documentResponse.headers()['content-security-policy'], /img-src 'self' data:;/);
     assert.equal(await page.locator('meta[name=yc-storage]').getAttribute('content'),'local');
     await input.fill(pass);
     // Fail precisely the 96-bit Web Crypto request, without reading random key material.
@@ -143,6 +144,14 @@ const assert=require('node:assert/strict');
       await input.waitFor({state:'hidden'});
       await page.locator('main.yc-workspace').getByRole('heading').first().waitFor();
       await page.waitForLoadState('networkidle');
+      if(route==='Vision-Board'){
+        await click('+ Add card');
+        await page.getByPlaceholder('e.g. Morning runs by the sea').fill('Device only');
+        await page.getByLabel('Image from device (optional)').setInputFiles('crates/server/assets/icons/icon-192.png');
+        await click('Pin to board');
+        const image=page.getByRole('img',{name:'Device only',exact:true});
+        assert(await image.evaluate(async el=>{await el.decode();return el.naturalWidth>0 && el.src.startsWith('data:image/');}));
+      }
       if(route==='Monthly-Reset'){
         await page.getByText('Habit Check-ins',{exact:true}).waitFor();
         const wins=page.getByLabel('Monthly wins',{exact:true});

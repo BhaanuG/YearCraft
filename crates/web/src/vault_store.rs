@@ -81,6 +81,8 @@ mod browser {
         pub fn download_calendar(ics: &str, calendar: bool);
         #[wasm_bindgen(catch,js_name=ycVaultDownload)]
         pub fn download_archive(archive: &str) -> Result<(), JsValue>;
+        #[wasm_bindgen(catch,js_name=ycVisionImage)]
+        pub async fn vision_image(file: web_sys::File) -> Result<JsValue, JsValue>;
     }
 
     type Rows = BTreeMap<String, String>;

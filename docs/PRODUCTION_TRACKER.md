@@ -4,6 +4,10 @@ Last updated: 2027-01-01
 
 ## Local-first branch · in progress
 
+PR #4 privacy regression on Windows Chrome. Local Vision Board cards now use device images decoded and re-encoded before encryption. Existing external links remain stored but hidden. Auth-only CSP excludes external images. The authenticated route test checks that policy, pins and decodes an image and checks network requests. With the server stopped, the cold profile test reopened a pinned image, recorded mood and an intentional habit skip, saved a journal entry and searched a goal-linked note. It rejected a changed ciphertext byte before restoring the intact multi-collection archive and verifying 48 pages read. Recovery of every individual field and schema upgrade remains unverified.
+
+Native desktop remains excluded from local-first acceptance. Its separate origin and legacy localStorage queue have no encrypted browser vault bridge. Auth-only rejects legacy personal endpoints. Do not enter private data in that client.
+
 ### PR #4 Advanced Security review
 
 The security test and initial disposition are recorded in `90c73ed`. In a subsequent Windows Chrome run with disposable PostgreSQL, local account export downloaded encrypted JSON byte-for-byte equal to the recovery archive. The cloud export link was absent. The Monthly Reset page loaded the summary, created a reflection, edited it and read the edited text back after reload and unlock. Rust covered exact month totals including leap day, stale edits and retention of existing reflection fields. These are user-requested summaries of records, separate from automated inference.
