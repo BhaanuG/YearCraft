@@ -71,8 +71,16 @@ impl VaultKdfParams {
         }
     }
 
+    /// Enforce strict lower AND upper bounds so untrusted/corrupted vault metadata
+    /// cannot trigger unbounded Argon2id memory or CPU consumption (DoS).
     fn validate(self) -> Result<Params, VaultError> {
-        if self.m_cost_kib < 128 || self.t_cost == 0 || self.p_cost == 0 {
+        const MAX_MEM_KIB: u32 = 262_144; // 256 MiB hard cap
+        const MAX_T_COST: u32 = 10;
+        const MAX_P_COST: u32 = 4;
+        if !(128..=MAX_MEM_KIB).contains(&self.m_cost_kib)
+            || !(1..=MAX_T_COST).contains(&self.t_cost)
+            || !(1..=MAX_P_COST).contains(&self.p_cost)
+        {
             return Err(VaultError::InvalidKdfParams);
         }
         Params::new(self.m_cost_kib, self.t_cost, self.p_cost, Some(DEK_LEN))
@@ -564,5 +572,38 @@ mod tests {
             restore_backup_with_passphrase(&backup, b"my-vault-passphrase-123!").expect("restore");
         assert_eq!(restored_plain, payload);
         assert!(restore_backup_with_passphrase(&backup, b"wrong").is_err());
+    }
+
+    #[test]
+    fn rejects_unbounded_kdf_params() {
+        let too_high_mem = VaultKdfParams {
+            m_cost_kib: 512_000,
+            t_cost: 3,
+            p_cost: 1,
+        };
+        assert_eq!(
+            create_vault(
+                Uuid::new_v4(),
+                b"pass",
+                b"rec",
+                too_high_mem,
+                [0u8; DEK_LEN],
+                [1u8; SALT_LEN],
+                [2u8; NONCE_LEN],
+                [3u8; SALT_LEN],
+                [4u8; NONCE_LEN],
+            )
+            .err(),
+            Some(VaultError::InvalidKdfParams)
+        );
+        let too_high_iter = VaultKdfParams {
+            m_cost_kib: 256,
+            t_cost: 99,
+            p_cost: 1,
+        };
+        assert_eq!(
+            too_high_iter.validate().err(),
+            Some(VaultError::InvalidKdfParams)
+        );
     }
 }

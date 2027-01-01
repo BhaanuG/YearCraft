@@ -177,6 +177,66 @@ fn basic_auth_and_ct_eq_tests() {
     assert!(decode_base64("bad!").is_none());
 }
 
+/// Check whether the server is running in local-first authentication-only mode (`AUTH_ONLY_MODE=true`).
+pub fn auth_only_mode() -> bool {
+    std::env::var("AUTH_ONLY_MODE")
+        .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes"))
+}
+
+/// Returns true if the given request path is allowed when `AUTH_ONLY_MODE=true`.
+pub fn is_allowed_in_auth_only(path: &str, method: &Method) -> bool {
+    if !path.starts_with("/api/") {
+        return true;
+    }
+    matches!(path, "/api/health")
+        || path.starts_with("/api/auth/")
+        || (path == "/api/account" && *method == Method::DELETE)
+        || matches!(
+            path,
+            "/api/environment/weather" | "/api/environment/geocode"
+        )
+}
+
+/// Middleware rejecting all personal-data `/api/*` endpoints in `AUTH_ONLY_MODE=true`
+/// so personal records are never silently stored on the cloud backend.
+pub async fn auth_only_gate(req: Request<Body>, next: Next) -> Response {
+    if auth_only_mode() && !is_allowed_in_auth_only(req.uri().path(), req.method()) {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({
+                "error": "Personal records are stored locally in your encrypted vault. This server runs in authentication-only mode."
+            })),
+        )
+            .into_response();
+    }
+    next.run(req).await
+}
+
+#[test]
+fn auth_only_route_allowlist_blocks_personal_data() {
+    assert!(is_allowed_in_auth_only("/api/auth/login", &Method::POST));
+    assert!(is_allowed_in_auth_only("/api/auth/me", &Method::GET));
+    assert!(is_allowed_in_auth_only("/api/account", &Method::DELETE));
+    assert!(is_allowed_in_auth_only("/api/health", &Method::GET));
+    assert!(is_allowed_in_auth_only("/Home.rs", &Method::GET));
+    assert!(!is_allowed_in_auth_only("/api/tasks", &Method::POST));
+    assert!(!is_allowed_in_auth_only(
+        "/api/finances/transactions",
+        &Method::POST
+    ));
+    assert!(!is_allowed_in_auth_only("/api/journal", &Method::PUT));
+    assert!(!is_allowed_in_auth_only("/api/notes", &Method::PUT));
+    assert!(!is_allowed_in_auth_only("/api/health-logs", &Method::PUT));
+    assert!(!is_allowed_in_auth_only(
+        "/api/intelligence/recommendations",
+        &Method::GET
+    ));
+    assert!(!is_allowed_in_auth_only(
+        "/api/account/export",
+        &Method::GET
+    ));
+}
+
 /// Check whether public registration is enabled (defaults to `true` unless explicitly set to `false`).
 pub fn registration_enabled() -> bool {
     !std::env::var("REGISTRATION_ENABLED").is_ok_and(|v| {

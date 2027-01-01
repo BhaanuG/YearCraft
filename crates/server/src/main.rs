@@ -540,7 +540,12 @@ async fn main() {
     };
 
     assert!(!production || pool.is_some(), "Runtime database required");
-    if let Some(db) = pool.clone() {
+    let auth_only = security::auth_only_mode();
+    if auth_only {
+        tracing::info!(
+            "AUTH_ONLY_MODE=true — background Personal Intelligence worker and wellness scheduler disabled."
+        );
+    } else if let Some(db) = pool.clone() {
         tokio::spawn(insights::worker(db.clone()));
         push::spawn_wellness_scheduler(db);
     }
@@ -829,6 +834,7 @@ async fn main() {
             security::auth_rate_limit,
         ))
         .layer(middleware::from_fn(security::csrf_origin_check))
+        .layer(middleware::from_fn(security::auth_only_gate))
         .layer(middleware::from_fn(security::private_staging_gate))
         .layer(middleware::from_fn(security::security_headers));
 

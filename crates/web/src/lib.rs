@@ -7,6 +7,8 @@ pub mod auto_rig;
 pub mod components;
 pub mod environment;
 pub mod pages;
+pub mod vault_panel;
+pub mod vault_store;
 
 use components::{
     AtmosphericBackdrop, AuthGate, AuthModal, Card, PublicHeader, PwaBanner, Sidebar,
@@ -198,17 +200,20 @@ pub fn shell(options: LeptosOptions) -> impl IntoView {
 pub fn App() -> impl IntoView {
     provide_meta_context();
     let auth = AuthState::new();
+    let vault = vault_store::VaultContext::new();
     Effect::new(move |previous: Option<Option<Uuid>>| {
         let current = auth.user_id.get();
         if previous.flatten().is_some() && previous.flatten() != current {
             #[cfg(feature = "hydrate")]
             pages::draft::clear();
-            pages::focus::clear_timer()
+            pages::focus::clear_timer();
+            vault.reset_for_account(current);
         }
         current
     });
     let env_ctx = environment::EnvironmentContext::new();
     provide_context(auth);
+    provide_context(vault);
     provide_context(env_ctx);
 
     // Keep circadian environment smoothly synchronized (recomputes every 30s without refresh).

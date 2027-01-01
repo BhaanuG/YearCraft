@@ -2091,6 +2091,7 @@ pub fn SettingsPage() -> impl IntoView {
                     view! {
                         <Card>
                             <div id="account" class="yc-settings-section">
+                                <crate::vault_panel::LocalVaultPanel/>
                                 <h2>"Data & Account"</h2>
                                 <p class="yc-subtle yc-mt-1">"Own your data completely: export a full portable copy, clear browser cache, or permanently remove your account."</p>
 
