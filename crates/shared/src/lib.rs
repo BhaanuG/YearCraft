@@ -4,6 +4,7 @@ pub mod accuracy;
 pub mod calc;
 pub mod cash;
 pub mod planning;
+pub mod vault;
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Project {
     pub description: String,

@@ -4615,6 +4615,8 @@ dependencies = [
 name = "yearcraft-shared"
 version = "0.1.0"
 dependencies = [
+ "aes-gcm",
+ "argon2",
  "chrono",
  "chrono-tz",
  "rust_decimal",
