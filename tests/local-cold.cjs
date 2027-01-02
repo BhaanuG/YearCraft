@@ -74,6 +74,8 @@ const crypto=require('node:crypto');
       await page.getByText(/Repayment .*Wallet.*Bicycle/).waitFor();
       await page.getByText(/Transfer .*Wallet.*Checking/).waitFor();
       await page.getByText(/20\.01 of .*80\.00/).waitFor();
+      await page.getByText(/7\.27 of .*100\.00/).waitFor();
+      await page.locator('.yc-task-row').filter({hasText:'Wallet'}).getByText(/16\.05 .*reserve/).waitFor();
       await page.getByText(/0\.00 of .*70\.00 this month/).waitFor();
     };
     if(phase==='online'){
@@ -178,6 +180,10 @@ const crypto=require('node:crypto');
       await entry('budget','Books','70',/0\.00 of .*70\.00 this month/);
       await entry('goal','Reading fund','80',/0\.00 of .*80\.00/);
       await entry('contribution',['Checking','Reading fund'],'20.01',/20\.01 of .*80\.00/);
+      await entry('goal','Exam fund','100',/0\.00 of .*100\.00/);
+      await entry('contribution',['Wallet','Exam fund'],'7.27',/7\.27 of .*100\.00/);
+      await entry('contribution',['Wallet','Exam fund'],'11.06',/Insufficient unreserved funds/);
+      await entry('contribution',['Checking','Reading fund'],'60.00',/Contribution exceeds remaining target/);
       await verifyCash();
       const csvInput=page.getByLabel('CSV including header');
       const importPanel=page.getByText('Import transactions from CSV',{exact:true});
@@ -447,6 +453,27 @@ const crypto=require('node:crypto');
       await image.waitFor();
       assert(await image.evaluate(async el=>{await el.decode();return el.naturalWidth>0 && el.src.startsWith('data:image/');}));
       console.log('Encrypted local vision image reopened without a server');
+      const settingsSection=async name=>page.getByRole('link',{name,exact:true}).click();
+      const commitSetting=async change=>{
+        await page.evaluate(()=>{window.settingSaved=new Promise(resolve=>window.addEventListener('yc-vault-change',()=>resolve(true),{once:true}));});
+        await change();
+        await page.evaluate(()=>Promise.race([window.settingSaved,new Promise((_,reject)=>setTimeout(()=>reject(Error('Setting not committed')),15000))]));
+      };
+      await open('Settings');
+      await settingsSection('Environment');
+      await commitSetting(()=>click('Fern'));
+      await settingsSection('Companion');
+      const frequency=page.getByLabel('Reminder frequency',{exact:true});
+      await commitSetting(()=>frequency.selectOption('90'));
+      const verifySettings=async()=>{
+        await open('Settings');
+        await settingsSection('Environment');
+        await page.getByRole('button',{name:'Fern',exact:true,pressed:true}).waitFor();
+        await settingsSection('Companion');
+        assert.equal(await frequency.inputValue(),'90');
+        assert.equal(await page.evaluate(()=>localStorage.getItem('yc_wellness_interval')),null);
+      };
+      await verifySettings();
       await open('Settings');
       await page.getByRole('link',{name:'Data & Account',exact:true}).click();
       await page.getByText('Rotate passphrase, backup & local wipe',{exact:true}).click();
@@ -470,6 +497,7 @@ const crypto=require('node:crypto');
       await page.getByRole('button',{name:'Unlock vault',exact:true}).waitFor();
       await verifyCash();
       assert.deepEqual((await exportRows()).sort(),ledger.sort());
+      await verifySettings();
       await open('Today');
       await measured.getByText('20 / 20 pages',{exact:true}).waitFor();
       await page.getByText('Private notes',{exact:true}).click();
@@ -483,7 +511,7 @@ const crypto=require('node:crypto');
       await open('Insights');
       await page.getByText('Prediction accuracy & evidence',{exact:true}).click();
       await page.getByText('savings-pace-v1',{exact:true}).waitFor();
-      await page.getByText(/Evaluated: 0 · Pending: 1 · Expired: 0/).waitFor();
+      await page.getByText(/Evaluated: 0 · Pending: 2 · Expired: 0/).waitFor();
       await open('Library');
       await savedBook.click();
       assert.equal(await pages.inputValue(),'48');
@@ -539,6 +567,36 @@ const crypto=require('node:crypto');
       await annual();
       assert.equal(await reflection.inputValue(),'Offline annual reflection');
       console.log('Annual Decimal flow and encrypted reflection reopened');
+      const today=new Date(first+'T00:00:00Z');
+      const boundary=(month,day)=>new Date(Date.UTC(today.getUTCFullYear(),month,day)).toISOString().slice(0,10);
+      const month=today.getUTCMonth();
+      const quarter=month-month%3;
+      const monday=today.getUTCDate()-(today.getUTCDay()+6)%7;
+      const windows=[
+        ['weekly',boundary(month,monday-7),boundary(month,monday)],
+        ['monthly',boundary(month-1,1),boundary(month,1)],
+        ['quarterly',boundary(quarter-3,1),boundary(quarter,1)]
+      ];
+      await open('Finances');
+      await importPanel.click();
+      const cents=n=>Math.floor(n/100)+'.'+String(n%100).padStart(2,'0');
+      const rows=windows.map(([period,start],i)=>[start,period,101*(i+1)]);
+      await csvInput.fill(['date,type,category,amount,currency,description',
+        ...rows.map(([day,label,n])=>day+',income,Work,'+cents(n)+',INR,'+label)].join('\r\n'));
+      await click('Preview CSV');
+      await click('Confirm import');
+      await page.getByText('Added 3 transactions.',{exact:true}).waitFor();
+      await open('Insights');
+      await page.getByText('Review archive & reflections',{exact:true}).click();
+      for(const [period,start,end] of windows){
+        const summary=page.locator('summary').filter({hasText:period+' · '+start});
+        await summary.click();
+        const expected=[...rows,[year+'-12-31','annual',1122]].reduce((sum,[day,,n])=>sum+(day>=start&&day<end?n:0),0);
+        const report=await summary.locator('..').locator('p').innerText();
+        assert(report.split('\n').includes('Net recorded flow · '+cents(expected)),period+' recorded flow');
+        await summary.click();
+      }
+      console.log('Weekly, monthly and quarterly closed period totals passed');
       await open('Focus');
       await click('Start session');
       await page.getByRole('button',{name:'Pause',exact:true}).waitFor();

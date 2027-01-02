@@ -3,6 +3,44 @@ use uuid::Uuid;
 use yearcraft_shared::local::Repository;
 
 #[test]
+fn archived_reviews_survive_rollover_without_caching_private_totals() {
+    let mut r = repo();
+    r.today = "2028-03-01".parse().unwrap();
+    r.apply(
+        "POST",
+        "/api/finances/transactions",
+        json!({"category":"Work","is_income":true,"occurred_on":"2028-02-29","amount":"17.25"}),
+    )
+    .unwrap();
+    r.apply("PUT", "/api/local/checkpoint", json!(null))
+        .unwrap();
+    r.today = "2028-04-01".parse().unwrap();
+    r.apply("PUT", "/api/local/checkpoint", json!(null))
+        .unwrap();
+    let index = r.rows["checkpoint|review_dates"].clone();
+    assert!(!index.to_string().contains("17.25"));
+    r.apply("PUT", "/api/local/checkpoint", json!(null))
+        .unwrap();
+    assert_eq!(r.rows["checkpoint|review_dates"], index);
+    let reflect = yearcraft_shared::planning::PlanChange::Reflect {
+        period: "monthly".into(),
+        starts_on: "2028-02-01".parse().unwrap(),
+        text: "Leap month".into(),
+    };
+    r.apply("PUT", "/api/day-plan", json!(reflect)).unwrap();
+    r.rows.remove("checkpoint|review_dates");
+    let data = r.apply("GET", "/api/day-plan", json!(null)).unwrap();
+    let old = data["reviews"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["reflection"] == "Leap month")
+        .unwrap();
+    assert_eq!(old["ends_before"], "2028-03-01");
+    assert_eq!(old["details"]["Net recorded flow"], "17.25");
+}
+
+#[test]
 fn reviews_exclude_breaks_and_late_effort_from_estimation_error() {
     let mut r = repo();
     r.today = "2028-03-01".parse().unwrap();

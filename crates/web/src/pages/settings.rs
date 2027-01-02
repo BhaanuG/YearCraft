@@ -2027,10 +2027,10 @@ pub fn SettingsPage() -> impl IntoView {
 
                                 <div class="yc-cash-grid yc-mt-3">
                                     <div class="yc-field">
-                                        <label>"Reminder frequency"</label>
+                                        <label for="companion-frequency">"Reminder frequency"</label>
                                         <select
+                                            id="companion-frequency"
                                             class="yc-select"
-                                            prop:value=companion_interval
                                             on:change=move |ev| {
                                                 let val = event_target_value(&ev);
                                                 companion_interval.set(val.clone());
@@ -2041,12 +2041,11 @@ pub fn SettingsPage() -> impl IntoView {
                                                 auth.show_toast("Reminder interval updated.");
                                             }
                                         >
-                                            <option value="15">"Every 15 minutes"</option>
-                                            <option value="30">"Every 30 minutes"</option>
-                                            <option value="45">"Every 45 minutes"</option>
-                                            <option value="60">"Every 60 minutes"</option>
-                                            <option value="90">"Every 90 minutes"</option>
-                                            <option value="120">"Every 2 hours"</option>
+                                            {["15","30","45","60","90","120"].into_iter().map(|minutes|view!{
+                                                <option value=minutes selected=move ||companion_interval.get()==minutes>
+                                                    {if minutes=="120" {"Every 2 hours".to_string()} else {format!("Every {minutes} minutes")}}
+                                                </option>
+                                            }).collect_view()}
                                         </select>
                                     </div>
                                     <div class="yc-field" style="justify-content:center">
@@ -2069,7 +2068,9 @@ pub fn SettingsPage() -> impl IntoView {
                                     </div>
                                 </div>
                                 <p class="yc-subtle yc-mt-3" style="font-size:0.8rem;line-height:1.5">
-                                    "Your local custom poses folder (" <code>"desktop/src/animations/custom/"</code> ") stays private on your computer and is loaded automatically by the Windows desktop companion app — it is not uploaded to the web app."
+                                    <Show when=api::local_mode fallback=||view!{
+                                        "Your local custom poses folder (" <code>"desktop/src/animations/custom/"</code> ") stays private on your computer and is loaded automatically by the Windows desktop companion app — it is not uploaded to the web app."
+                                    }>"These preferences stay in your browser vault. The Windows desktop companion cannot connect to this vault."</Show>
                                 </p>
                             </div>
                         </Card>

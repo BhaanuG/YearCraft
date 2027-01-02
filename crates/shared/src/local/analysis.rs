@@ -188,6 +188,14 @@ impl Repository {
             self.record_effort(Utc::now())?;
         }
         let prefs = self.consent()?;
+        // Keep boundaries only. Recalculate evidence from consented records so
+        // erasure and corrections also affect previously opened reviews.
+        if !prefs.enabled || !prefs.scheduling_enabled {
+            self.rows.remove("checkpoint|review_dates");
+        } else if path == "/api/local/checkpoint" {
+            let periods = self.review_periods()?;
+            self.put("checkpoint", "review_dates", periods)?;
+        }
         if !prefs.enabled || !prefs.finance_enabled {
             self.rows
                 .retain(|k, _| !k.starts_with("predictions|") && !k.starts_with("pace|"));
@@ -481,7 +489,7 @@ impl Repository {
         }
         Ok(r)
     }
-    pub(super) fn reviews(&self) -> Result<Vec<Review>> {
+    fn review_periods(&self) -> Result<Vec<(String, NaiveDate, NaiveDate)>> {
         let day = self.today;
         let first = day.with_day(1).ok_or("Invalid month")?;
         let monday = day - chrono::Duration::days(day.weekday().num_days_from_monday().into());
@@ -489,14 +497,51 @@ impl Repository {
             .with_month(1 + day.month0() / 3 * 3)
             .ok_or("Invalid quarter")?;
         let year = first.with_month(1).ok_or("Invalid year")?;
+        let mut periods: Vec<(String, NaiveDate, NaiveDate)> = self
+            .rows
+            .get("checkpoint|review_dates")
+            .cloned()
+            .map(input)
+            .transpose()?
+            .unwrap_or_default();
+        periods.extend([
+            ("weekly".into(), monday - chrono::Duration::weeks(1), monday),
+            ("monthly".into(), first - chrono::Months::new(1), first),
+            (
+                "quarterly".into(),
+                quarter - chrono::Months::new(3),
+                quarter,
+            ),
+            ("annual".into(), year - chrono::Months::new(12), year),
+        ]);
+        // Reflections saved before the date index was introduced remain accessible.
+        for key in self
+            .rows
+            .keys()
+            .filter_map(|k| k.strip_prefix("reflection|"))
+        {
+            let (period, date) = key.split_once(':').ok_or("Invalid review reference")?;
+            let start: NaiveDate = date.parse().map_err(|_| "Invalid review date")?;
+            let end = match period {
+                "weekly" => start.checked_add_days(chrono::Days::new(7)),
+                "monthly" => start.checked_add_months(chrono::Months::new(1)),
+                "quarterly" => start.checked_add_months(chrono::Months::new(3)),
+                "annual" => start.checked_add_months(chrono::Months::new(12)),
+                _ => None,
+            }
+            .ok_or("Invalid review period")?;
+            periods.push((period.into(), start, end));
+        }
+        periods.retain(|(_, start, end)| start < end && *end <= day);
+        periods.sort_by_key(|(_, start, end)| std::cmp::Reverse((*end, *start)));
+        periods.dedup();
+        periods.truncate(100);
+        Ok(periods)
+    }
+    pub(super) fn reviews(&self) -> Result<Vec<Review>> {
         let mut reviews = vec![];
-        for (period, start, end) in [
-            ("weekly", monday - chrono::Duration::weeks(1), monday),
-            ("monthly", first - chrono::Months::new(1), first),
-            ("quarterly", quarter - chrono::Months::new(3), quarter),
-            ("annual", year - chrono::Months::new(12), year),
-        ] {
-            let r = self.review(period, start, end)?;
+        for (period, start, end) in self.review_periods()? {
+            let r = self.review(&period, start, end)?;
             if r.completed_tasks != 0
                 || r.focus_minutes != 0
                 || r.milestones.unwrap_or_default() != 0
