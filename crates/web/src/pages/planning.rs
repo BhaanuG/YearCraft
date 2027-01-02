@@ -119,7 +119,7 @@ pub fn Planner(full: bool, reload: RwSignal<u64>, essential: RwSignal<bool>) -> 
     <details><summary>"Compare time plans"</summary>
     {move ||data.get().map(|d|view!{<Simulation plan=d/>})}</details>
     <details><summary>"Review archive & reflections"</summary>
-    <p>"Closed periods in your saved timezone. Counts reflect recorded activity at review time. Focus excludes breaks. Withdrawing scheduling consent removes these reviews and their reflections. Export a copy first."</p>
+    <p>{if api::local_mode() {"Closed periods in your saved timezone. Totals update when records or consent change. Focus excludes breaks. Estimate errors use current estimates and focus logged by completion. Private reflections stay in the vault."} else {"Closed periods in your saved timezone. Counts reflect recorded activity at review time. Focus excludes breaks. Withdrawing scheduling consent removes these reviews and their reflections. Export a copy first."}}</p>
     {move ||data.get().map(|d|{
     if d.reviews.is_empty(){return view!{<p>"No saved reviews yet."</p>}.into_any()}
     d.reviews.into_iter().map(|r|{

@@ -346,19 +346,120 @@ impl Repository {
                 .into(),
         };
         if prefs.enabled && prefs.scheduling_enabled {
-            r.completed_tasks = self
-                .list::<TaskItem>("tasks")?
-                .iter()
-                .filter(|t| t.completed && t.completed_at.is_some_and(inside))
-                .count() as i64;
-            r.focus_minutes = self
-                .list::<FocusSession>("focus")?
-                .iter()
-                .filter(|s| s.mode != "break" && inside(s.started_at))
-                .map(|s| i64::from(s.actual_minutes))
-                .sum();
+            let mut effort = BTreeMap::new();
+            for s in self.list::<FocusSession>("focus")? {
+                if s.mode == "break" || s.actual_minutes <= 0 || s.ended_at < s.started_at {
+                    continue;
+                }
+                if inside(s.started_at) {
+                    r.focus_minutes += i64::from(s.actual_minutes);
+                }
+                if let Some(id) = s.task_id {
+                    effort
+                        .entry(id)
+                        .or_insert_with(Vec::new)
+                        .push((s.ended_at, i64::from(s.actual_minutes)));
+                }
+            }
+            let mut completed = HashSet::new();
+            let mut high = 0;
+            let mut open = 0;
+            let mut errors = Vec::new();
+            for t in self.list::<TaskItem>("tasks")? {
+                if !t.completed && t.due_date.is_some_and(|day| (start..end).contains(&day)) {
+                    open += 1;
+                }
+                let Some(at) = t.completed_at.filter(|&at| t.completed && inside(at)) else {
+                    continue;
+                };
+                completed.insert(t.id);
+                high += i64::from(t.priority == 2);
+                if let (Some(estimate), Some(sessions)) = (
+                    self.get::<TaskPlan>("plans", t.id)?.estimate_minutes,
+                    effort.get(&t.id),
+                ) {
+                    let actual: i64 = sessions
+                        .iter()
+                        .filter(|(end, _)| *end <= at)
+                        .map(|(_, minutes)| minutes)
+                        .sum();
+                    if actual > 0 {
+                        errors.push(actual.abs_diff(i64::from(estimate)));
+                    }
+                }
+            }
+            r.completed_tasks = completed.len() as i64;
+            if open > 0 {
+                r.details
+                    .insert("Due in period and still open".into(), open.to_string());
+            }
+            if !completed.is_empty() {
+                let projects = self
+                    .list::<ProjectEdit>("projects")?
+                    .iter()
+                    .filter(|p| p.tasks.iter().any(|id| completed.contains(id)))
+                    .count();
+                r.details
+                    .insert("Projects with completed tasks".into(), projects.to_string());
+                r.details
+                    .insert("High priority completions".into(), high.to_string());
+            }
+            if errors.len() >= 3 {
+                let middle = (errors.len() - 1) / 2;
+                r.details.insert(
+                    "Median absolute estimate error in minutes".into(),
+                    errors.select_nth_unstable(middle).1.to_string(),
+                );
+            }
+        }
+        if prefs.enabled && prefs.finance_enabled {
+            let mut net = None;
+            for t in self
+                .list::<FinancialTransaction>("transactions")?
+                .into_iter()
+                .filter(|t| (start..end).contains(&t.occurred_on))
+            {
+                let balance = net.get_or_insert(Decimal::ZERO);
+                *balance = balance
+                    .checked_add(if t.is_income { t.amount } else { -t.amount })
+                    .ok_or("Review total exceeds supported range")?;
+            }
+            if let Some(amount) = net {
+                r.details
+                    .insert("Net recorded flow".into(), amount.to_string());
+            }
+        }
+        if prefs.enabled && prefs.wellness_enabled {
+            let sleep: Vec<_> = self
+                .list::<HealthLog>("health")?
+                .into_iter()
+                .filter(|h| (start..end).contains(&h.logged_on))
+                .filter_map(|h| h.sleep_hours)
+                .collect();
+            if sleep.len() >= 5 {
+                let avg = sleep.iter().sum::<Decimal>() / Decimal::from(sleep.len());
+                r.details.insert(
+                    "Average sleep hours".into(),
+                    avg.round_dp_with_strategy(
+                        2,
+                        rust_decimal::RoundingStrategy::MidpointAwayFromZero,
+                    )
+                    .to_string(),
+                );
+                r.details
+                    .insert("Nights recorded".into(), sleep.len().to_string());
+            }
         }
         if prefs.enabled && prefs.goals_enabled {
+            let reached = self
+                .list::<GoalItem>("goals")?
+                .iter()
+                .filter(|g| g.completed_at.is_some_and(inside))
+                .count();
+            if reached > 0 {
+                r.details
+                    .insert("Goals reached".into(), reached.to_string());
+            }
             r.milestones = Some(
                 self.list::<GoalItem>("goals")?
                     .iter()

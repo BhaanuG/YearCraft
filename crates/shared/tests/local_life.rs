@@ -3,6 +3,149 @@ use uuid::Uuid;
 use yearcraft_shared::local::Repository;
 
 #[test]
+fn reviews_exclude_breaks_and_late_effort_from_estimation_error() {
+    let mut r = repo();
+    r.today = "2028-03-01".parse().unwrap();
+    let mut tasks = Vec::new();
+    for minutes in [25, 20, 60] {
+        let task = r
+            .apply("POST", "/api/tasks", json!({"title":"Practice"}))
+            .unwrap();
+        let id = task["id"].as_str().unwrap();
+        r.apply(
+            "PUT",
+            "/api/planning",
+            json!({"task":{"id":id,"estimate_minutes":30,"priority":2}}),
+        )
+        .unwrap();
+        let row = r.rows.get_mut(&format!("tasks|{id}")).unwrap();
+        row["completed"] = json!(true);
+        row["completed_at"] = json!("2028-02-29T12:00:00Z");
+        for (mode, n, hour) in [
+            ("pomodoro", minutes, 11),
+            ("break", 5, 12),
+            ("pomodoro", 15, 14),
+        ] {
+            let session = Uuid::new_v4();
+            let end =
+                chrono::DateTime::parse_from_rfc3339(&format!("2028-02-29T{hour}:00:00Z")).unwrap();
+            let start = end - chrono::Duration::minutes(n);
+            r.rows.insert(format!("focus|{session}"),json!({"user_id":r.owner,"task_id":id,"id":session,"mode":mode,"planned_minutes":n,"actual_minutes":n,"today":false,"local_start":start.naive_utc(),"started_at":start,"ended_at":end,"notes":"","interruptions":0}));
+        }
+        tasks.push(id.to_owned());
+    }
+    r.apply(
+        "PUT",
+        "/api/projects",
+        json!({"name":"Practice","revision":0,"tasks":tasks,"archived":false}),
+    )
+    .unwrap();
+    let reviews = r
+        .apply("GET", "/api/intelligence/history", json!(null))
+        .unwrap();
+    let month = reviews["reviews"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["period"] == "monthly")
+        .unwrap();
+    assert_eq!(month["focus_minutes"], 150);
+    assert_eq!(month["completed_tasks"], 3);
+    assert_eq!(month["details"]["High priority completions"], "3");
+    assert_eq!(month["details"]["Projects with completed tasks"], "1");
+    // Absolute errors 5, 10, 30. The later 15-minute sessions count only as focus.
+    assert_eq!(
+        month["details"]["Median absolute estimate error in minutes"],
+        "10"
+    );
+}
+
+#[test]
+fn closed_reviews_recompute_after_consent_and_sleep_erasure() {
+    let mut r = repo();
+    r.today = "2029-01-01".parse().unwrap();
+    let path = "/api/intelligence/preferences";
+    let mut prefs = r.apply("GET", path, json!(null)).unwrap();
+    prefs["wellness_enabled"] = json!(true);
+    r.apply("PUT", path, prefs.clone()).unwrap();
+    for (day, hours) in [(27, 4), (28, 5), (29, 6), (30, 5), (31, 6)] {
+        r.apply("PUT","/api/health-logs",json!({"logged_on":format!("2028-12-{day}"),"sleep_hours":hours,"water_glasses":3,"steps":100})).unwrap();
+    }
+    for (day, income, amount) in [
+        ("2028-12-31", true, "80.15"),
+        ("2028-12-31", false, "20.07"),
+        ("2029-01-01", false, "99.99"),
+    ] {
+        r.apply(
+            "POST",
+            "/api/finances/transactions",
+            json!({"category":"Fixture","is_income":income,"occurred_on":day,"amount":amount}),
+        )
+        .unwrap();
+    }
+    let reviews = |r: &mut Repository| {
+        r.apply("GET", "/api/day-plan", json!(null)).unwrap()["reviews"].clone()
+    };
+    let data = reviews(&mut r);
+    assert_eq!(data.as_array().unwrap().len(), 4);
+    for (row, start) in data.as_array().unwrap().iter().zip([
+        "2028-12-25",
+        "2028-12-01",
+        "2028-10-01",
+        "2028-01-01",
+    ]) {
+        assert_eq!(row["starts_on"], start);
+        assert_eq!(row["ends_before"], "2029-01-01");
+        assert_eq!(row["details"]["Net recorded flow"], "60.08");
+        assert_eq!(row["details"]["Nights recorded"], "5");
+        assert_eq!(row["details"]["Average sleep hours"], "5.20");
+    }
+    let recs = r
+        .apply("GET", "/api/intelligence/recommendations", json!(null))
+        .unwrap();
+    let key = &recs
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["category"] == "wellness")
+        .unwrap()["key"];
+    r.apply(
+        "PUT",
+        "/api/intelligence/feedback",
+        json!({"rec_key":key,"status":"dismissed"}),
+    )
+    .unwrap();
+    let feedback = format!("feedback|{}", key.as_str().unwrap());
+    assert!(r.rows.contains_key(&feedback));
+    r.apply(
+        "PUT",
+        "/api/day-plan",
+        json!(yearcraft_shared::planning::PlanChange::Reflect {
+            period: "weekly".into(),
+            starts_on: "2028-12-25".parse().unwrap(),
+            text: "Keep private".into()
+        }),
+    )
+    .unwrap();
+    let mut withdrawn = Repository {
+        rows: r.rows.clone(),
+        ..r
+    };
+    prefs["wellness_enabled"] = json!(false);
+    prefs["finance_enabled"] = json!(false);
+    withdrawn.apply("PUT", path, prefs).unwrap();
+    assert!(!withdrawn.rows.contains_key(&feedback));
+    assert_eq!(reviews(&mut withdrawn)[0]["details"], json!({}));
+    assert_eq!(reviews(&mut withdrawn)[0]["reflection"], "Keep private");
+    r.apply("POST","/api/wellness/erase",json!({"owner":r.owner,"start":"2028-12-31","end":"2028-12-31","category":"Sleep","confirmed":true})).unwrap();
+    assert_eq!(r.rows["health|2028-12-31"]["water_glasses"], 3);
+    assert!(!r.rows.contains_key(&feedback));
+    for row in reviews(&mut r).as_array().unwrap() {
+        assert_eq!(row["details"], json!({"Net recorded flow":"60.08"}));
+    }
+}
+
+#[test]
 fn calendar_exports_replay_only_into_a_new_calendar() {
     let mut r = repo();
     let file="BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nUID:garden\nSUMMARY:Class\nDTSTART;TZID=America/New_York:20260301T090000\nDTEND;TZID=America/New_York:20260301T100000\nRRULE:FREQ=WEEKLY;COUNT=2\nEND:VEVENT\nEND:VCALENDAR";
@@ -373,6 +516,24 @@ fn scenario_counts_shared_work_once_and_keeps_missing_estimates_unknown() {
         r.apply("GET", "/api/day-plan", json!(null)).unwrap()["targets"],
         json!([["Project · School", 45, 1]])
     );
+    r.apply(
+        "DELETE",
+        &format!("/api/tasks/{}", task["id"].as_str().unwrap()),
+        json!(null),
+    )
+    .unwrap();
+    r.apply(
+        "PUT",
+        "/api/intelligence/preferences",
+        json!(yearcraft_shared::intelligence::IntelligencePreferences::default()),
+    )
+    .unwrap();
+    let changed = r.apply("GET", "/api/day-plan", json!(null)).unwrap();
+    assert_eq!(
+        changed["targets"],
+        json!([["Goal · Read", 0, 1], ["Project · School", 0, 1]])
+    );
+    r.validate_archive().unwrap();
 }
 #[test]
 fn savings_pace_uses_issued_amounts_and_original_horizons() {
