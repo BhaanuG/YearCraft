@@ -131,7 +131,12 @@ impl Repository {
                     .into_iter()
                     .collect::<HashSet<_>>();
                 for e in events {
-                    if !seen.insert(e.uid.clone()) {
+                    // Our own exports use the local event ID, even for imported events.
+                    if e.uid
+                        .strip_suffix("@yearcraft")
+                        .is_some_and(|id| self.rows.contains_key(&format!("events|{id}")))
+                        || !seen.insert(e.uid.clone())
+                    {
                         continue;
                     }
                     let uid = Uuid::new_v4();

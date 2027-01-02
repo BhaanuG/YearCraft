@@ -3,6 +3,35 @@ use uuid::Uuid;
 use yearcraft_shared::local::Repository;
 
 #[test]
+fn calendar_exports_replay_only_into_a_new_calendar() {
+    let mut r = repo();
+    let file="BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nUID:garden\nSUMMARY:Class\nDTSTART;TZID=America/New_York:20260301T090000\nDTEND;TZID=America/New_York:20260301T100000\nRRULE:FREQ=WEEKLY;COUNT=2\nEND:VEVENT\nEND:VCALENDAR";
+    let import = |r: &mut Repository, file: &str| {
+        r.apply(
+            "POST",
+            "/api/calendar/import",
+            json!({"zone":"UTC","file":file}),
+        )
+    };
+    assert_eq!(import(&mut r, file).unwrap(), 2);
+    let export = r
+        .apply("GET", "/api/calendar/export.ics", json!(null))
+        .unwrap();
+    let text = export.as_str().unwrap();
+    assert!(text.contains("DTSTART:20260301T140000"));
+    assert!(text.contains("DTSTART:20260308T130000"));
+    let saved = r.rows.clone();
+    assert_eq!(import(&mut r, text).unwrap(), 0);
+    assert_eq!(import(&mut r, file).unwrap(), 0);
+    assert!(import(&mut r, &file.replace("090000", "023000")).is_err());
+    assert_eq!(saved, r.rows);
+    let mut other = repo();
+    assert_eq!(import(&mut other, text).unwrap(), 2);
+    assert_eq!(import(&mut other, text).unwrap(), 0);
+    other.validate_archive().unwrap();
+}
+
+#[test]
 fn template_titles_are_unique_and_replay_is_unscheduled() {
     use yearcraft_shared::PlanningChange::{SaveTemplate, UseTemplate};
     let mut r = repo();
