@@ -1574,25 +1574,68 @@ pub fn SettingsPage() -> impl IntoView {
                                                 <strong style="font-size:0.9rem">"Freehand Screen Path Designer"</strong>
                                                 <p class="yc-subtle" style="font-size:0.78rem">
                                                     {move || if path_step.get() == 0 {
-                                                        "Click anywhere on the screen pad below to set the START point."
+                                                        "Tap anywhere on the pad to place START, then tap again for the CURVE peak."
                                                     } else {
-                                                        "Now click to set the MID-PATH curve point (the companion ends at bottom-right)."
+                                                        "Now tap where the curve should bend (companion lands at bottom-right)."
                                                     }}
                                                 </p>
                                             </div>
-                                            <button
-                                                type="button"
-                                                class="yc-btn yc-btn-sm yc-btn-ghost"
-                                                on:click=move |_| {
-                                                    path_start.set((12, 78));
-                                                    path_mid.set((48, 34));
-                                                    path_step.set(0);
-                                                    #[cfg(feature = "hydrate")]
-                                                    if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
-                                                        let _ = s.set_item("yc_wellness_custom_path", "-76vw,-12vh|-40vw,-56vh");
+                                            <div class="yc-row" style="gap:6px;flex-wrap:wrap">
+                                                <button
+                                                    type="button"
+                                                    class="yc-btn yc-btn-sm yc-btn-primary"
+                                                    on:click=move |_| {
+                                                        #[cfg(feature = "hydrate")]
+                                                        if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                            let (sx, sy) = path_start.get_untracked();
+                                                            let (mx, my) = path_mid.get_untracked();
+                                                            let raw = format!("{}vw,{}vh|{}vw,{}vh", sx - 88, sy - 86, mx - 88, my - 86);
+                                                            let _ = s.set_item("yc_wellness_custom_path", &raw);
+                                                            let _ = s.set_item("yc_wellness_entrance", "custom_path");
+                                                            let _ = s.set_item("yc_wellness_preview", "1");
+                                                        }
+                                                        auth.show_toast("Playing your custom path across the screen...");
                                                     }
-                                                }
-                                            >"Reset path"</button>
+                                                >"Preview on screen"</button>
+                                                <button
+                                                    type="button"
+                                                    class="yc-btn yc-btn-sm yc-btn-ghost"
+                                                    on:click=move |_| {
+                                                        path_start.set((12, 78));
+                                                        path_mid.set((48, 34));
+                                                        path_step.set(0);
+                                                        #[cfg(feature = "hydrate")]
+                                                        if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                            let _ = s.set_item("yc_wellness_custom_path", "-76vw,-8vh|-40vw,-52vh");
+                                                        }
+                                                    }
+                                                >"Reset path"</button>
+                                            </div>
+                                        </div>
+                                        <div class="yc-fin-chips yc-mt-2" role="group" aria-label="Quick path presets">
+                                            {[
+                                                ("Gentle arc", (12_i32, 78_i32), (48_i32, 34_i32)),
+                                                ("Top swoop", (14_i32, 14_i32), (58_i32, 22_i32)),
+                                                ("Wave bounce", (8_i32, 62_i32), (44_i32, 18_i32)),
+                                                ("Corner peek", (82_i32, 16_i32), (92_i32, 52_i32)),
+                                                ("Ground walk", (8_i32, 86_i32), (48_i32, 86_i32)),
+                                            ].into_iter().map(|(label, s_pt, m_pt)| view! {
+                                                <button
+                                                    type="button"
+                                                    class="yc-fin-chip"
+                                                    on:click=move |_| {
+                                                        path_start.set(s_pt);
+                                                        path_mid.set(m_pt);
+                                                        path_step.set(0);
+                                                        #[cfg(feature = "hydrate")]
+                                                        if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                            let raw = format!("{}vw,{}vh|{}vw,{}vh", s_pt.0 - 88, s_pt.1 - 86, m_pt.0 - 88, m_pt.1 - 86);
+                                                            let _ = s.set_item("yc_wellness_custom_path", &raw);
+                                                            let _ = s.set_item("yc_wellness_entrance", "custom_path");
+                                                        }
+                                                    }
+                                                >{label}</button>
+                                            }).collect_view()}
                                         </div>
                                         <div
                                             class="yc-path-pad yc-mt-2"
@@ -1625,6 +1668,7 @@ pub fn SettingsPage() -> impl IntoView {
                                         >
                                             <svg viewBox="0 0 100 100" preserveAspectRatio="none" class="yc-path-svg">
                                                 <path
+                                                    id="yc-preview-curve"
                                                     d=move || {
                                                         let (sx, sy) = path_start.get();
                                                         let (mx, my) = path_mid.get();
@@ -1632,14 +1676,32 @@ pub fn SettingsPage() -> impl IntoView {
                                                     }
                                                     fill="none"
                                                     stroke="var(--yc-accent)"
-                                                    stroke-width="1.6"
+                                                    stroke-width="1.8"
                                                     stroke-dasharray="3 2"
                                                 />
-                                                <circle cx=move || path_start.get().0 cy=move || path_start.get().1 r="3" fill="var(--yc-accent)"/>
-                                                <circle cx=move || path_mid.get().0 cy=move || path_mid.get().1 r="2.6" fill="var(--yc-ink-muted)"/>
-                                                <circle cx="88" cy="86" r="3.2" fill="var(--yc-ink)"/>
+                                                <circle cx=move || path_start.get().0 cy=move || path_start.get().1 r="3.4" fill="var(--yc-accent)"/>
+                                                <circle cx=move || path_mid.get().0 cy=move || path_mid.get().1 r="2.8" fill="var(--yc-ink-muted)"/>
+                                                <circle cx="88" cy="86" r="3.4" fill="var(--yc-ink)"/>
+                                                <circle r="4.2" fill="var(--yc-accent)" opacity="0.88">
+                                                    <animateMotion
+                                                        dur="2.4s"
+                                                        repeatCount="indefinite"
+                                                        path=move || {
+                                                            let (sx, sy) = path_start.get();
+                                                            let (mx, my) = path_mid.get();
+                                                            format!("M {sx} {sy} Q {mx} {my} 88 86")
+                                                        }
+                                                    />
+                                                </circle>
                                             </svg>
                                         </div>
+                                        <p class="yc-subtle yc-num yc-mt-1" style="font-size:0.74rem">
+                                            {move || {
+                                                let (sx, sy) = path_start.get();
+                                                let (mx, my) = path_mid.get();
+                                                format!("Start ({sx}%, {sy}%) → Curve ({mx}%, {my}%) → End (88%, 86%)")
+                                            }}
+                                        </p>
                                     </div>
                                 </Show>
 
