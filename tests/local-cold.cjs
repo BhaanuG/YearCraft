@@ -78,6 +78,25 @@ const crypto=require('node:crypto');
       await page.locator('.yc-task-row').filter({hasText:'Wallet'}).getByText(/16\.05 .*reserve/).waitFor();
       await page.getByText(/0\.00 of .*70\.00 this month/).waitFor();
     };
+    const commitSetting=async change=>{
+      await page.evaluate(()=>{window.settingSaved=new Promise(resolve=>window.addEventListener('yc-vault-change',()=>resolve(true),{once:true}));});
+      await change();
+      await page.evaluate(()=>Promise.race([window.settingSaved,new Promise((_,reject)=>setTimeout(()=>reject(Error('Setting not committed')),15000))]));
+    };
+    const rig=async()=>{
+      await open('Settings');
+      await page.getByRole('link',{name:'Companion',exact:true}).click();
+    };
+    const checkRig=async speed=>{
+      const image=page.getByAltText('Custom companion',{exact:true}).first();
+      await image.waitFor();
+      assert(await image.evaluate(async el=>{await el.decode();return el.src.startsWith('data:image/png;')&&el.naturalWidth===128;}));
+      await page.locator('button.yc-fin-chip.active').filter({hasText:/Wave hello/}).waitFor();
+      await page.locator('button.yc-fin-chip.active').filter({hasText:speed}).waitFor();
+      await page.getByText('Fine-tune joint pins',{exact:true}).click();
+      assert.equal(await page.getByLabel(/Arm spread/).inputValue(),'0.72');
+      assert.deepEqual(await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('yc_wellness_'))),[]);
+    };
     if(phase==='online'){
       const res=await context.request.post(origin+'/api/auth/register',{headers:{Origin:origin},
         data:{email:'vault-'+crypto.randomUUID()+'@example.test',password:'Synthetic-ci-2384!'}});
@@ -116,10 +135,37 @@ const crypto=require('node:crypto');
       await remove.waitFor();
       await require('./until.cjs')(page,async()=>!!(await caches.match('/vault-shell.html')));
       await page.evaluate(async()=>{await navigator.serviceWorker.ready;});
+      await rig();
+      const png=await page.evaluate(()=>{
+        const canvas=document.createElement('canvas');
+        canvas.width=128;canvas.height=192;
+        const c=canvas.getContext('2d');
+        c.fillStyle='#27634a';
+        for(const box of [[44,8,40,40],[37,48,54,75],[8,56,112,18],[38,120,18,65],[72,120,18,65]])c.fillRect(...box);
+        return canvas.toDataURL().split(',')[1];
+      });
+      await commitSetting(()=>page.locator('[data-char="custom"] input[type=file]').setInputFiles({
+        name:'PrivateRigFixture.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')
+      }));
+      const wave=page.getByRole('button',{name:/Wave hello/});
+      await wave.waitFor();
+      if((await wave.getAttribute('class')).includes('active'))
+        await commitSetting(()=>page.getByRole('button',{name:/Breathe idle/}).click());
+      await commitSetting(()=>wave.click());
+      await commitSetting(()=>click('Fast'));
+      await page.getByText('Fine-tune joint pins',{exact:true}).click();
+      await commitSetting(()=>page.getByLabel(/Arm spread/).press('End'));
+      await rig();
+      await checkRig('Fast');
+      console.log('Online encrypted Auto-Rig image, action, speed and arm tuning passed');
       // Revoke the server session without changing the local encrypted vault.
       assert((await context.request.post(origin+'/api/auth/logout',{headers:{Origin:origin}})).ok());
       assert.equal((await context.request.get(origin+'/api/auth/me')).status(),401);
     }else{
+      await rig();
+      await checkRig('Fast');
+      await commitSetting(()=>click('Slow'));
+      console.log('Offline Auto-Rig restart and speed change passed');
       for(const first of [true,false]){
         await open('Today');
         await page.getByRole('checkbox',{name:title,exact:true}).waitFor();
@@ -475,11 +521,6 @@ const crypto=require('node:crypto');
       assert(await image.evaluate(async el=>{await el.decode();return el.naturalWidth>0 && el.src.startsWith('data:image/');}));
       console.log('Encrypted local vision image reopened without a server');
       const settingsSection=async name=>page.getByRole('link',{name,exact:true}).click();
-      const commitSetting=async change=>{
-        await page.evaluate(()=>{window.settingSaved=new Promise(resolve=>window.addEventListener('yc-vault-change',()=>resolve(true),{once:true}));});
-        await change();
-        await page.evaluate(()=>Promise.race([window.settingSaved,new Promise((_,reject)=>setTimeout(()=>reject(Error('Setting not committed')),15000))]));
-      };
       await open('Settings');
       await settingsSection('Environment');
       await commitSetting(()=>click('Fern'));
@@ -492,6 +533,7 @@ const crypto=require('node:crypto');
         await page.getByRole('button',{name:'Fern',exact:true,pressed:true}).waitFor();
         await settingsSection('Companion');
         assert.equal(await frequency.inputValue(),'90');
+        await checkRig('Slow');
         assert.equal(await page.evaluate(()=>localStorage.getItem('yc_wellness_interval')),null);
       };
       await verifySettings();
@@ -501,6 +543,7 @@ const crypto=require('node:crypto');
       const downloaded=page.waitForEvent('download');
       await click('Export encrypted backup');
       const archive=fs.readFileSync(await (await downloaded).path(),'utf8');
+      for(const key of ['PrivateRigFixture','yc_wellness_autorig_v1','data:image/png'])assert(!archive.includes(key));
       for(const value of [title,event,book,'Reading notes','Private test reflection','Offline walk','Test oats','Design office','Local image','Reading fund','Bicycle','Collect samples']){
         assert(!archive.includes(value));
       }

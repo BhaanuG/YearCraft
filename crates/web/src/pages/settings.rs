@@ -23,9 +23,6 @@ pub fn SettingsPage() -> impl IntoView {
     Effect::new(move |_| {
         if auth.user_id.get().is_some() {
             api::spawn(async move {
-                if let Ok(list) = api::get_json::<Vec<SessionInfo>>("/api/auth/sessions").await {
-                    set_sessions.set(list);
-                }
                 if let Ok(ip) = api::get_json::<
                     yearcraft_shared::intelligence::IntelligencePreferences,
                 >("/api/intelligence/preferences")
@@ -180,6 +177,24 @@ pub fn SettingsPage() -> impl IntoView {
     ];
 
     let active_section = RwSignal::new("profile");
+    Effect::new(move |_| {
+        let owner = auth.user_id.get();
+        set_sessions.set(Vec::new());
+        if owner.is_some() && active_section.get() == "security" {
+            api::spawn(async move {
+                let result = api::get_json::<Vec<SessionInfo>>("/api/auth/sessions").await;
+                if auth.user_id.try_get_untracked() == Some(owner)
+                    && active_section.try_get_untracked() == Some("security")
+                {
+                    match result {
+                        Ok(list) => set_sessions.set(list),
+                        Err(_) => auth
+                            .show_toast("Could not load active sessions. Check your connection."),
+                    }
+                }
+            });
+        }
+    });
     let section_btn = move |id: &'static str, label: &'static str| {
         #[cfg(feature = "hydrate")]
         let slug = label.replace(' ', "-").replace('&', "And");
@@ -1140,6 +1155,8 @@ pub fn SettingsPage() -> impl IntoView {
                     let path_mid = RwSignal::new((48_i32, 34_i32));
                     let path_step = RwSignal::new(0_u8); // 0 = set start, 1 = set mid curve
                     let just_uploaded = RwSignal::new(false);
+                    #[cfg(feature = "hydrate")]
+                    let upload_generation = RwSignal::new(0u64);
                     let studio_playing = RwSignal::new(true);
                     let studio_3d = RwSignal::new({
                         #[cfg(feature = "hydrate")]
@@ -1226,7 +1243,12 @@ pub fn SettingsPage() -> impl IntoView {
                                 auto_rig_joints.set(None);
                                 return;
                             }
+                            let epoch = crate::vault_store::epoch();
+                            let generation = upload_generation.get_untracked();
                             crate::auto_rig::analyze_image_data_url(data_url, move |detected| {
+                                if epoch != crate::vault_store::epoch() || upload_generation.try_get_untracked() != Some(generation) {
+                                    return;
+                                }
                                 if let Some(rig) = detected {
                                     let top_action = crate::auto_rig::suggested_actions(&rig)
                                         .first()
@@ -1244,6 +1266,8 @@ pub fn SettingsPage() -> impl IntoView {
                                     if announce {
                                         auth.show_toast(summary);
                                     }
+                                } else if announce {
+                                    auth.show_toast("Could not detect a clear silhouette — try a transparent or solid-background PNG.");
                                 }
                             });
                         }
@@ -1255,7 +1279,7 @@ pub fn SettingsPage() -> impl IntoView {
                     #[cfg(feature = "hydrate")]
                     Effect::new(move |_| {
                         if let Some(url) = custom_img_url.get() {
-                            if auto_rig_joints.get_untracked().is_none() && !url.starts_with("data:image/gif") {
+                            if !just_uploaded.get_untracked() && auto_rig_joints.get_untracked().is_none() && !url.starts_with("data:image/gif") {
                                 run_auto_rig(url, false);
                             }
                         }
@@ -1471,18 +1495,26 @@ pub fn SettingsPage() -> impl IntoView {
                                                         .chars()
                                                         .take(24)
                                                         .collect::<String>();
-                                                    if !clean_name.is_empty() {
-                                                        custom_name.set(clean_name.clone());
-                                                    }
                                                     let Ok(reader) = web_sys::FileReader::new() else { return; };
+                                                    let epoch = crate::vault_store::epoch();
+                                                    let generation = upload_generation.get_untracked().wrapping_add(1);
+                                                    upload_generation.set(generation);
                                                     let reader_clone = reader.clone();
                                                     let onload = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(move || {
+                                                        if epoch != crate::vault_store::epoch() || upload_generation.try_get_untracked() != Some(generation) {
+                                                            return;
+                                                        }
                                                         if let Ok(res) = reader_clone.result() {
                                                             if let Some(data_url) = res.as_string() {
-                                                                custom_img_url.set(Some(data_url.clone()));
-                                                                companion_char.set("custom".to_string());
                                                                 if let Some(s) = crate::companion_store::storage() {
                                                                     if s.set_item("yc_wellness_custom_img", &data_url).is_ok() {
+                                                                        let _ = s.remove_item("yc_wellness_autorig_v1");
+                                                                        auto_rig_joints.set(None);
+                                                                        if !clean_name.is_empty() {
+                                                                            custom_name.set(clean_name.clone());
+                                                                        }
+                                                                        custom_img_url.set(Some(data_url.clone()));
+                                                                        companion_char.set("custom".to_string());
                                                                         let _ = s.set_item("yc_wellness_character", "custom");
                                                                         let _ = s.set_item("yc_wellness_custom_name", &custom_name.get_untracked());
                                                                         just_uploaded.set(true);
@@ -1566,31 +1598,75 @@ pub fn SettingsPage() -> impl IntoView {
                                                 <strong style="font-size:0.9rem">"Freehand Screen Path Designer"</strong>
                                                 <p class="yc-subtle" style="font-size:0.78rem">
                                                     {move || if path_step.get() == 0 {
-                                                        "Click anywhere on the screen pad below to set the START point."
+                                                        "Tap anywhere on the pad to place START, then tap again for the CURVE peak."
                                                     } else {
-                                                        "Now click to set the MID-PATH curve point (the companion ends at bottom-right)."
+                                                        "Now tap where the curve should bend (companion lands at bottom-right)."
                                                     }}
                                                 </p>
                                             </div>
-                                            <button
-                                                type="button"
-                                                class="yc-btn yc-btn-sm yc-btn-ghost"
-                                                on:click=move |_| {
-                                                    path_start.set((12, 78));
-                                                    path_mid.set((48, 34));
-                                                    path_step.set(0);
-                                                    #[cfg(feature = "hydrate")]
-                                                    if let Some(s) = crate::companion_store::storage() {
-                                                        let _ = s.set_item("yc_wellness_custom_path", "-76vw,-12vh|-40vw,-56vh");
+                                            <div class="yc-row" style="gap:6px;flex-wrap:wrap">
+                                                <button
+                                                    type="button"
+                                                    class="yc-btn yc-btn-sm yc-btn-primary"
+                                                    on:click=move |_| {
+                                                        #[cfg(feature = "hydrate")]
+                                                        if let Some(s) = crate::companion_store::storage() {
+                                                            let (sx, sy) = path_start.get_untracked();
+                                                            let (mx, my) = path_mid.get_untracked();
+                                                            let raw = format!("{}vw,{}vh|{}vw,{}vh", sx - 88, sy - 86, mx - 88, my - 86);
+                                                            let _ = s.set_item("yc_wellness_custom_path", &raw);
+                                                            let _ = s.set_item("yc_wellness_entrance", "custom_path");
+                                                            let _ = s.set_item("yc_wellness_preview", "1");
+                                                        }
+                                                        auth.show_toast("Playing your custom path across the screen...");
                                                     }
-                                                }
-                                            >"Reset path"</button>
+                                                >"Preview on screen"</button>
+                                                <button
+                                                    type="button"
+                                                    class="yc-btn yc-btn-sm yc-btn-ghost"
+                                                    on:click=move |_| {
+                                                        path_start.set((12, 78));
+                                                        path_mid.set((48, 34));
+                                                        path_step.set(0);
+                                                        #[cfg(feature = "hydrate")]
+                                                        if let Some(s) = crate::companion_store::storage() {
+                                                            let _ = s.set_item("yc_wellness_custom_path", "-76vw,-8vh|-40vw,-52vh");
+                                                        }
+                                                    }
+                                                >"Reset path"</button>
+                                            </div>
+                                        </div>
+                                        <div class="yc-fin-chips yc-mt-2" role="group" aria-label="Quick path presets">
+                                            {[
+                                                ("Gentle arc", (12_i32, 78_i32), (48_i32, 34_i32)),
+                                                ("Top swoop", (14_i32, 14_i32), (58_i32, 22_i32)),
+                                                ("Wave bounce", (8_i32, 62_i32), (44_i32, 18_i32)),
+                                                ("Corner peek", (82_i32, 16_i32), (92_i32, 52_i32)),
+                                                ("Ground walk", (8_i32, 86_i32), (48_i32, 86_i32)),
+                                            ].into_iter().map(|(label, s_pt, m_pt)| view! {
+                                                <button
+                                                    type="button"
+                                                    class="yc-fin-chip"
+                                                    on:click=move |_| {
+                                                        path_start.set(s_pt);
+                                                        path_mid.set(m_pt);
+                                                        path_step.set(0);
+                                                        #[cfg(feature = "hydrate")]
+                                                        if let Some(s) = crate::companion_store::storage() {
+                                                            let raw = format!("{}vw,{}vh|{}vw,{}vh", s_pt.0 - 88, s_pt.1 - 86, m_pt.0 - 88, m_pt.1 - 86);
+                                                            let _ = s.set_item("yc_wellness_custom_path", &raw);
+                                                            let _ = s.set_item("yc_wellness_entrance", "custom_path");
+                                                        }
+                                                    }
+                                                >{label}</button>
+                                            }).collect_view()}
                                         </div>
                                         <div
                                             class="yc-path-pad yc-mt-2"
+                                            style="touch-action:none"
                                             role="application"
-                                            aria-label="Click to set companion start and curve point"
-                                            on:click=move |_ev: leptos::ev::MouseEvent| {
+                                            aria-label="Drag or click to draw companion start and curve point"
+                                            on:pointerdown=move |_ev: leptos::ev::PointerEvent| {
                                                 #[cfg(feature = "hydrate")]
                                                 {
                                                     use wasm_bindgen::JsCast;
@@ -1598,13 +1674,31 @@ pub fn SettingsPage() -> impl IntoView {
                                                     let rect = el.get_bounding_client_rect();
                                                     let px = (((_ev.client_x() as f64 - rect.left()) / rect.width().max(1.0)) * 100.0).round().clamp(4.0, 96.0) as i32;
                                                     let py = (((_ev.client_y() as f64 - rect.top()) / rect.height().max(1.0)) * 100.0).round().clamp(6.0, 94.0) as i32;
-                                                    if path_step.get_untracked() == 0 {
-                                                        path_start.set((px, py));
-                                                        path_step.set(1);
-                                                    } else {
-                                                        path_mid.set((px, py));
-                                                        path_step.set(0);
+                                                    path_start.set((px, py));
+                                                    path_step.set(1);
+                                                }
+                                            }
+                                            on:pointermove=move |_ev: leptos::ev::PointerEvent| {
+                                                #[cfg(feature = "hydrate")]
+                                                {
+                                                    if _ev.buttons() == 0 && _ev.pointer_type() == "mouse" {
+                                                        return;
                                                     }
+                                                    if path_step.get_untracked() != 1 {
+                                                        return;
+                                                    }
+                                                    use wasm_bindgen::JsCast;
+                                                    let Some(el) = _ev.current_target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()) else { return; };
+                                                    let rect = el.get_bounding_client_rect();
+                                                    let px = (((_ev.client_x() as f64 - rect.left()) / rect.width().max(1.0)) * 100.0).round().clamp(4.0, 96.0) as i32;
+                                                    let py = (((_ev.client_y() as f64 - rect.top()) / rect.height().max(1.0)) * 100.0).round().clamp(6.0, 94.0) as i32;
+                                                    path_mid.set((px, py));
+                                                }
+                                            }
+                                            on:pointerup=move |_ev: leptos::ev::PointerEvent| {
+                                                #[cfg(feature = "hydrate")]
+                                                {
+                                                    path_step.set(0);
                                                     let (sx, sy) = path_start.get_untracked();
                                                     let (mx, my) = path_mid.get_untracked();
                                                     let raw = format!("{}vw,{}vh|{}vw,{}vh", sx - 88, sy - 86, mx - 88, my - 86);
@@ -1617,6 +1711,7 @@ pub fn SettingsPage() -> impl IntoView {
                                         >
                                             <svg viewBox="0 0 100 100" preserveAspectRatio="none" class="yc-path-svg">
                                                 <path
+                                                    id="yc-preview-curve"
                                                     d=move || {
                                                         let (sx, sy) = path_start.get();
                                                         let (mx, my) = path_mid.get();
@@ -1624,14 +1719,32 @@ pub fn SettingsPage() -> impl IntoView {
                                                     }
                                                     fill="none"
                                                     stroke="var(--yc-accent)"
-                                                    stroke-width="1.6"
+                                                    stroke-width="1.8"
                                                     stroke-dasharray="3 2"
                                                 />
-                                                <circle cx=move || path_start.get().0 cy=move || path_start.get().1 r="3" fill="var(--yc-accent)"/>
-                                                <circle cx=move || path_mid.get().0 cy=move || path_mid.get().1 r="2.6" fill="var(--yc-ink-muted)"/>
-                                                <circle cx="88" cy="86" r="3.2" fill="var(--yc-ink)"/>
+                                                <circle cx=move || path_start.get().0 cy=move || path_start.get().1 r="3.4" fill="var(--yc-accent)"/>
+                                                <circle cx=move || path_mid.get().0 cy=move || path_mid.get().1 r="2.8" fill="var(--yc-ink-muted)"/>
+                                                <circle cx="88" cy="86" r="3.4" fill="var(--yc-ink)"/>
+                                                <circle r="4.2" fill="var(--yc-accent)" opacity="0.88">
+                                                    <animateMotion
+                                                        dur="2.4s"
+                                                        repeatCount="indefinite"
+                                                        path=move || {
+                                                            let (sx, sy) = path_start.get();
+                                                            let (mx, my) = path_mid.get();
+                                                            format!("M {sx} {sy} Q {mx} {my} 88 86")
+                                                        }
+                                                    />
+                                                </circle>
                                             </svg>
                                         </div>
+                                        <p class="yc-subtle yc-num yc-mt-1" style="font-size:0.74rem">
+                                            {move || {
+                                                let (sx, sy) = path_start.get();
+                                                let (mx, my) = path_mid.get();
+                                                format!("Start ({sx}%, {sy}%) → Curve ({mx}%, {my}%) → End (88%, 86%)")
+                                            }}
+                                        </p>
                                     </div>
                                 </Show>
 
@@ -1741,24 +1854,53 @@ pub fn SettingsPage() -> impl IntoView {
                                                         let arch = rig.archetype.label();
                                                         let conf = rig.confidence.clone();
                                                         let bg_note = if rig.bg_keyed { " · flat background auto-removed" } else { "" };
-                                                        let suggestions = crate::auto_rig::suggested_actions(&rig);
+                                                        let suggested_acts: Vec<crate::auto_rig::RigAction> =
+                                                            crate::auto_rig::suggested_actions(&rig)
+                                                                .into_iter()
+                                                                .map(|(a, _)| a)
+                                                                .collect();
                                                         view! {
                                                             <div class="yc-subtle yc-mt-1" style="font-size:0.78rem">
                                                                 <strong>{arch}</strong>{format!(" ({conf} confidence{bg_note}) — {summary}")}
                                                             </div>
+                                                            <div class="yc-eyebrow yc-mt-2">"Choose any action (you decide)"</div>
                                                             <div class="yc-fin-chips yc-mt-1">
-                                                                {suggestions.into_iter().map(|(act, lbl)| view! {
+                                                                {crate::auto_rig::RigAction::ALL.into_iter().map(|act| {
+                                                                    let is_rec = suggested_acts.contains(&act);
+                                                                    let lbl = if is_rec {
+                                                                        format!("★ {}", act.label())
+                                                                    } else {
+                                                                        act.label().to_string()
+                                                                    };
+                                                                    view! {
+                                                                        <button
+                                                                            type="button"
+                                                                            class=move || if rig_action.get() == act { "yc-fin-chip active" } else { "yc-fin-chip" }
+                                                                            on:click=move |_| {
+                                                                                rig_action.set(act);
+                                                                                #[cfg(feature = "hydrate")]
+                                                                                if let Some(s) = crate::companion_store::storage() {
+                                                                                    let _ = s.set_item("yc_wellness_rig_action", act.as_str());
+                                                                                }
+                                                                            }
+                                                                        >{lbl}</button>
+                                                                    }
+                                                                }).collect_view()}
+                                                            </div>
+                                                            <div class="yc-row yc-mt-2" style="gap:6px;flex-wrap:wrap;align-items:center">
+                                                                <span class="yc-eyebrow">"Speed"</span>
+                                                                {[("Slow", "0.7"), ("Normal", "1.0"), ("Fast", "1.6")].into_iter().map(|(label, val)| view! {
                                                                     <button
                                                                         type="button"
-                                                                        class=move || if rig_action.get() == act { "yc-fin-chip active" } else { "yc-fin-chip" }
+                                                                        class=move || if studio_speed.get() == val { "yc-fin-chip active" } else { "yc-fin-chip" }
                                                                         on:click=move |_| {
-                                                                            rig_action.set(act);
+                                                                            studio_speed.set(val.to_string());
                                                                             #[cfg(feature = "hydrate")]
                                                                             if let Some(s) = crate::companion_store::storage() {
-                                                                                let _ = s.set_item("yc_wellness_rig_action", act.as_str());
+                                                                                let _ = s.set_item("yc_wellness_speed", val);
                                                                             }
                                                                         }
-                                                                    >{lbl}</button>
+                                                                    >{label}</button>
                                                                 }).collect_view()}
                                                             </div>
                                                             <details class="yc-mt-2">
@@ -1770,7 +1912,16 @@ pub fn SettingsPage() -> impl IntoView {
                                                                             prop:value=move || format!("{:.2}", auto_rig_joints.get().map(|r| r.neck_y).unwrap_or(0.36))
                                                                             on:input=move |ev| {
                                                                                 if let Ok(v) = event_target_value(&ev).parse::<f32>() {
-                                                                                    auto_rig_joints.update(|opt| { if let Some(r) = opt { r.neck_y = v; r.shoulder_y = r.shoulder_y.max(v + 0.03); } });
+                                                                                    auto_rig_joints.update(|opt| {
+                                                                                        if let Some(r) = opt {
+                                                                                            r.neck_y = v;
+                                                                                            r.shoulder_y = r.shoulder_y.max(v + 0.03);
+                                                                                            #[cfg(feature = "hydrate")]
+                                                                                            if let Some(s) = crate::companion_store::storage() {
+                                                                                                if let Ok(json) = serde_json::to_string(r) { let _ = s.set_item("yc_wellness_autorig_v1", &json); }
+                                                                                            }
+                                                                                        }
+                                                                                    });
                                                                                 }
                                                                             }/>
                                                                     </label>
@@ -1780,7 +1931,35 @@ pub fn SettingsPage() -> impl IntoView {
                                                                             prop:value=move || format!("{:.2}", auto_rig_joints.get().map(|r| r.hip_y).unwrap_or(0.72))
                                                                             on:input=move |ev| {
                                                                                 if let Ok(v) = event_target_value(&ev).parse::<f32>() {
-                                                                                    auto_rig_joints.update(|opt| { if let Some(r) = opt { r.hip_y = v; } });
+                                                                                    auto_rig_joints.update(|opt| {
+                                                                                        if let Some(r) = opt {
+                                                                                            r.hip_y = v;
+                                                                                            #[cfg(feature = "hydrate")]
+                                                                                            if let Some(s) = crate::companion_store::storage() {
+                                                                                                if let Ok(json) = serde_json::to_string(r) { let _ = s.set_item("yc_wellness_autorig_v1", &json); }
+                                                                                            }
+                                                                                        }
+                                                                                    });
+                                                                                }
+                                                                            }/>
+                                                                    </label>
+                                                                    <label class="yc-field">
+                                                                        <span>{format!("Arm spread ({:.0}%)", ((rig.arm_right_x - rig.arm_left_x) * 100.0))}</span>
+                                                                        <input type="range" min="0.20" max="0.72" step="0.02"
+                                                                            prop:value=move || format!("{:.2}", auto_rig_joints.get().map(|r| r.arm_right_x - r.arm_left_x).unwrap_or(0.44))
+                                                                            on:input=move |ev| {
+                                                                                if let Ok(spread) = event_target_value(&ev).parse::<f32>() {
+                                                                                    auto_rig_joints.update(|opt| {
+                                                                                        if let Some(r) = opt {
+                                                                                            let half = (spread * 0.5).clamp(0.10, 0.36);
+                                                                                            r.arm_left_x = (r.center_x - half).clamp(0.08, 0.44);
+                                                                                            r.arm_right_x = (r.center_x + half).clamp(0.56, 0.92);
+                                                                                            #[cfg(feature = "hydrate")]
+                                                                                            if let Some(s) = crate::companion_store::storage() {
+                                                                                                if let Ok(json) = serde_json::to_string(r) { let _ = s.set_item("yc_wellness_autorig_v1", &json); }
+                                                                                            }
+                                                                                        }
+                                                                                    });
                                                                                 }
                                                                             }/>
                                                                     </label>
@@ -1789,7 +1968,15 @@ pub fn SettingsPage() -> impl IntoView {
                                                                             prop:checked=move || auto_rig_joints.get().map(|r| r.has_arms).unwrap_or(true)
                                                                             on:change=move |ev| {
                                                                                 let c = event_target_checked(&ev);
-                                                                                auto_rig_joints.update(|opt| { if let Some(r) = opt { r.has_arms = c; } });
+                                                                                auto_rig_joints.update(|opt| {
+                                                                                    if let Some(r) = opt {
+                                                                                        r.has_arms = c;
+                                                                                        #[cfg(feature = "hydrate")]
+                                                                                        if let Some(s) = crate::companion_store::storage() {
+                                                                                            if let Ok(json) = serde_json::to_string(r) { let _ = s.set_item("yc_wellness_autorig_v1", &json); }
+                                                                                        }
+                                                                                    }
+                                                                                });
                                                                             }/>
                                                                         "Animate arms / wings"
                                                                     </label>
@@ -1798,7 +1985,15 @@ pub fn SettingsPage() -> impl IntoView {
                                                                             prop:checked=move || auto_rig_joints.get().map(|r| r.has_legs).unwrap_or(true)
                                                                             on:change=move |ev| {
                                                                                 let c = event_target_checked(&ev);
-                                                                                auto_rig_joints.update(|opt| { if let Some(r) = opt { r.has_legs = c; } });
+                                                                                auto_rig_joints.update(|opt| {
+                                                                                    if let Some(r) = opt {
+                                                                                        r.has_legs = c;
+                                                                                        #[cfg(feature = "hydrate")]
+                                                                                        if let Some(s) = crate::companion_store::storage() {
+                                                                                            if let Ok(json) = serde_json::to_string(r) { let _ = s.set_item("yc_wellness_autorig_v1", &json); }
+                                                                                        }
+                                                                                    }
+                                                                                });
                                                                             }/>
                                                                         "Animate legs"
                                                                     </label>
