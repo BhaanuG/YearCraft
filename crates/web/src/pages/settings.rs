@@ -1832,24 +1832,53 @@ pub fn SettingsPage() -> impl IntoView {
                                                         let arch = rig.archetype.label();
                                                         let conf = rig.confidence.clone();
                                                         let bg_note = if rig.bg_keyed { " · flat background auto-removed" } else { "" };
-                                                        let suggestions = crate::auto_rig::suggested_actions(&rig);
+                                                        let suggested_acts: Vec<crate::auto_rig::RigAction> =
+                                                            crate::auto_rig::suggested_actions(&rig)
+                                                                .into_iter()
+                                                                .map(|(a, _)| a)
+                                                                .collect();
                                                         view! {
                                                             <div class="yc-subtle yc-mt-1" style="font-size:0.78rem">
                                                                 <strong>{arch}</strong>{format!(" ({conf} confidence{bg_note}) — {summary}")}
                                                             </div>
+                                                            <div class="yc-eyebrow yc-mt-2">"Choose any action (you decide)"</div>
                                                             <div class="yc-fin-chips yc-mt-1">
-                                                                {suggestions.into_iter().map(|(act, lbl)| view! {
+                                                                {crate::auto_rig::RigAction::ALL.into_iter().map(|act| {
+                                                                    let is_rec = suggested_acts.contains(&act);
+                                                                    let lbl = if is_rec {
+                                                                        format!("★ {}", act.label())
+                                                                    } else {
+                                                                        act.label().to_string()
+                                                                    };
+                                                                    view! {
+                                                                        <button
+                                                                            type="button"
+                                                                            class=move || if rig_action.get() == act { "yc-fin-chip active" } else { "yc-fin-chip" }
+                                                                            on:click=move |_| {
+                                                                                rig_action.set(act);
+                                                                                #[cfg(feature = "hydrate")]
+                                                                                if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                                                    let _ = s.set_item("yc_wellness_rig_action", act.as_str());
+                                                                                }
+                                                                            }
+                                                                        >{lbl}</button>
+                                                                    }
+                                                                }).collect_view()}
+                                                            </div>
+                                                            <div class="yc-row yc-mt-2" style="gap:6px;flex-wrap:wrap;align-items:center">
+                                                                <span class="yc-eyebrow">"Speed"</span>
+                                                                {[("Slow", "0.7"), ("Normal", "1.0"), ("Fast", "1.6")].into_iter().map(|(label, val)| view! {
                                                                     <button
                                                                         type="button"
-                                                                        class=move || if rig_action.get() == act { "yc-fin-chip active" } else { "yc-fin-chip" }
+                                                                        class=move || if studio_speed.get() == val { "yc-fin-chip active" } else { "yc-fin-chip" }
                                                                         on:click=move |_| {
-                                                                            rig_action.set(act);
+                                                                            studio_speed.set(val.to_string());
                                                                             #[cfg(feature = "hydrate")]
                                                                             if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
-                                                                                let _ = s.set_item("yc_wellness_rig_action", act.as_str());
+                                                                                let _ = s.set_item("yc_wellness_speed", val);
                                                                             }
                                                                         }
-                                                                    >{lbl}</button>
+                                                                    >{label}</button>
                                                                 }).collect_view()}
                                                             </div>
                                                             <details class="yc-mt-2">
