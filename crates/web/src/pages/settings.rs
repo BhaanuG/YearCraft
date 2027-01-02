@@ -1251,6 +1251,8 @@ pub fn SettingsPage() -> impl IntoView {
                                     if announce {
                                         auth.show_toast(summary);
                                     }
+                                } else if announce {
+                                    auth.show_toast("Could not detect a clear silhouette — try a transparent or solid-background PNG.");
                                 }
                             });
                         }
@@ -1639,9 +1641,10 @@ pub fn SettingsPage() -> impl IntoView {
                                         </div>
                                         <div
                                             class="yc-path-pad yc-mt-2"
+                                            style="touch-action:none"
                                             role="application"
-                                            aria-label="Click to set companion start and curve point"
-                                            on:click=move |_ev: leptos::ev::MouseEvent| {
+                                            aria-label="Drag or click to draw companion start and curve point"
+                                            on:pointerdown=move |_ev: leptos::ev::PointerEvent| {
                                                 #[cfg(feature = "hydrate")]
                                                 {
                                                     use wasm_bindgen::JsCast;
@@ -1649,13 +1652,31 @@ pub fn SettingsPage() -> impl IntoView {
                                                     let rect = el.get_bounding_client_rect();
                                                     let px = (((_ev.client_x() as f64 - rect.left()) / rect.width().max(1.0)) * 100.0).round().clamp(4.0, 96.0) as i32;
                                                     let py = (((_ev.client_y() as f64 - rect.top()) / rect.height().max(1.0)) * 100.0).round().clamp(6.0, 94.0) as i32;
-                                                    if path_step.get_untracked() == 0 {
-                                                        path_start.set((px, py));
-                                                        path_step.set(1);
-                                                    } else {
-                                                        path_mid.set((px, py));
-                                                        path_step.set(0);
+                                                    path_start.set((px, py));
+                                                    path_step.set(1);
+                                                }
+                                            }
+                                            on:pointermove=move |_ev: leptos::ev::PointerEvent| {
+                                                #[cfg(feature = "hydrate")]
+                                                {
+                                                    if _ev.buttons() == 0 && _ev.pointer_type() == "mouse" {
+                                                        return;
                                                     }
+                                                    if path_step.get_untracked() != 1 {
+                                                        return;
+                                                    }
+                                                    use wasm_bindgen::JsCast;
+                                                    let Some(el) = _ev.current_target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()) else { return; };
+                                                    let rect = el.get_bounding_client_rect();
+                                                    let px = (((_ev.client_x() as f64 - rect.left()) / rect.width().max(1.0)) * 100.0).round().clamp(4.0, 96.0) as i32;
+                                                    let py = (((_ev.client_y() as f64 - rect.top()) / rect.height().max(1.0)) * 100.0).round().clamp(6.0, 94.0) as i32;
+                                                    path_mid.set((px, py));
+                                                }
+                                            }
+                                            on:pointerup=move |_ev: leptos::ev::PointerEvent| {
+                                                #[cfg(feature = "hydrate")]
+                                                {
+                                                    path_step.set(0);
                                                     let (sx, sy) = path_start.get_untracked();
                                                     let (mx, my) = path_mid.get_untracked();
                                                     let raw = format!("{}vw,{}vh|{}vw,{}vh", sx - 88, sy - 86, mx - 88, my - 86);
@@ -1840,7 +1861,16 @@ pub fn SettingsPage() -> impl IntoView {
                                                                             prop:value=move || format!("{:.2}", auto_rig_joints.get().map(|r| r.neck_y).unwrap_or(0.36))
                                                                             on:input=move |ev| {
                                                                                 if let Ok(v) = event_target_value(&ev).parse::<f32>() {
-                                                                                    auto_rig_joints.update(|opt| { if let Some(r) = opt { r.neck_y = v; r.shoulder_y = r.shoulder_y.max(v + 0.03); } });
+                                                                                    auto_rig_joints.update(|opt| {
+                                                                                        if let Some(r) = opt {
+                                                                                            r.neck_y = v;
+                                                                                            r.shoulder_y = r.shoulder_y.max(v + 0.03);
+                                                                                            #[cfg(feature = "hydrate")]
+                                                                                            if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                                                                if let Ok(json) = serde_json::to_string(r) { let _ = s.set_item("yc_wellness_autorig_v1", &json); }
+                                                                                            }
+                                                                                        }
+                                                                                    });
                                                                                 }
                                                                             }/>
                                                                     </label>
@@ -1850,7 +1880,35 @@ pub fn SettingsPage() -> impl IntoView {
                                                                             prop:value=move || format!("{:.2}", auto_rig_joints.get().map(|r| r.hip_y).unwrap_or(0.72))
                                                                             on:input=move |ev| {
                                                                                 if let Ok(v) = event_target_value(&ev).parse::<f32>() {
-                                                                                    auto_rig_joints.update(|opt| { if let Some(r) = opt { r.hip_y = v; } });
+                                                                                    auto_rig_joints.update(|opt| {
+                                                                                        if let Some(r) = opt {
+                                                                                            r.hip_y = v;
+                                                                                            #[cfg(feature = "hydrate")]
+                                                                                            if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                                                                if let Ok(json) = serde_json::to_string(r) { let _ = s.set_item("yc_wellness_autorig_v1", &json); }
+                                                                                            }
+                                                                                        }
+                                                                                    });
+                                                                                }
+                                                                            }/>
+                                                                    </label>
+                                                                    <label class="yc-field">
+                                                                        <span>{format!("Arm spread ({:.0}%)", ((rig.arm_right_x - rig.arm_left_x) * 100.0))}</span>
+                                                                        <input type="range" min="0.20" max="0.72" step="0.02"
+                                                                            prop:value=move || format!("{:.2}", auto_rig_joints.get().map(|r| r.arm_right_x - r.arm_left_x).unwrap_or(0.44))
+                                                                            on:input=move |ev| {
+                                                                                if let Ok(spread) = event_target_value(&ev).parse::<f32>() {
+                                                                                    auto_rig_joints.update(|opt| {
+                                                                                        if let Some(r) = opt {
+                                                                                            let half = (spread * 0.5).clamp(0.10, 0.36);
+                                                                                            r.arm_left_x = (r.center_x - half).clamp(0.08, 0.44);
+                                                                                            r.arm_right_x = (r.center_x + half).clamp(0.56, 0.92);
+                                                                                            #[cfg(feature = "hydrate")]
+                                                                                            if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                                                                if let Ok(json) = serde_json::to_string(r) { let _ = s.set_item("yc_wellness_autorig_v1", &json); }
+                                                                                            }
+                                                                                        }
+                                                                                    });
                                                                                 }
                                                                             }/>
                                                                     </label>
@@ -1859,7 +1917,15 @@ pub fn SettingsPage() -> impl IntoView {
                                                                             prop:checked=move || auto_rig_joints.get().map(|r| r.has_arms).unwrap_or(true)
                                                                             on:change=move |ev| {
                                                                                 let c = event_target_checked(&ev);
-                                                                                auto_rig_joints.update(|opt| { if let Some(r) = opt { r.has_arms = c; } });
+                                                                                auto_rig_joints.update(|opt| {
+                                                                                    if let Some(r) = opt {
+                                                                                        r.has_arms = c;
+                                                                                        #[cfg(feature = "hydrate")]
+                                                                                        if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                                                            if let Ok(json) = serde_json::to_string(r) { let _ = s.set_item("yc_wellness_autorig_v1", &json); }
+                                                                                        }
+                                                                                    }
+                                                                                });
                                                                             }/>
                                                                         "Animate arms / wings"
                                                                     </label>
@@ -1868,7 +1934,15 @@ pub fn SettingsPage() -> impl IntoView {
                                                                             prop:checked=move || auto_rig_joints.get().map(|r| r.has_legs).unwrap_or(true)
                                                                             on:change=move |ev| {
                                                                                 let c = event_target_checked(&ev);
-                                                                                auto_rig_joints.update(|opt| { if let Some(r) = opt { r.has_legs = c; } });
+                                                                                auto_rig_joints.update(|opt| {
+                                                                                    if let Some(r) = opt {
+                                                                                        r.has_legs = c;
+                                                                                        #[cfg(feature = "hydrate")]
+                                                                                        if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                                                            if let Ok(json) = serde_json::to_string(r) { let _ = s.set_item("yc_wellness_autorig_v1", &json); }
+                                                                                        }
+                                                                                    }
+                                                                                });
                                                                             }/>
                                                                         "Animate legs"
                                                                     </label>
