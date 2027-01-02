@@ -58,8 +58,16 @@ const assert = require('node:assert/strict');
       await decide('Confirm undo','undo');
       assert.deepEqual(await tasks(),[]);
       await page.getByText(/undone.*Study/).waitFor();
+      let busyReads=0;
+      await page.route('**/api/intelligence/recommendations',route=>{
+        assert.equal(route.request().method(),'GET');
+        busyReads++;
+        return route.fulfill({status:503,json:{error:'Recommendations are refreshing. Please retry.'}});
+      },{times:1});
       await page.reload({waitUntil:'domcontentloaded'});
       await page.getByText('Create next-step task',{exact:true}).waitFor();
+      assert.equal(busyReads,1);
+      assert.deepEqual(await tasks(),[]);
       await page.setViewportSize({width:1280,height:800});
       await page.getByRole('combobox',{name:'Area'}).selectOption({label:'Habits'});
       await page.getByText('No current suggestions match this view.').waitFor();

@@ -54,12 +54,17 @@ pub async fn get_json<T: DeserializeOwned>(url: &str) -> Result<T, String> {
     if personal(url) {
         return crate::vault_store::execute("GET", url, serde_json::Value::Null).await;
     }
-    let resp = RequestBuilder::new(url)
-        .method(Method::GET)
-        .credentials(RequestCredentials::SameOrigin)
-        .send()
-        .await
-        .map_err(|e| format!("Network error: {e}"))?;
+    let read = || {
+        RequestBuilder::new(url)
+            .method(Method::GET)
+            .credentials(RequestCredentials::SameOrigin)
+            .send()
+    };
+    let mut resp = read().await.map_err(|e| format!("Network error: {e}"))?;
+    // A concurrent publication can outlast the server's bounded wait after undo.
+    if url == "/api/intelligence/recommendations" && resp.status() == 503 && !personal(url) {
+        resp = read().await.map_err(|e| format!("Network error: {e}"))?;
+    }
     if !resp.ok() {
         return Err(extract_error(resp).await);
     }
