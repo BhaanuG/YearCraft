@@ -26,7 +26,7 @@
 | Workflow | Status | Evidence or boundary |
 | --- | --- | --- |
 | IndexedDB vault and auth-only shell | Verified | Account isolation, transaction abort, concurrent writes, locking, authenticated browser restart and offline unlock |
-| Recovery | Partial | Recovery key after storage loss and corrupted archive rejection. Wider schema upgrade coverage remains open. |
+| Recovery | Partial | Windows Chrome rejected a future schema, aborted a replacement after two successful record writes and verified byte-identical ciphertext, header and revision. Recovery-key restore after storage loss, simulated quota failure, races, lock and Chrome restart passed. Schema v1 only. No cross-version conversion or exhaustive relationship coverage claimed. |
 | Home, search and personal dates | Partial | Local aggregation and route coverage. Full linked workflows outstanding. |
 | Recurring tasks, dependencies and bulk edits | Verified | Windows Chrome restored a 45-minute estimate and prerequisite, rejected the inverse dependency and checked rollback after unlock. Cancelled deletion, normalized tags across two tasks, refused a duplicate template, completed an unscheduled Inbox copy and generated the next weekly task from the original. Undo here means cancellation before deletion. |
 | Finances | Partial | Offline Chrome transferred 10.01, repaid 12.34, set a 70 budget and contributed 20.01 toward 80. Tracked net remained 133.33 after reopening and encrypted restore. Leap-day CSV import of INR 100.01 and 12.34, quoted comma, duplicate preview and identical exported rows after replacement passed. Competing goals remain open. Legacy undated budgets remain visible until edited. |
@@ -38,7 +38,7 @@
 | Journal and private notes | Partial | Offline entry, private search, goal link and revision recovery from encrypted backup verified. Physical device transfer outstanding. |
 | Library, vision, year dots and reviews | Partial | Offline book progress, local image, mood, monthly edits and annual Decimal flow and reflection passed in Chrome. Rust checked all four closed periods, consent, project totals and median logged effort error excluding breaks and later sessions. Earlier archive browsing and weekly and quarterly UI journeys remain open. |
 | Settings and web companion | Partial | Encrypted preferences and stale writes. Full asset recovery outstanding. |
-| Desktop companion | Blocked | Excluded from local-first release. Legacy origin and storage are separate. No private data entry or vault key sharing. |
+| Desktop companion | Blocked | Tauri bundling explicitly disabled and checked in tests/vault.cjs. Separate legacy origin has no authorized encrypted bridge. Do not distribute the native binary or enter private data in it. |
 | Intelligence | Partial | Rust in WASM, consent-gated feedback, encrypted monthly, savings and task effort forecasts. Scenario totals include all open work. Older undated contributions affect balances only. Offline browser coverage includes task confirmation and undo. Milestone, overdue reminder, savings deadline and routine changes have Rust replay and undo tests. Individual browser coverage for those four actions, full notifications and worker parity remain open. |
 
 ## Cryptographic Design Decisions (`crates/shared/src/vault.rs`)

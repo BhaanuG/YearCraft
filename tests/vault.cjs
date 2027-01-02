@@ -4,6 +4,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 (async () => {
+  // This branch ships the browser vault only. The legacy desktop origin has no bridge.
+  const desktop = JSON.parse(fs.readFileSync('desktop/src-tauri/tauri.conf.json','utf8'));
+  assert.equal(desktop.bundle.active,false,'Do not package the legacy companion as a local-first client');
+  assert.equal(desktop.build.frontendDist,'../src');
   const profile = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP || require('node:os').tmpdir(), 'yc-vault-'));
   const launch = () => chromium.launchPersistentContext(profile,{channel:'chrome',headless:true});
   let context = await launch();

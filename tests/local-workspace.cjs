@@ -117,6 +117,35 @@ const assert=require('node:assert/strict');
       envelope.nonce,JSON.parse(await archive.inputValue()).envelope.nonce];
     assert(sample.every(n=>n.length===12&&n.some(b=>b!==0)));
     assert.equal(new Set(sample.map(n=>n.join(','))).size,sample.length);
+    const snapshot=()=>page.evaluate(async owner=>ycVault(owner,ycVaultEpoch(),JSON.stringify({mode:'snapshot'})),header.user_id);
+    const beforeRestore=await snapshot();
+    assert(Object.keys(JSON.parse(beforeRestore).rows).length>=2);
+    const future=JSON.parse(copy);
+    future.header.schema_version++;
+    await archive.fill(JSON.stringify(future));
+    await input.fill(pass);
+    await click('Restore from JSON');
+    await page.getByText('Invalid backup version or settings',{exact:true}).waitFor();
+    assert(await snapshot()===beforeRestore,'Unsupported version must not replace the vault');
+    await archive.fill(copy);
+    await input.fill(pass);
+    await page.evaluate(()=>{
+      const put=IDBObjectStore.prototype.put;
+      let writes=0;
+      IDBObjectStore.prototype.put=function(...args){
+        const request=put.apply(this,args);
+        if(this.name==='records' && ++writes===2){
+          IDBObjectStore.prototype.put=put;
+          request.addEventListener('success',()=>this.transaction.abort(),{once:true});
+        }
+        return request;
+      };
+    });
+    page.once('dialog',dialog=>dialog.accept());
+    await click('Restore from JSON');
+    await page.getByText('Storage transaction failed',{exact:true}).waitFor();
+    assert(await snapshot()===beforeRestore,'An interrupted replacement must roll back header, revision and records');
+    console.log('Unsupported version and aborted encrypted replacement preserved the original vault');
     await page.goto('about:blank');
     const cdp=await page.context().newCDPSession(page);
     await cdp.send('Storage.clearDataForOrigin',{origin,storageTypes:'indexeddb'});
