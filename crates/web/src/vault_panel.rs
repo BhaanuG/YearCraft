@@ -19,6 +19,9 @@ pub fn LocalVaultPanel() -> impl IntoView {
     let use_recovery = RwSignal::new(false);
     let status = RwSignal::new(String::new());
     let busy = RwSignal::new(false);
+    // Restore locks the vault and unmounts Settings before queued button updates run.
+    let unavailable = move || busy.try_get().unwrap_or(true);
+    let locked_or_busy = move || unavailable() || !vault.unlocked.get();
 
     #[cfg(feature = "hydrate")]
     Effect::new(move |_| {
@@ -399,16 +402,16 @@ pub fn LocalVaultPanel() -> impl IntoView {
                     <Show
                         when=move || vault.has_vault.get()
                         fallback=move || view! {
-                            <button type="button" class="yc-btn yc-btn-sm yc-btn-primary" disabled=busy on:click=on_create>"Create local vault"</button>
+                            <button type="button" class="yc-btn yc-btn-sm yc-btn-primary" disabled=unavailable on:click=on_create>"Create local vault"</button>
                         }
                     >
                         <Show
                             when=move || vault.unlocked.get()
                             fallback=move || view! {
-                                <button type="button" class="yc-btn yc-btn-sm yc-btn-primary" disabled=busy on:click=on_unlock>"Unlock vault"</button>
+                                <button type="button" class="yc-btn yc-btn-sm yc-btn-primary" disabled=unavailable on:click=on_unlock>"Unlock vault"</button>
                             }
                         >
-                            <button type="button" class="yc-btn yc-btn-sm" disabled=busy on:click=move |_| { vault.lock(); status.set("Vault locked — key wiped from memory.".into()); }>"Lock now"</button>
+                            <button type="button" class="yc-btn yc-btn-sm" disabled=unavailable on:click=move |_| { vault.lock(); status.set("Vault locked — key wiped from memory.".into()); }>"Lock now"</button>
                         </Show>
                     </Show>
                 </div>
@@ -419,7 +422,7 @@ pub fn LocalVaultPanel() -> impl IntoView {
                     <summary style="font-size:0.82rem">"Unlock with recovery key"</summary>
                     <div class="yc-row yc-mt-1" style="flex-wrap:wrap;gap:8px">
                         <input type="password" aria-label="Vault recovery key" autocomplete="off" class="yc-input" style="flex:1;min-width:200px" placeholder="64-character recovery key" prop:value=recovery_input on:input=move |ev| recovery_input.set(event_target_value(&ev))/>
-                        <button type="button" class="yc-btn yc-btn-sm" disabled=busy on:click=on_unlock_recovery>"Recover vault"</button>
+                        <button type="button" class="yc-btn yc-btn-sm" disabled=unavailable on:click=on_unlock_recovery>"Recover vault"</button>
                     </div>
                 </details>
             </Show>
@@ -433,12 +436,12 @@ pub fn LocalVaultPanel() -> impl IntoView {
                     <div class="yc-stack yc-mt-2" style="gap:10px">
                         <div class="yc-row" style="flex-wrap:wrap;gap:8px">
                             <input type="password" class="yc-input" style="flex:1;min-width:200px" placeholder="New vault passphrase (10+ chars)" prop:value=new_passphrase on:input=move |ev| new_passphrase.set(event_target_value(&ev))/>
-                            <button type="button" class="yc-btn yc-btn-sm" disabled=move || busy.get() || !vault.unlocked.get() on:click=on_rotate>"Rotate passphrase"</button>
+                            <button type="button" class="yc-btn yc-btn-sm" disabled=locked_or_busy on:click=on_rotate>"Rotate passphrase"</button>
                         </div>
                         <div class="yc-row" style="flex-wrap:wrap;gap:8px">
-                            <button type="button" class="yc-btn yc-btn-sm" disabled=move || busy.get() || !vault.unlocked.get() on:click=on_export_backup>"Export encrypted backup"</button>
-                            <button type="button" class="yc-btn yc-btn-sm" disabled=busy on:click=on_restore_backup>"Restore from JSON"</button>
-                            <button type="button" class="yc-btn yc-btn-sm yc-btn-ghost" disabled=move || busy.get() || !vault.unlocked.get() on:click=on_wipe>"Delete local vault"</button>
+                            <button type="button" class="yc-btn yc-btn-sm" disabled=locked_or_busy on:click=on_export_backup>"Export encrypted backup"</button>
+                            <button type="button" class="yc-btn yc-btn-sm" disabled=unavailable on:click=on_restore_backup>"Restore from JSON"</button>
+                            <button type="button" class="yc-btn yc-btn-sm yc-btn-ghost" disabled=locked_or_busy on:click=on_wipe>"Delete local vault"</button>
                         </div>
                         <label class="yc-field">
                             <span>"Encrypted backup JSON"</span>
@@ -448,9 +451,9 @@ pub fn LocalVaultPanel() -> impl IntoView {
                 </details>
             </Show>
 
-            <Show when=move || !status.get().is_empty()>
-                <p role="status" class="yc-subtle yc-mt-2" style="font-size:0.8rem">{status}</p>
-            </Show>
+            <p role="status" class="yc-subtle yc-mt-2" style="font-size:0.8rem">
+                {move || status.try_get().unwrap_or_default()}
+            </p>
         </div>
     }
 }
