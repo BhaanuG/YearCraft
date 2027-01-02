@@ -3,6 +3,68 @@ use uuid::Uuid;
 use yearcraft_shared::local::Repository;
 
 #[test]
+fn approved_work_is_counted_once_and_stale_slots_are_rejected() {
+    let mut r = repo();
+    r.today = chrono::Utc::now().date_naive().succ_opt().unwrap();
+    let task = r
+        .apply("POST", "/api/tasks", json!({"title":"Draft"}))
+        .unwrap();
+    r.apply(
+        "PUT",
+        "/api/planning",
+        json!({"hours":{"starts":"09:00:00","ends":"17:00:00","weekdays":"1234567","pause":10}}),
+    )
+    .unwrap();
+    r.apply(
+        "PUT",
+        "/api/planning",
+        json!({"task":{"id":task["id"],"estimate_minutes":45,"priority":1}}),
+    )
+    .unwrap();
+    let rec = "/api/intelligence/recommendations";
+    let path = "/api/intelligence/feedback";
+    let list = r.apply("GET", rec, json!(null)).unwrap();
+    let block = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["action"]["type"] == "schedule")
+        .unwrap();
+    assert_eq!(block["action"]["minutes"], 45);
+    let action =
+        json!({"rec_key":block["key"],"status":"event","title":block["action"]["starts"][0]});
+    let busy = r
+        .apply(
+            "POST",
+            "/api/calendar/events",
+            json!({"title":"Appointment","event_date":r.today,"all_day":true}),
+        )
+        .unwrap();
+    assert!(r.apply("PUT", path, action.clone()).is_err());
+    r.apply(
+        "DELETE",
+        &format!("/api/calendar/events/{}", busy["id"].as_str().unwrap()),
+        json!(null),
+    )
+    .unwrap();
+    for _ in 0..2 {
+        r.apply("PUT", path, action.clone()).unwrap();
+    }
+    assert_eq!(r.apply("GET", rec, json!(null)).unwrap(), json!([]));
+    assert_eq!(
+        r.rows.keys().filter(|k| k.starts_with("events|")).count(),
+        1
+    );
+    r.validate_archive().unwrap();
+    r.apply("PUT", path, json!({"rec_key":block["key"],"status":"undo"}))
+        .unwrap();
+    assert!(!r
+        .rows
+        .keys()
+        .any(|k| k.starts_with("event_task|") || k.starts_with("events|")));
+}
+
+#[test]
 fn local_financial_alerts_use_reserves_and_require_calendar_consent() {
     let mut r = repo();
     let rec = "/api/intelligence/recommendations";
@@ -632,6 +694,21 @@ fn scenario_counts_shared_work_once_and_keeps_missing_estimates_unknown() {
     .unwrap();
     let day = r.apply("GET", "/api/day-plan", json!(null)).unwrap();
     assert_eq!(day["workload"], 45);
+    let recommendations = r
+        .apply("GET", "/api/intelligence/recommendations", json!(null))
+        .unwrap();
+    let linked = recommendations
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["title"] == "Plan for Read")
+        .unwrap();
+    let evidence = linked["supporting_data"].as_str().unwrap();
+    assert!(
+        evidence.contains("45 min still to schedule")
+            && evidence.contains("1 including other dated tasks need estimates"),
+        "{evidence}"
+    );
     assert_eq!(day["unknown"], 1);
     assert_eq!(
         day["targets"],

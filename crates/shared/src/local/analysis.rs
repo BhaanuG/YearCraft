@@ -620,59 +620,17 @@ impl Repository {
                             d.outcomes.push(summary.to_owned());
                         }
                     }
-                    let events = self.list::<CalendarEvent>("events")?;
-                    let now = Utc::now().with_timezone(&self.zone()?);
-                    let hours = self
-                        .rows
-                        .get("hours|default")
-                        .cloned()
-                        .map(input::<Hours>)
-                        .transpose()?;
-                    if let Some(h) = hours {
-                        let mut total = 0;
-                        for i in 0..7 {
-                            let day = self.today + chrono::Duration::days(i);
-                            let mut free = 0;
-                            if h.weekdays
-                                .contains(&day.weekday().number_from_monday().to_string())
-                            {
-                                let start = day.and_time(h.starts).max(now.naive_local());
-                                let end = (day
-                                    + chrono::Duration::days(i64::from(h.ends <= h.starts)))
-                                .and_time(h.ends);
-                                let mut busy = events
-                                    .iter()
-                                    .filter_map(|e| {
-                                        let from =
-                                            e.event_date.and_time(e.start_time.unwrap_or_default());
-                                        let until = if e.all_day {
-                                            e.event_date.succ_opt()?.and_time(NaiveTime::MIN)
-                                        } else {
-                                            let t = e.end_time?;
-                                            (e.event_date
-                                                + chrono::Duration::days(i64::from(
-                                                    t <= from.time(),
-                                                )))
-                                            .and_time(t)
-                                        };
-                                        (from < end && until > start)
-                                            .then_some((from.max(start), until.min(end)))
-                                    })
-                                    .collect::<Vec<_>>();
-                                busy.sort();
-                                let mut cursor = start;
-                                for (from, to) in busy.into_iter().chain([(end, end)]) {
-                                    free +=
-                                        ((from - cursor).num_minutes() - i64::from(h.pause)).max(0);
-                                    cursor = cursor.max(to);
-                                }
-                            }
-                            if i == 0 {
-                                d.today_free = Some(free)
-                            }
-                            total += free;
-                        }
-                        d.week_free = Some(total);
+                    if let Some(w) = self.availability(7, Utc::now())? {
+                        let minutes = |days| {
+                            schedule::capacity(
+                                &w.free,
+                                (self.today + chrono::Duration::days(days))
+                                    .and_time(chrono::NaiveTime::MIN),
+                                w.pause.into(),
+                            )
+                        };
+                        d.today_free = Some(minutes(1));
+                        d.week_free = Some(minutes(8));
                     }
                     // The scenario compares all open work against the user's chosen horizon.
                     let mut remaining = BTreeMap::new();

@@ -6,6 +6,7 @@ mod extras;
 mod insights;
 mod learn;
 mod life;
+mod scheduling;
 use chrono::Datelike;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
@@ -70,6 +71,10 @@ impl Repository {
                 return Err("Backup record belongs to another account".into());
             }
             let (collection, id) = address.split_once('|').ok_or("Invalid record address")?;
+            if collection == "event_task" {
+                self.get::<CalendarEvent>("events", id)?;
+                self.get::<TaskItem>("tasks", input::<Uuid>(v.clone())?)?;
+            }
             if matches!(
                 collection,
                 "tasks"
@@ -171,6 +176,8 @@ impl Repository {
         self.put("tasks", t.id, t)
     }
     fn unlink_task(&mut self, id: Uuid) -> Result<()> {
+        self.rows
+            .retain(|k, v| !k.starts_with("event_task|") || v != &json!(id));
         // Match the release schema's SET NULL links. Preserve session history
         // and calendar events, which have their own independent lifetimes.
         for mut t in self.list::<TaskItem>("tasks")? {

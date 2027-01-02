@@ -357,6 +357,7 @@ impl Repository {
                 let key = json!(event);
                 self.rows
                     .retain(|k, v| !k.starts_with("reminders|") || *v != key);
+                self.rows.remove(&format!("event_task|{event}"));
                 self.remove("events", event)
             }
             ("GET", ["goals"]) => Ok(json!(self.list::<GoalItem>("goals")?)),

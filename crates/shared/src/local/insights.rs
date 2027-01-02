@@ -136,6 +136,16 @@ impl Repository {
                 let last = self.rows.iter().rfind(|(k, _)| k.starts_with(&prefix));
                 json!((self.get::<HabitItem>("habits", id)?, last))
             }
+            Some("event")
+                if row["id"]
+                    .as_str()
+                    .is_some_and(|s| s.starts_with("schedule:block:")) =>
+            {
+                json!([
+                    self.get::<CalendarEvent>("events", id)?,
+                    self.get::<Uuid>("event_task", id)?
+                ])
+            }
             Some("event") => json!(self.get::<CalendarEvent>("events", id)?),
             _ => return Err("Unknown change".into()),
         };
@@ -407,6 +417,7 @@ impl Repository {
         if prefs.finance_enabled {
             cash::add_cash_evidence(&mut out, &self.book()?, currency);
         }
+        self.planning_insights(&prefs, &goals, &mut out)?;
         for r in &mut out {
             // Preserve the original decision for retry-safe undo. A fresh action
             // must never be addressable through an older history entry.
@@ -530,6 +541,13 @@ impl Repository {
                 .unwrap_or_else(|| json!(IntelligencePreferences::default()))),
             ("PUT", "/api/intelligence/preferences") => {
                 let prefs: IntelligencePreferences = input(b)?;
+                let old = self.consent()?;
+                if (old.finance_enabled && !prefs.finance_enabled)
+                    || (old.habits_enabled && !prefs.habits_enabled)
+                    || (old.scheduling_enabled && !prefs.scheduling_enabled)
+                {
+                    self.rows.retain(|k, _| !k.starts_with("feedback|linked:"));
+                }
                 self.rows
                     .retain(|k, v| !k.starts_with("feedback|") || feedback_allowed(&prefs, v));
                 self.put("prefs", "intelligence", prefs)
@@ -673,6 +691,26 @@ impl Repository {
                         result["result_id"] = json!(h.id);
                         h.target_per_week = days;
                         self.put("habits", h.id, h)?;
+                    }
+                    "event"
+                        if prefs.scheduling_enabled
+                            && matches!(rec.action, RecommendationAction::Schedule { .. }) =>
+                    {
+                        let RecommendationAction::Schedule { starts, minutes } = rec.action else {
+                            unreachable!()
+                        };
+                        if !starts.iter().any(|s| s == choice) {
+                            return Err(
+                                "This time is no longer available. Refresh the plan.".into()
+                            );
+                        }
+                        let start = chrono::NaiveDateTime::parse_from_str(choice, "%Y-%m-%dT%H:%M")
+                            .map_err(|_| "Invalid time")?;
+                        let task: TaskItem = self.get("tasks", source.ok_or("Missing task")?)?;
+                        let item=self.life("POST","/api/calendar/events",json!({"title":task.title.chars().take(200).collect::<String>(),"event_date":start.date(),"start_time":start.time(),"end_time":(start+chrono::Duration::minutes(minutes.into())).time(),"all_day":false,"category":"focus"}))?;
+                        self.put("event_task", input::<Uuid>(item["id"].clone())?, task.id)?;
+                        result["result_id"] = item["id"].clone();
+                        result["result_name"] = item["title"].clone();
                     }
                     "event"
                         if prefs.scheduling_enabled
