@@ -372,15 +372,19 @@ impl Repository {
             }
             context = accuracy::monthly(&history, today);
         }
-        let sleep: Vec<_> = if prefs.wellness_enabled {
+        let health: BTreeMap<_, _> = if prefs.wellness_enabled {
             self.list::<HealthLog>("health")?
                 .into_iter()
                 .filter(|h| (0..14).contains(&(today - h.logged_on).num_days()))
-                .filter_map(|h| h.sleep_hours.map(|v| (h.id, v)))
+                .map(|h| (h.logged_on, h))
                 .collect()
         } else {
-            vec![]
+            BTreeMap::new()
         };
+        let sleep: Vec<_> = health
+            .values()
+            .filter_map(|h| h.sleep_hours.map(|v| (h.id, v)))
+            .collect();
         let avg_sleep_hours = (sleep.len() >= 5)
             .then(|| sleep.iter().map(|v| v.1).sum::<Decimal>() / Decimal::from(sleep.len()));
         let currency = self
@@ -400,6 +404,9 @@ impl Repository {
             sleep_sample_count: sleep.len(),
             avg_sleep_hours,
         });
+        if prefs.finance_enabled {
+            cash::add_cash_evidence(&mut out, &self.book()?, currency);
+        }
         for r in &mut out {
             // Preserve the original decision for retry-safe undo. A fresh action
             // must never be addressable through an older history entry.
@@ -415,8 +422,34 @@ impl Repository {
             }
             if r.category == InsightCategory::Wellness {
                 r.sources = sleep.iter().map(|v| v.0).collect();
+                let pairs: Vec<_> = health
+                    .values()
+                    .filter_map(|b| {
+                        let a = health.get(&b.logged_on.checked_sub_days(chrono::Days::new(7))?)?;
+                        Some((
+                            a.id,
+                            b.id,
+                            a.sleep_hours,
+                            b.sleep_hours,
+                            a.water_glasses,
+                            b.water_glasses,
+                            a.steps,
+                            b.steps,
+                        ))
+                    })
+                    .collect();
+                add_weekday_evidence(r, &pairs);
             }
-            if r.category == InsightCategory::Finance {
+            if matches!(r.action, RecommendationAction::CashReview { .. })
+                && !prefs.scheduling_enabled
+            {
+                r.suggested_action_label = "Open Finances".into();
+                r.action = RecommendationAction::OpenModule {
+                    href: "/Finances".into(),
+                    label: "Open Finances".into(),
+                };
+            }
+            if r.key.starts_with("fin:deadline:") {
                 if let Some(id) = r.sources.first() {
                     if let Some(note) = self.pace_note(*id, currency)? {
                         r.supporting_data.push_str(&note);
@@ -642,14 +675,27 @@ impl Repository {
                         self.put("habits", h.id, h)?;
                     }
                     "event"
-                        if rec.category == InsightCategory::Scheduling
-                            && rec.key.starts_with("sched:overdue:") =>
+                        if prefs.scheduling_enabled
+                            && (rec.key.starts_with("sched:overdue:")
+                                || matches!(
+                                    rec.action,
+                                    RecommendationAction::CashReview { .. }
+                                )) =>
                     {
                         let date = choice.parse::<NaiveDate>().map_err(|_| "Invalid date")?;
                         if !(0..=365).contains(&(date - self.today).num_days()) {
                             return Err("Choose a date within one year".into());
                         }
-                        let item=self.life("POST","/api/calendar/events",json!({"title":"Review overdue tasks","event_date":date,"all_day":true}))?;
+                        let title = if rec.category == InsightCategory::Finance {
+                            "Review financial plan"
+                        } else {
+                            "Review overdue tasks"
+                        };
+                        let item = self.life(
+                            "POST",
+                            "/api/calendar/events",
+                            json!({"title":title,"event_date":date,"all_day":true}),
+                        )?;
                         result["result_id"] = item["id"].clone();
                         result["result_name"] = item["title"].clone();
                     }

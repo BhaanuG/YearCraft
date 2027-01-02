@@ -573,7 +573,7 @@ pub fn Insights(full: bool) -> impl IntoView {
                         use yearcraft_shared::intelligence::InsightCategory;
                         let option=match rec.category{
                             InsightCategory::Scheduling if !rec.sources.is_empty() && href=="/Today" && rec.title.contains("overdue")=>Some(("event","Add an all-day reminder called “Review overdue tasks” within one year","date","Confirm reminder")),
-                            InsightCategory::Finance=>Some(("deadline","Choose a later savings deadline. No money will move.","date","Confirm new deadline")),
+                            InsightCategory::Finance if rec.key.starts_with("fin:deadline:") || !api::local_mode()=>Some(("deadline","Choose a later savings deadline. No money will move.","date","Confirm new deadline")),
                             InsightCategory::Habit if rec.routine_limit.unwrap_or(0)>1=>Some(("routine","Reduce the weekly target shown in the explanation","number","Confirm weekly target")),
                             _=>None
                         };

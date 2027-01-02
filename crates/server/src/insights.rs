@@ -333,66 +333,12 @@ async fn analyse(
              FROM health_logs a JOIN health_logs b ON b.user_id=a.user_id AND b.logged_on=a.logged_on+7
              WHERE a.user_id=$1 AND b.logged_on BETWEEN $2::date-6 AND $2")
             .bind(user_id).bind(today).fetch_all(pool).await?;
-        let mut comparisons = Vec::new();
-        for (name, values) in [
-            (
-                "sleep hours",
-                pairs.iter().map(|p| (p.2, p.3)).collect::<Vec<_>>(),
-            ),
-            (
-                "water glasses",
-                pairs
-                    .iter()
-                    .map(|p| (Some(p.4.into()), Some(p.5.into())))
-                    .collect(),
-            ),
-            (
-                "steps",
-                pairs
-                    .iter()
-                    .map(|p| (Some(p.6.into()), Some(p.7.into())))
-                    .collect(),
-            ),
-        ] {
-            if let Some(summary) = paired_summary(name, &values) {
-                comparisons.push(summary);
-            }
-        }
-        if !comparisons.is_empty() {
-            sleep.supporting_data.push_str(&format!(" Matched weekdays, previous week to latest seven days (medians): {}. Zero or absent entries excluded because default zeros can be ambiguous. No causal inference.",comparisons.join(", ")));
-            sleep.sources.extend(pairs.iter().flat_map(|p| [p.0, p.1]));
-            sleep.sources.sort_unstable();
-            sleep.sources.dedup();
-        }
+        yearcraft_shared::intelligence::add_weekday_evidence(sleep, &pairs);
     }
     if prefs.finance_enabled {
         crate::cash::history_context(pool, user_id, today, &currency, &mut rows).await?;
         let book = crate::cash::book(pool, user_id).await?;
-        let forecast = book.forecast(Decimal::ZERO);
-        let debt: Decimal = book.debts.iter().map(|d| d.outstanding).sum();
-        let money = |v| yearcraft_shared::format_money(v, &currency);
-        for r in rows
-            .iter_mut()
-            .filter(|r| r.key.starts_with("fin:deadline:"))
-        {
-            if forecast.opening.is_some() {
-                r.supporting_data.push_str(&format!(" The 30-day low after reserves and scheduled cash flows is {} before new savings.",money(forecast.low)));
-            } else {
-                r.supporting_data
-                    .push_str(" No account balance was recorded. Available cash is unknown.");
-            }
-            if debt > Decimal::ZERO {
-                r.supporting_data.push_str(&format!(" Outstanding principal is {}. Only separately scheduled payments enter the forecast.",money(debt)));
-            }
-            r.sources.extend(
-                book.accounts
-                    .iter()
-                    .map(|a| a.id)
-                    .chain(book.debts.iter().map(|d| d.id))
-                    .chain(book.rules.iter().map(|r| r.id)),
-            );
-        }
-        rows.extend(crate::cash::alerts(&book, &currency));
+        yearcraft_shared::cash::add_cash_evidence(&mut rows, &book, &currency);
     }
     if prefs.scheduling_enabled {
         rows.extend(crate::schedule::suggestions(pool, user_id, today).await?);
@@ -411,36 +357,15 @@ async fn analyse(
     Ok(rows)
 }
 
-fn paired_summary(name: &str, values: &[(Option<Decimal>, Option<Decimal>)]) -> Option<String> {
-    let (mut a, mut b): (Vec<_>, Vec<_>) = values
-        .iter()
-        .filter_map(|&(a, b)| Some((a?, b?)))
-        .filter(|&(a, b)| a > Decimal::ZERO && b > Decimal::ZERO)
-        .unzip();
-    let n = a.len();
-    if !(5..=7).contains(&n) {
-        return None;
-    }
-    let median = |v: &mut Vec<Decimal>| {
-        v.sort();
-        (v[(n - 1) / 2] + v[n / 2]) / Decimal::from(2)
-    };
-    Some(format!(
-        "{name} {} to {} ({n} pairs)",
-        median(&mut a),
-        median(&mut b)
-    ))
-}
-
 #[test]
 fn matched_weeks_exclude_defaults_missing_and_outlier_influence() {
     let pair = (Some(Decimal::from(6)), Some(Decimal::from(7)));
     let mut days = vec![pair; 4];
     days.extend([(None, pair.1), (Some(Decimal::ZERO), pair.1)]);
-    assert!(paired_summary("sleep", &days).is_none());
+    assert!(yearcraft_shared::intelligence::paired_summary("sleep", &days).is_none());
     days.push((pair.0, Some(Decimal::from(20))));
     assert_eq!(
-        paired_summary("sleep", &days).unwrap(),
+        yearcraft_shared::intelligence::paired_summary("sleep", &days).unwrap(),
         "sleep 6 to 7 (5 pairs)"
     );
 }

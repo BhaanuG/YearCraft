@@ -3,6 +3,99 @@ use uuid::Uuid;
 use yearcraft_shared::local::Repository;
 
 #[test]
+fn local_financial_alerts_use_reserves_and_require_calendar_consent() {
+    let mut r = repo();
+    let rec = "/api/intelligence/recommendations";
+    let path = "/api/intelligence/feedback";
+    for cmd in [
+        json!({"account":{"name":"Wallet","balance":"100.00","reserve":"10.01"}}),
+        json!({"rule":{"kind":"bill","name":"Tuition","amount":"90.00","due":"2028-03-01","monthly":true}}),
+        json!({"rule":{"kind":"income","name":"Work","amount":"50.00","due":"2028-03-01","monthly":false}}),
+        json!({"budget":{"category":"Books","limit":"20.00"}}),
+    ] {
+        r.apply("PUT", "/api/cash", cmd).unwrap();
+    }
+    r.apply(
+        "POST",
+        "/api/finances/transactions",
+        json!({"category":"Books","amount":"20.01","is_income":false,"occurred_on":r.today}),
+    )
+    .unwrap();
+    let list = r.apply("GET", rec, json!(null)).unwrap();
+    let rows = list.as_array().unwrap();
+    assert!(rows.iter().any(|v| v["key"] == "cash:2028-03-01"
+        && v["supporting_data"].as_str().unwrap().contains("-0.01")));
+    assert!(rows.iter().any(|v| v["title"] == "Review the Books budget"
+        && v["observation"].as_str().unwrap().contains("0.01")));
+    let key = &rows
+        .iter()
+        .find(|v| v["title"] == "Tuition is coming up")
+        .unwrap()["key"];
+    let action = json!({"status":"event","title":"2028-03-01","rec_key":key});
+    let mut prefs = r
+        .apply("GET", "/api/intelligence/preferences", json!(null))
+        .unwrap();
+    prefs["scheduling_enabled"] = json!(false);
+    r.apply("PUT", "/api/intelligence/preferences", prefs.clone())
+        .unwrap();
+    assert!(r.apply("PUT", path, action.clone()).is_err());
+    prefs["scheduling_enabled"] = json!(true);
+    r.apply("PUT", "/api/intelligence/preferences", prefs.clone())
+        .unwrap();
+    for _ in 0..2 {
+        r.apply("PUT", path, action.clone()).unwrap();
+    }
+    let events = r.apply("GET", "/api/calendar/events", json!(null)).unwrap();
+    assert_eq!(events.as_array().unwrap().len(), 1);
+    assert_eq!(events[0]["title"], "Review financial plan");
+    r.apply("PUT", path, json!({"status":"undo","rec_key":key}))
+        .unwrap();
+    assert_eq!(
+        r.apply("GET", "/api/calendar/events", json!(null)).unwrap(),
+        json!([])
+    );
+    prefs["finance_enabled"] = json!(false);
+    r.apply("PUT", "/api/intelligence/preferences", prefs)
+        .unwrap();
+    assert_eq!(r.apply("GET", rec, json!(null)).unwrap(), json!([]));
+}
+
+#[test]
+fn local_wellness_matches_weekdays_only_with_five_valid_pairs() {
+    let mut r = repo();
+    let mut prefs = r
+        .apply("GET", "/api/intelligence/preferences", json!(null))
+        .unwrap();
+    prefs["wellness_enabled"] = json!(true);
+    r.apply("PUT", "/api/intelligence/preferences", prefs)
+        .unwrap();
+    for offset in (0..14).filter(|i| i % 7 < 5) {
+        let date = r.today - chrono::Duration::days(offset);
+        r.apply("PUT","/api/health-logs",json!({"logged_on":date,"sleep_hours":if offset<7 {5}else{6},"water_glasses":if offset==0 {0}else{4},"steps":200})).unwrap();
+    }
+    let evidence = |r: &mut Repository| {
+        r.apply("GET", "/api/intelligence/recommendations", json!(null))
+            .unwrap()[0]["supporting_data"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let text = evidence(&mut r);
+    assert!(
+        text.contains("sleep hours 6 to 5 (5 pairs)")
+            && text.contains("steps 200 to 200 (5 pairs)")
+    );
+    assert!(!text.contains("water glasses"));
+    r.apply(
+        "POST",
+        "/api/wellness/erase",
+        json!({"owner":r.owner,"start":r.today,"end":r.today,"category":"Sleep","confirmed":true}),
+    )
+    .unwrap();
+    assert!(!evidence(&mut r).contains("sleep hours 6 to 5"));
+}
+
+#[test]
 fn archived_reviews_survive_rollover_without_caching_private_totals() {
     let mut r = repo();
     r.today = "2028-03-01".parse().unwrap();
