@@ -1024,17 +1024,8 @@ pub fn WellnessCompanion() -> impl IntoView {
                         2.0 / anim_speed.get().parse::<f32>().unwrap_or(1.0).clamp(0.4, 2.5),
                         anim_scale.get().parse::<f32>().unwrap_or(1.0).clamp(0.75, 1.5),
                     );
-                    if let Some(raw) = custom_path.get() {
-                        let mut parts = raw.split('|');
-                        let p1 = parts.next().unwrap_or("-70vw,0vh");
-                        let p2 = parts.next().unwrap_or("-28vw,-12vh");
-                        let mut c1 = p1.split(',');
-                        let mut c2 = p2.split(',');
-                        let x1 = c1.next().unwrap_or("-70vw");
-                        let y1 = c1.next().unwrap_or("0vh");
-                        let x2 = c2.next().unwrap_or("-28vw");
-                        let y2 = c2.next().unwrap_or("-12vh");
-                        css.push_str(&format!("--yc-path-x1:{x1};--yc-path-y1:{y1};--yc-path-x2:{x2};--yc-path-y2:{y2};"));
+                    if let Some([(sx,sy),(mx,my)]) = custom_path.get().as_deref().and_then(crate::auto_rig::path_points) {
+                        css.push_str(&format!("--yc-path-x1:{}vw;--yc-path-y1:{}vh;--yc-path-x2:{}vw;--yc-path-y2:{}vh;",sx-88,sy-86,mx-88,my-86));
                     }
                     css
                 }

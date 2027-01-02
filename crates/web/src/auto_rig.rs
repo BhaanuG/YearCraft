@@ -8,6 +8,18 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Stored offsets are relative to the fixed landing point on the 100 × 100 pad.
+pub(crate) fn path_points(raw: &str) -> Option<[(i32, i32); 2]> {
+    fn point(s: &str) -> Option<(i32, i32)> {
+        let (x, y) = s.split_once(',')?;
+        let x = x.strip_suffix("vw")?.parse::<i32>().ok()?.checked_add(88)?;
+        let y = y.strip_suffix("vh")?.parse::<i32>().ok()?.checked_add(86)?;
+        ((0..=100).contains(&x) && (0..=100).contains(&y)).then_some((x, y))
+    }
+    let (a, b) = raw.split_once('|')?;
+    Some([point(a)?, point(b)?])
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RigArchetype {
     Biped,
@@ -777,6 +789,26 @@ pub fn render_rigged_frame(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn path_offsets_restore_only_valid_coordinates() {
+        assert_eq!(
+            path_points("-74vw,-72vh|-30vw,-64vh"),
+            Some([(14, 14), (58, 22)])
+        );
+        assert_eq!(
+            path_points("-6vw,-70vh|4vw,-34vh"),
+            Some([(82, 16), (92, 52)])
+        );
+        for raw in [
+            "0vw,0vh",
+            "0vw,0vh|1vw,2vh;color:red",
+            "2147483647vw,0vh|1vw,2vh",
+            "0vw,0vh|1vw,15vh",
+        ] {
+            assert_eq!(path_points(raw), None);
+        }
+    }
 
     fn draw_rect(mask: &mut [bool], w: usize, x0: usize, y0: usize, x1: usize, y1: usize) {
         for y in y0..y1 {

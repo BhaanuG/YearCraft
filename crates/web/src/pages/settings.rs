@@ -1151,8 +1151,16 @@ pub fn SettingsPage() -> impl IntoView {
                             "Custom".to_string()
                         }
                     });
-                    let path_start = RwSignal::new((12_i32, 78_i32)); // % inside 100x100 pad
-                    let path_mid = RwSignal::new((48_i32, 34_i32));
+                    let default_path = [(12_i32,78_i32),(48_i32,34_i32)];
+                    #[cfg(feature = "hydrate")]
+                    let [start,mid] = crate::companion_store::storage()
+                        .and_then(|s| s.get_item("yc_wellness_custom_path").ok().flatten())
+                        .and_then(|s| crate::auto_rig::path_points(&s))
+                        .unwrap_or(default_path);
+                    #[cfg(not(feature = "hydrate"))]
+                    let [start,mid] = default_path;
+                    let path_start = RwSignal::new(start);
+                    let path_mid = RwSignal::new(mid);
                     let path_step = RwSignal::new(0_u8); // 0 = set start, 1 = set mid curve
                     let just_uploaded = RwSignal::new(false);
                     #[cfg(feature = "hydrate")]
