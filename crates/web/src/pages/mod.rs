@@ -2,18 +2,24 @@
 
 pub mod calendar;
 pub mod content;
+#[cfg(feature = "hydrate")]
+pub(crate) mod draft;
 pub mod finances;
 pub mod focus;
 pub mod goal_detail;
 pub mod goals;
 pub mod health;
 pub mod home;
+mod journal;
+mod ledger;
 pub mod library;
 pub mod monthly_reset;
 pub mod planning;
+pub mod search;
 pub mod settings;
 pub mod signin;
 pub mod signup;
+mod study;
 pub mod today;
 pub mod vision_board;
 pub mod year_in_dots;

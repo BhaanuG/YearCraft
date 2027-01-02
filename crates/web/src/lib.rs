@@ -1,12 +1,16 @@
+#![recursion_limit = "256"]
+
 //ge ! Leptos frontend application (SSR + WASM hydration) for YearCraft.
 
 pub mod api;
+pub mod auto_rig;
 pub mod components;
 pub mod environment;
 pub mod pages;
 
 use components::{
-    AtmosphericBackdrop, AuthGate, AuthModal, Card, PublicHeader, Sidebar, WellnessCompanion,
+    AtmosphericBackdrop, AuthGate, AuthModal, Card, PublicHeader, PwaBanner, Sidebar,
+    WellnessCompanion,
 };
 use leptos::prelude::*;
 use leptos_meta::{provide_meta_context, MetaTags, Stylesheet, Title};
@@ -26,6 +30,7 @@ use yearcraft_shared::{PersonalTargets, UserPreferences};
 
 #[derive(Clone, Copy)]
 pub struct AuthState {
+    pub hidden_modules: RwSignal<Vec<String>>,
     pub user_id: RwSignal<Option<Uuid>>,
     pub display_name: RwSignal<String>,
     pub year_word: RwSignal<String>,
@@ -52,6 +57,7 @@ impl AuthState {
             theme_mode: RwSignal::new("system".to_string()),
             scene_preference: RwSignal::new("auto".to_string()),
             reduced_motion: RwSignal::new(false),
+            hidden_modules: RwSignal::new(Vec::new()),
             targets: RwSignal::new(PersonalTargets::default()),
             auth_checked: RwSignal::new(false),
             auth_modal_open: RwSignal::new(false),
@@ -76,6 +82,7 @@ impl AuthState {
             } else {
                 prefs.scene_preference
             });
+        self.hidden_modules.set(prefs.hidden_home);
         self.reduced_motion.set(prefs.reduced_motion);
         api::apply_theme_to_dom(
             &self.theme_mode.get_untracked(),
@@ -163,12 +170,18 @@ pub fn shell(options: LeptosOptions) -> impl IntoView {
         <html lang="en">
             <head>
                 <meta charset="utf-8"/>
-                <meta name="viewport" content="width=device-width, initial-scale=1"/>
+                <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
                 <meta name="theme-color" content="#2d5a43"/>
+                <meta name="mobile-web-app-capable" content="yes"/>
+                <meta name="apple-mobile-web-app-capable" content="yes"/>
+                <meta name="apple-mobile-web-app-title" content="YearCraft"/>
+                <meta name="apple-mobile-web-app-status-bar-style" content="default"/>
                 <link rel="manifest" href="/manifest.webmanifest"/>
                 <link rel="icon" type="image/svg+xml" href="/favicon.svg"/>
+                <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png"/>
+                <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png"/>
                 <script>
-                    "if('serviceWorker' in navigator){navigator.serviceWorker.register('/sw.js').catch(()=>{});}"
+                    "window.__ycInstallPrompt=null;window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();window.__ycInstallPrompt=e;window.dispatchEvent(new Event('yc-install-ready'));});window.addEventListener('appinstalled',()=>{window.__ycInstallPrompt=null;window.dispatchEvent(new Event('yc-installed'));});if('serviceWorker' in navigator){navigator.serviceWorker.register('/sw.js',{scope:'/'}).then(reg=>{const notify=()=>{if(reg.waiting&&navigator.serviceWorker.controller){window.__ycSwWaiting=reg.waiting;window.dispatchEvent(new Event('yc-sw-update'));}};notify();reg.addEventListener('updatefound',()=>{const nw=reg.installing;if(nw)nw.addEventListener('statechange',()=>{if(nw.state==='installed')notify();});});}).catch(()=>{});}"
                 </script>
                 <AutoReload options=options.clone() />
                 <HydrationScripts options/>
@@ -188,6 +201,8 @@ pub fn App() -> impl IntoView {
     Effect::new(move |previous: Option<Option<Uuid>>| {
         let current = auth.user_id.get();
         if previous.flatten().is_some() && previous.flatten() != current {
+            #[cfg(feature = "hydrate")]
+            pages::draft::clear();
             pages::focus::clear_timer()
         }
         current
@@ -357,6 +372,7 @@ pub fn App() -> impl IntoView {
             </div>
             <AuthModal/>
             <WellnessCompanion/>
+            <PwaBanner/>
         </Router>
     }
 }

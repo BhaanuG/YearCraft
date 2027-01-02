@@ -8,7 +8,7 @@ pub async fn rank(
     id: Uuid,
     mut items: Vec<Recommendation>,
 ) -> Result<Vec<Recommendation>, Error> {
-    let stats=sqlx::query_as::<_,(String,i64,i64,i64,i64)>("SELECT i.category,
+    let stats=sqlx::query_as::<_,(String,bool,i64,i64,i64,i64)>("SELECT i.category,i.decided_at>=now()-interval '30 days',
  count(*) FILTER(WHERE i.status IN ('accepted','modified')),count(*) FILTER(WHERE i.status='dismissed'),
  count(*) FILTER(WHERE i.status='snoozed'),count(*) FILTER(WHERE t.completed OR m.completed)
  FROM insights i LEFT JOIN planning_preferences p ON p.user_id=i.user_id
@@ -16,24 +16,29 @@ pub async fn rank(
  LEFT JOIN goal_milestones m ON m.user_id=$1 AND i.operation='milestone' AND m.id=i.result_id
  WHERE i.user_id=$1 AND coalesce(p.adaptive,true) AND i.undone_at IS NULL AND i.decided_at>greatest(now()-interval '90 days',p.reset_at)
  AND NOT EXISTS(SELECT FROM intelligence_prefs WHERE user_id=$1 AND (NOT enabled OR (i.operation='task' AND NOT scheduling_enabled)))
- GROUP BY i.category").bind(id).fetch_all(pool).await?;
+ AND i.decided_at<=now() GROUP BY i.category,2").bind(id).fetch_all(pool).await?;
     let score = |r: &Recommendation| {
-        stats
+        let groups = stats
             .iter()
-            .find(|s| {
+            .filter(|s| {
                 serde_json::to_value(r.category)
                     .ok()
                     .and_then(|v| v.as_str().map(str::to_owned))
                     .as_ref()
                     == Some(&s.0)
             })
-            .map_or(0, |s| weight(s.1, s.2, s.3, s.4))
+            .fold([0i64; 8], |mut groups, s| {
+                let start = if s.1 { 0 } else { 4 };
+                groups[start..start + 4].copy_from_slice(&[s.2, s.3, s.4, s.5]);
+                groups
+            });
+        recent_weight(groups)
     };
     items.sort_by_key(|r| std::cmp::Reverse((r.urgency, score(r))));
     for r in &mut items {
         let n = score(r);
         if n != 0 {
-            r.assumptions.push_str(&format!(" Within this priority, your 90-day category feedback weight is {n:+} (range −5 to +5)."))
+            r.assumptions.push_str(&format!(" Within this priority, your 90-day category feedback (extra weight for 3+ decisions in the last 30 days, completion does not prove impact) is {n:+} (range −5 to +5)."))
         }
     }
     Ok(items)
@@ -82,7 +87,7 @@ pub async fn patterns(
 }
 pub async fn day(pool: &PgPool, id: Uuid) -> Result<DayPlan, Error> {
     let prefs = yearcraft_db::get_intelligence_prefs(pool, id).await?;
-    let (today,zone,hour)=sqlx::query_as::<_,(NaiveDate,String,i32)>("SELECT (now() AT TIME ZONE zone)::date,zone,extract(hour FROM now() AT TIME ZONE zone)::int FROM (SELECT coalesce(e.timezone,p.timezone,'UTC') zone FROM user_preferences p LEFT JOIN user_environment_prefs e USING(user_id) WHERE user_id=$1) z").bind(id).fetch_one(pool).await?;
+    let (today,zone,hour,local_time)=sqlx::query_as::<_,(NaiveDate,String,i32,chrono::NaiveTime)>("SELECT (now() AT TIME ZONE zone)::date,zone,extract(hour FROM now() AT TIME ZONE zone)::int,(now() AT TIME ZONE zone)::time FROM (SELECT coalesce(e.timezone,p.timezone,'UTC') zone FROM user_preferences p LEFT JOIN user_environment_prefs e USING(user_id) WHERE user_id=$1) z").bind(id).fetch_one(pool).await?;
     let options = sqlx::query_scalar::<_, sqlx::types::Json<Options>>(
         "SELECT to_jsonb(p) FROM planning_preferences p WHERE user_id=$1",
     )
@@ -120,6 +125,7 @@ pub async fn day(pool: &PgPool, id: Uuid) -> Result<DayPlan, Error> {
     if !prefs.enabled {
         return Ok(d);
     }
+    let mut opening = None;
     if prefs.scheduling_enabled {
         let tasks=sqlx::query_scalar::<_,String>("SELECT title||coalesce(' · due '||due_date,'') FROM tasks WHERE user_id=$1 AND NOT completed ORDER BY due_date<=$2 DESC NULLS LAST,priority DESC,due_date LIMIT 2").bind(id).bind(today).fetch_all(pool).await?;
         let event=sqlx::query_scalar::<_,String>("SELECT title||coalesce(' · '||to_char(start_time,'HH24:MI'),' · all day') FROM calendar_events WHERE user_id=$1 AND event_date=$2 AND (all_day OR end_time IS NULL OR end_time>=(now() AT TIME ZONE $3)::time OR end_time<=start_time) ORDER BY start_time NULLS FIRST LIMIT 1").bind(id).bind(today).bind(&zone).fetch_optional(pool).await?;
@@ -128,9 +134,10 @@ pub async fn day(pool: &PgPool, id: Uuid) -> Result<DayPlan, Error> {
         }
         d.brief
             .extend(tasks.into_iter().map(|t| format!("Priority · {t}")));
-        if let Some((a, b)) = crate::schedule::room(pool, id, today).await? {
-            d.today_free = Some(a);
-            d.week_free = Some(b);
+        if let Some(room) = crate::schedule::room(pool, id, today).await? {
+            d.today_free = Some(room.today);
+            d.week_free = Some(room.week);
+            opening = room.opening;
         }
         let effort=sqlx::query_as::<_,(Option<String>,Option<String>,Option<i64>)>("SELECT coalesce(p.name,g.project),g.title,CASE WHEN coalesce(t.estimate_minutes,h.duration)>coalesce(f.mins,0) THEN coalesce(t.estimate_minutes,h.duration)-coalesce(f.mins,0) END
  FROM tasks t LEFT JOIN comparable_minutes($1) h ON h.label=lower(trim(t.title)) LEFT JOIN projects p ON p.user_id=$1 AND p.id=t.project_id LEFT JOIN goals g ON g.user_id=$1 AND g.id=t.goal_id AND $2
@@ -222,13 +229,41 @@ pub async fn day(pool: &PgPool, id: Uuid) -> Result<DayPlan, Error> {
         if let Some(h) = yearcraft_db::list_habits(pool, id, today)
             .await?
             .into_iter()
-            .find(|h| {
-                h.active
-                    && !h.completed_today
-                    && h.week_dots.iter().filter(|x| **x).count() < h.target_per_week as usize
+            .filter(|h| {
+                h.active && h.needs_checkin() && h.prompt_at.is_none_or(|t| t <= local_time)
             })
+            .min_by_key(|h| (h.prompt_at.is_none(), h.prompt_at))
         {
-            d.brief.push(format!("Optional habit · {}", h.name))
+            let mut prompt = format!("Optional habit · {}", h.name);
+            if let Some(time) = h.prompt_at {
+                prompt.push_str(&format!(" · from {}", time.format("%H:%M")));
+            }
+            if let Some(target) = h.recorded_target.or(h.quantity_target) {
+                let unit = h
+                    .recorded_unit
+                    .as_ref()
+                    .or(h.unit.as_ref())
+                    .map(String::as_str)
+                    .unwrap_or_default();
+                prompt.push_str(&format!(
+                    " · {} of {target} {unit}",
+                    h.quantity.unwrap_or(0)
+                ));
+            }
+            if let Some((start, end)) = opening {
+                let until = if end.date() == today {
+                    end.format("%H:%M").to_string()
+                } else {
+                    "midnight".to_string()
+                };
+                prompt.push_str(&format!(
+                    " · Next calendar gap {}–{until} within working hours",
+                    start.format("%H:%M")
+                ));
+            } else if d.today_free == Some(0) {
+                prompt.push_str(" · No gap left in working hours. Another day is fine.")
+            }
+            d.brief.push(prompt)
         }
     }
     d.notices=sqlx::query_scalar::<_,sqlx::types::Json<Notice>>("SELECT jsonb_build_object('id',n.id,'title',coalesce(i.payload->>'title',replace(n.topic,':',' · ')),'date',(n.created_at AT TIME ZONE $2)::date,'read',read_at IS NOT NULL,'waiting',remind_at>now(),'active',n.insight_id IS NULL OR (i.current_version AND i.valid_until>now() AND (i.status IN ('new','active','viewed') OR i.snooze_until<=now()) IS TRUE)) FROM planning_notices n LEFT JOIN insights i ON i.user_id=$1 AND i.id=n.insight_id WHERE n.user_id=$1 ORDER BY n.created_at DESC LIMIT 100").bind(id).bind(zone).fetch_all(pool).await?.into_iter().map(|v|v.0).collect();
@@ -237,6 +272,10 @@ pub async fn day(pool: &PgPool, id: Uuid) -> Result<DayPlan, Error> {
  LEFT JOIN goal_milestones m ON m.user_id=$1 AND m.id=i.result_id AND i.operation='milestone' AND $3
  LEFT JOIN goals g ON g.user_id=$1 AND g.id=coalesce(t.goal_id,m.goal_id) AND $3
  WHERE i.user_id=$1 AND executed_at IS NOT NULL AND (operation<>'task' OR $2) ORDER BY executed_at DESC LIMIT 10").bind(id).bind(prefs.scheduling_enabled).bind(prefs.goals_enabled).fetch_all(pool).await?;
+    if prefs.scheduling_enabled {
+        let summary = sqlx::query_scalar::<_,String>("SELECT format('Recorded focus only (180 days, %s completed estimates). Mean absolute error %s min vs %s using latest completion. RMSE %s min. Signed bias %s min (positive means overestimate). Unrecorded work is unknown.',count(*),round(avg(abs(predicted-observed)),1),round(avg(abs(last_minutes-observed)),1),round(sqrt(avg(power((predicted-observed)::numeric,2))),1),round(avg(predicted-observed),1)) FROM effort_results WHERE user_id=$1 HAVING count(*)>=3").bind(id).fetch_optional(pool).await?;
+        d.outcomes.extend(summary);
+    }
     Ok(d)
 }
 pub async fn change(pool: &PgPool, id: Uuid, action: PlanChange) -> Result<(), Error> {

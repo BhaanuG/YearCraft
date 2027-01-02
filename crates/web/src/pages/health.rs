@@ -38,7 +38,7 @@ fn ActivityRing(percent: Signal<u8>, color: &'static str, label: Signal<String>)
 pub fn HealthPage() -> impl IntoView {
     let auth = expect_context::<AuthState>();
     let today = today_naive();
-    let (sleep_hrs, set_sleep_hrs) = signal("7.5".to_string());
+    let (sleep_hrs, set_sleep_hrs) = signal(String::new());
     let (sleep_quality, set_sleep_quality) = signal(4i16);
     let (water, set_water) = signal(0i16);
     let (steps, set_steps) = signal(0i32);
@@ -49,7 +49,14 @@ pub fn HealthPage() -> impl IntoView {
     let (meal_type, set_meal_type) = signal("Breakfast".to_string());
     let (meals, set_meals) = signal(Vec::<MealItem>::new());
 
+    let refresh = RwSignal::new(0u32);
     Effect::new(move |_| {
+        refresh.track();
+        set_sleep_hrs.set(String::new());
+        set_water.set(0);
+        set_steps.set(0);
+        set_meals.set(Vec::new());
+        set_workouts.set(Vec::new());
         if auth.user_id.get().is_some() {
             api::spawn(async move {
                 if let Ok(Some(h)) =
@@ -86,7 +93,7 @@ pub fn HealthPage() -> impl IntoView {
                 logged_on: today,
                 water_glasses: w.clamp(0, 30),
                 sleep_hours: parsed,
-                sleep_quality: Some(sq.clamp(1, 5)),
+                sleep_quality: parsed.map(|_| sq.clamp(1, 5)),
                 steps: s.max(0),
                 notes: None,
             };
@@ -130,6 +137,7 @@ pub fn HealthPage() -> impl IntoView {
         });
     };
 
+    let feedback = RwSignal::new(String::new());
     let add_meal = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         if auth.user_id.get().is_none() {
@@ -177,7 +185,7 @@ pub fn HealthPage() -> impl IntoView {
                     <p class="yc-subtle">{move || format!("Daily goal: {} glasses", auth.targets.get().water_target_glasses)}</p>
                     <div class="yc-row yc-mt-1">
                         <button type="button" class="yc-btn yc-btn-sm yc-btn-primary" on:click=move |_| { let max_g = auth.targets.get_untracked().water_target_glasses.max(1); let v = (water.get() + 1).min(max_g); set_water.set(v); persist(v, steps.get(), sleep_hrs.get(), sleep_quality.get()); }>"+1"</button>
-                        <button type="button" class="yc-btn yc-btn-sm" on:click=move |_| { set_water.set(0); persist(0, steps.get(), sleep_hrs.get(), sleep_quality.get()); }>"Reset"</button>
+                        <button type="button" aria-label="Reset water" class="yc-btn yc-btn-sm" on:click=move |_| { set_water.set(0); persist(0, steps.get(), sleep_hrs.get(), sleep_quality.get()); }>"Reset"</button>
                     </div>
                 </div>
             </Card>
@@ -189,7 +197,7 @@ pub fn HealthPage() -> impl IntoView {
                     <p class="yc-subtle yc-num">{move || format!("{} / {} steps", steps.get(), auth.targets.get().steps_target)}</p>
                     <div class="yc-row yc-mt-1">
                         <button type="button" class="yc-btn yc-btn-sm yc-btn-primary" on:click=move |_| { let s = steps.get() + 1000; set_steps.set(s); persist(water.get(), s, sleep_hrs.get(), sleep_quality.get()); }>"+1k"</button>
-                        <button type="button" class="yc-btn yc-btn-sm" on:click=move |_| { set_steps.set(0); persist(water.get(), 0, sleep_hrs.get(), sleep_quality.get()); }>"Reset"</button>
+                        <button type="button" aria-label="Reset steps" class="yc-btn yc-btn-sm" on:click=move |_| { set_steps.set(0); persist(water.get(), 0, sleep_hrs.get(), sleep_quality.get()); }>"Reset"</button>
                     </div>
                 </div>
             </Card>
@@ -205,7 +213,7 @@ pub fn HealthPage() -> impl IntoView {
                             persist(water.get(), steps.get(), sleep_hrs.get(), sleep_quality.get());
                         }
                     >
-                        <input type="text" class="yc-input" style="width:68px;padding:4px 8px" prop:value=sleep_hrs on:input=move |ev| set_sleep_hrs.set(event_target_value(&ev))/>
+                        <input aria-label="Sleep hours" type="number" min="0" max="24" step="0.01" required class="yc-input" style="width:68px;padding:4px 8px" prop:value=sleep_hrs on:input=move |ev| set_sleep_hrs.set(event_target_value(&ev))/>
                         <button type="submit" class="yc-btn yc-btn-sm">"Save"</button>
                     </form>
                 </div>
@@ -234,12 +242,12 @@ pub fn HealthPage() -> impl IntoView {
                             <span>{w.workout_type.clone()}</span>
                             <div class="yc-row">
                                 <span class="yc-badge yc-num">{format!("{} min", w.duration_minutes)}</span>
-                                <button type="button" class="yc-icon-btn" on:click=move |_| {
+                                <button type="button" class="yc-icon-btn" aria-label=format!("Delete {} workout",w.workout_type) on:click=move |_| {
                                     let wid = w.id;
                                     api::spawn(async move {
                                         if api::send_empty("DELETE", &format!("/api/workouts/{wid}")).await.is_ok() {
                                             set_workouts.update(|l| l.retain(|x| x.id != wid));
-                                        }
+                                        }else{auth.show_toast("Could not remove workout. Retry when connected.");}
                                     });
                                 }>"×"</button>
                             </div>
@@ -249,41 +257,45 @@ pub fn HealthPage() -> impl IntoView {
             </Card>
 
             <Card>
-                <h2>"Meals & Groceries"</h2>
+                <h2>"Meals & Groceries"</h2><p role="status">{feedback}</p>
                 <form class="yc-inline-form yc-mt-2" on:submit=add_meal>
-                    <select class="yc-select" on:change=move |ev| set_meal_type.set(event_target_value(&ev))>
+                    <select aria-label="Meal category" class="yc-select" on:change=move |ev| set_meal_type.set(event_target_value(&ev))>
                         <option>"Breakfast"</option>
                         <option>"Lunch"</option>
                         <option>"Dinner"</option>
                         <option>"Snack"</option>
                         <option>"Grocery"</option>
                     </select>
-                    <input type="text" class="yc-input" placeholder="Add meal or item..." prop:value=meal_input on:input=move |ev| set_meal_input.set(event_target_value(&ev))/>
+                    <input type="text" class="yc-input" aria-label="Meal or grocery item" required maxlength="240" placeholder="Add meal or item..." prop:value=meal_input on:input=move |ev| set_meal_input.set(event_target_value(&ev))/>
                     <button type="submit" class="yc-btn yc-btn-primary yc-btn-sm">"Add"</button>
                 </form>
                 <ul class="yc-list yc-mt-2">
                     <For each=move || meals.get() key=|m| (m.id, m.checked) let:item>
                         <li class="yc-task-row">
                             <label class="yc-check-label">
-                                <input type="checkbox" class="yc-checkbox" prop:checked=item.checked on:change=move |_| {
+                                <input type="checkbox" class="yc-checkbox" prop:checked=item.checked on:click=move |ev| {
+                                    ev.prevent_default();
+                                    feedback.set("Saving…".into());
                                     let mid = item.id;
                                     let next = !item.checked;
                                     api::spawn(async move {
                                         if api::send_json::<_, serde_json::Value>("PATCH", &format!("/api/meals/{mid}"), &CheckedBody { checked: next }).await.is_ok() {
                                             set_meals.update(|l| { if let Some(m) = l.iter_mut().find(|x| x.id == mid) { m.checked = next; } });
-                                        }
+                                            feedback.set("Meal updated.".into());
+                                        }else{feedback.set("Meal update failed. Check your connection and retry.".into());}
                                     });
                                 }/>
                                 <span class=if item.checked { "yc-done" } else { "" }>{item.description.clone()}</span>
                             </label>
                             <div class="yc-row">
                                 <span class="yc-badge">{item.meal_type.clone()}</span>
-                                <button type="button" class="yc-icon-btn" on:click=move |_| {
+                                <button type="button" class="yc-icon-btn" aria-label=format!("Delete {}",item.description) on:click=move |_| {
                                     let mid = item.id;
                                     api::spawn(async move {
                                         if api::send_empty("DELETE", &format!("/api/meals/{mid}")).await.is_ok() {
                                             set_meals.update(|l| l.retain(|x| x.id != mid));
-                                        }
+                                            feedback.set("Meal removed.".into());
+                                        }else{feedback.set("Could not remove meal. Retry when connected.".into());}
                                     });
                                 }>"×"</button>
                             </div>
@@ -293,6 +305,7 @@ pub fn HealthPage() -> impl IntoView {
             </Card>
         </div>
 
+        <WellnessPrivacy refresh/>
         <Card>
             <div class="yc-card-head">
                 <div>
@@ -447,4 +460,53 @@ pub fn HealthPage() -> impl IntoView {
             </p>
         </Card>
     }
+}
+
+#[component]
+fn WellnessPrivacy(refresh: RwSignal<u32>) -> impl IntoView {
+    let auth = expect_context::<AuthState>();
+    let category = RwSignal::new("Sleep".to_string());
+    let start = RwSignal::new(String::new());
+    let end = RwSignal::new(String::new());
+    let confirmed = RwSignal::new(false);
+    let busy = RwSignal::new(false);
+    let status = RwSignal::new(String::new());
+    let reset = move |_| {
+        confirmed.set(false);
+        status.set(String::new())
+    };
+    let submit = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        if busy.get_untracked() || !confirmed.get_untracked() {
+            return;
+        }
+        if start.get_untracked() > end.get_untracked() {
+            status.set("Choose an end date on or after the start.".into());
+            return;
+        }
+        let body = serde_json::json!({"owner":auth.user_id.get_untracked(),"start":start.get_untracked(),"end":end.get_untracked(),"category":category.get_untracked(),"confirmed":true});
+        busy.set(true);
+        confirmed.set(false);
+        status.set("Deleting…".into());
+        api::spawn(async move {
+            match api::send_json::<_, u64>("POST", "/api/wellness/erase", &body).await {
+                Ok(n) => {
+                    status.set(format!("Records affected: {n}."));
+                    refresh.update(|v| *v += 1);
+                }
+                Err(e) => status.set(e),
+            }
+            busy.set(false);
+        });
+    };
+    view! {<Card><details><summary>"Delete wellness history"</summary>
+    <form on:submit=submit style="background:var(--yc-surface);color:var(--yc-ink);padding:1rem"><fieldset disabled=busy><legend style="color:var(--yc-ink)">"Choose one category and an inclusive date range"</legend>
+    <label class="yc-field" style="color:var(--yc-ink)">"History category"<select class="yc-select" bind:value=category on:change=reset>
+    {["Sleep","Daily health","Mood","Workouts","Meals","Reminder history"].into_iter().map(|s|view!{<option>{s}</option>}).collect_view()}</select></label>
+    <label class="yc-field" style="color:var(--yc-ink)">"Delete from"<input required class="yc-input" type="date" bind:value=start on:change=reset/></label>
+    <label class="yc-field" style="color:var(--yc-ink)">"Delete through"<input required class="yc-input" type="date" bind:value=end on:change=reset/></label>
+    <p style="color:var(--yc-ink)">"Daily health includes sleep, water, steps and health notes. Sleep alone keeps the other fields. Either clears wellness insights and their feedback, linked notices and affected sleep summaries. Reflections stay private and unchanged."</p>
+    <label><input type="checkbox" bind:checked=confirmed required/>{move ||format!(" Permanently erase {} from {} through {}. This cannot be undone.",category.get(),start.get(),end.get())}</label>
+    <button type="submit" class="yc-btn" disabled=move ||!confirmed.get()>"Confirm deletion"</button></fieldset>
+    <p role="status">{status}</p></form></details></Card>}
 }

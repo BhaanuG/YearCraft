@@ -1,5 +1,15 @@
 # YearCraft — Deployment Guide
 
+## P4 staging and rollback
+
+Use render.staging.yaml only with an isolated staging project. Review the free plan and confirm the selected branch and exact commit before provisioning. Set APP_URL to the assigned HTTPS origin with no path or trailing slash. DATABASE_URL and DATABASE_URL_UNPOOLED must refer to the same isolated database, with separate runtime and migration roles. No real user data or production identity provider keys belong here. Keep automatic deploys off. Require access controls at the edge before external testers use this service. Validate the provider-assigned PORT, /readyz, JS and WASM responses and secure cookie flags. CI exercises staging mode on loopback and does not certify external TLS or provider configuration.
+
+Use a separate PostgreSQL 16 database and secrets for each environment. Never point staging at production. Set APP_ENV=staging or production, APP_URL to the canonical HTTPS origin without a trailing slash, and omit CORS_ALLOWED_ORIGINS unless additional trusted HTTPS origins are required. Terminate TLS at the trusted proxy. Secure cookies are forced in these modes. Use host-managed database secrets and keep access logs free of query strings, tokens and personal records.
+
+Before upgrading, take a custom-format pg_dump in an encrypted restricted environment. Restore with pg_restore --exit-on-error into a fresh isolated database. Compare migration versions, per-account row counts, ledger sums, ownership and representative relationships before accepting the backup. Never use --clean on a live database. CI exercises this pipeline on disposable fixtures only.
+
+Build the pinned candidate and WASM together. Start one staging instance, check /healthz for process liveness and /readyz for database access (204 ready, 503 unavailable). Exercise sign-in, private reads, export and deletion with synthetic accounts. Test restarts and database interruptions before rollout. Monitor status counts, latency, connection saturation and oldest due job without identifying records. Roll back to the previous matched binary and assets only after testing schema compatibility. Otherwise stop writes, restore separately, reconcile subsequent writes and obtain approval before switching traffic.
+
 ## 1. Hosting Evaluation (Rust + Axum + Leptos SSR)
 
 Because YearCraft runs a persistent **Axum + Leptos SSR** binary with **PostgreSQL**, serverless-only platforms (standard Vercel static/Node functions) cannot host the complete server without major architectural changes.

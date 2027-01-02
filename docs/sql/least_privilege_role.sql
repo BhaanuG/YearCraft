@@ -10,11 +10,14 @@ GRANT CONNECT ON DATABASE neondb TO yearcraft_app;
 GRANT USAGE ON SCHEMA public TO yearcraft_app;
 REVOKE CREATE ON SCHEMA public FROM yearcraft_app;
 
--- Grant strictly DML permissions on application tables (no DROP/ALTER/TRUNCATE).
+-- Grant strictly DML permissions on application tables and sequences (no DROP/ALTER/TRUNCATE).
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO yearcraft_app;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO yearcraft_app;
 REVOKE ALL PRIVILEGES ON TABLE _sqlx_migrations FROM yearcraft_app;
 GRANT SELECT ON TABLE _sqlx_migrations TO yearcraft_app;
 
--- Ensure future tables created by migrations inherit least-privilege access.
+-- Ensure future tables and sequences created by migrations inherit least-privilege access.
 ALTER DEFAULT PRIVILEGES IN SCHEMA public
     GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO yearcraft_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+    GRANT USAGE, SELECT ON SEQUENCES TO yearcraft_app;

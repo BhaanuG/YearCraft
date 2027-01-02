@@ -212,7 +212,7 @@ pub async fn get_preferences(
         r#"
         SELECT user_id, display_name, year_word, primary_color, secondary_color,
                theme_mode, scene_preference, reduced_motion, timezone,
-               onboarding_completed, notifications_enabled
+               onboarding_completed, notifications_enabled, hidden_home
         FROM user_preferences
         WHERE user_id = $1
         "#,
@@ -231,6 +231,7 @@ pub async fn get_preferences(
         scene_preference: r.get("scene_preference"),
         reduced_motion: r.get("reduced_motion"),
         timezone: r.get("timezone"),
+        hidden_home: r.get("hidden_home"),
         onboarding_completed: r.get("onboarding_completed"),
         notifications_enabled: r.get("notifications_enabled"),
     }))
@@ -247,7 +248,10 @@ pub async fn list_tasks(
             sqlx::query(
                 r#"
                 SELECT id, user_id, title, notes, completed, priority, due_date,
-                       completed_at, sort_order, created_at
+                       completed_at, sort_order, created_at, recurrence, parent_id, category, tags,
+                (SELECT coalesce(sum(f.actual_minutes),0)::bigint FROM focus_sessions f
+                 WHERE f.user_id=$1 AND f.task_id=tasks.id AND f.mode<>'break' AND f.actual_minutes>0
+                   AND f.ended_at BETWEEN f.started_at AND now()) AS focus_minutes
                 FROM tasks
                 WHERE user_id = $1 AND due_date = $2
                 ORDER BY completed ASC, sort_order ASC, created_at DESC
@@ -262,7 +266,10 @@ pub async fn list_tasks(
             sqlx::query(
                 r#"
                 SELECT id, user_id, title, notes, completed, priority, due_date,
-                       completed_at, sort_order, created_at
+                       completed_at, sort_order, created_at, recurrence, parent_id, category, tags,
+                (SELECT coalesce(sum(f.actual_minutes),0)::bigint FROM focus_sessions f
+                 WHERE f.user_id=$1 AND f.task_id=tasks.id AND f.mode<>'break' AND f.actual_minutes>0
+                   AND f.ended_at BETWEEN f.started_at AND now()) AS focus_minutes
                 FROM tasks
                 WHERE user_id = $1
                 ORDER BY completed ASC, due_date ASC NULLS LAST, created_at DESC
@@ -285,6 +292,11 @@ pub async fn list_tasks(
             priority: r.get("priority"),
             due_date: r.get("due_date"),
             completed_at: r.get("completed_at"),
+            recurrence: r.get("recurrence"),
+            parent_id: r.get("parent_id"),
+            category: r.get("category"),
+            tags: r.get("tags"),
+            focus_minutes: r.get("focus_minutes"),
             sort_order: r.get("sort_order"),
             created_at: r.get("created_at"),
         })
@@ -294,6 +306,7 @@ pub async fn list_tasks(
 /// Create a task strictly owned by `user_id`.
 pub async fn create_task(
     pool: &PgPool,
+    recurrence: Option<&str>,
     user_id: Uuid,
     title: &str,
     notes: Option<&str>,
@@ -302,10 +315,10 @@ pub async fn create_task(
 ) -> Result<TaskItem, sqlx::Error> {
     let r = sqlx::query(
         r#"
-        INSERT INTO tasks (user_id, title, notes, priority, due_date)
-        VALUES ($1, $2, $3, $4, $5)
+        INSERT INTO tasks (user_id, title, notes, priority, due_date, recurrence)
+        VALUES ($1, $2, $3, $4, $5, $6)
         RETURNING id, user_id, title, notes, completed, priority, due_date,
-                  completed_at, sort_order, created_at
+                  completed_at, sort_order, created_at, recurrence, parent_id, category, tags, 0::bigint AS focus_minutes
         "#,
     )
     .bind(user_id)
@@ -313,6 +326,7 @@ pub async fn create_task(
     .bind(notes)
     .bind(priority.clamp(0, 2))
     .bind(due_date)
+    .bind(recurrence)
     .fetch_one(pool)
     .await?;
 
@@ -325,6 +339,11 @@ pub async fn create_task(
         priority: r.get("priority"),
         due_date: r.get("due_date"),
         completed_at: r.get("completed_at"),
+        recurrence: r.get("recurrence"),
+        parent_id: r.get("parent_id"),
+        category: r.get("category"),
+        tags: r.get("tags"),
+        focus_minutes: r.get("focus_minutes"),
         sort_order: r.get("sort_order"),
         created_at: r.get("created_at"),
     })
@@ -353,7 +372,7 @@ pub async fn upsert_mood(
         INSERT INTO daily_moods (user_id, logged_on, mood, note)
         VALUES ($1, $2, $3, $4)
         ON CONFLICT (user_id, logged_on)
-        DO UPDATE SET mood = EXCLUDED.mood, note = EXCLUDED.note, updated_at = NOW()
+        DO UPDATE SET mood = EXCLUDED.mood, note = COALESCE(EXCLUDED.note, daily_moods.note), updated_at = NOW()
         RETURNING id, user_id, logged_on, mood, note
         "#,
     )
@@ -381,13 +400,17 @@ pub async fn upsert_journal(
     entry_date: NaiveDate,
     title: &str,
     content: &str,
+    previous: Option<DateTime<Utc>>,
 ) -> Result<JournalEntry, sqlx::Error> {
     let r = sqlx::query(
         r#"
-        INSERT INTO journal_entries (user_id, entry_date, title, content)
-        VALUES ($1, $2, $3, $4)
+        INSERT INTO journal_entries AS j (user_id, entry_date, title, content)
+        SELECT $1,$2,$3,$4 WHERE $5::timestamptz IS NULL OR EXISTS (
+            SELECT FROM journal_entries WHERE user_id=$1 AND entry_date=$2 AND updated_at=$5)
         ON CONFLICT (user_id, entry_date)
-        DO UPDATE SET title = EXCLUDED.title, content = EXCLUDED.content, updated_at = NOW()
+        DO UPDATE SET title = EXCLUDED.title, content = EXCLUDED.content,
+            updated_at = greatest(clock_timestamp(),j.updated_at + interval '1 microsecond')
+        WHERE j.updated_at=$5
         RETURNING id, user_id, entry_date, title, content, updated_at
         "#,
     )
@@ -395,6 +418,7 @@ pub async fn upsert_journal(
     .bind(entry_date)
     .bind(title)
     .bind(content)
+    .bind(previous)
     .fetch_one(pool)
     .await?;
 
@@ -425,7 +449,7 @@ pub async fn list_goals(pool: &PgPool, user_id: Uuid) -> Result<Vec<GoalItem>, s
 
     let milestone_rows = sqlx::query(
         r#"
-        SELECT id, goal_id, title, completed, sort_order
+        SELECT id, goal_id, title, completed, sort_order, completed_at
         FROM goal_milestones
         WHERE user_id = $1
         ORDER BY sort_order ASC, created_at ASC
@@ -438,6 +462,7 @@ pub async fn list_goals(pool: &PgPool, user_id: Uuid) -> Result<Vec<GoalItem>, s
     let mut milestones: Vec<GoalMilestone> = milestone_rows
         .into_iter()
         .map(|m| GoalMilestone {
+            completed_at: m.get("completed_at"),
             id: m.get("id"),
             goal_id: m.get("goal_id"),
             title: m.get("title"),
@@ -659,33 +684,14 @@ pub async fn toggle_habit_log(
     habit_id: Uuid,
     logged_on: NaiveDate,
     completed: bool,
+    skipped: bool,
 ) -> Result<bool, sqlx::Error> {
-    // Enforce ownership on the parent habit before inserting/updating the log.
-    let owns = sqlx::query("SELECT 1 FROM habits WHERE id = $1 AND user_id = $2")
-        .bind(habit_id)
-        .bind(user_id)
-        .fetch_optional(pool)
-        .await?
-        .is_some();
-    if !owns {
-        return Ok(false);
-    }
-
-    sqlx::query(
-        r#"
-        INSERT INTO habit_logs (user_id, habit_id, logged_on, completed)
-        VALUES ($1, $2, $3, $4)
-        ON CONFLICT (habit_id, logged_on)
-        DO UPDATE SET completed = EXCLUDED.completed
-        "#,
-    )
-    .bind(user_id)
-    .bind(habit_id)
-    .bind(logged_on)
-    .bind(completed)
-    .execute(pool)
-    .await?;
-    Ok(true)
+    let row=sqlx::query("INSERT INTO habit_logs (user_id,habit_id,logged_on,completed,skipped)
+ SELECT $1,$2,$3,$4,$5 FROM habits WHERE user_id=$1 AND id=$2 AND active AND (quantity_target IS NULL OR NOT $4) FOR SHARE
+ ON CONFLICT(habit_id,logged_on) DO UPDATE SET completed=EXCLUDED.completed,skipped=EXCLUDED.skipped
+ WHERE habit_logs.user_id=$1 AND (habit_logs.quantity IS NULL OR habit_logs.quantity<habit_logs.quantity_target AND NOT $4)")
+ .bind(user_id).bind(habit_id).bind(logged_on).bind(completed).bind(skipped).execute(pool).await?;
+    Ok(row.rows_affected() == 1)
 }
 
 /// List mood logs for a calendar year (powers "Year in Dots").
@@ -732,7 +738,7 @@ pub async fn create_calendar_event(
     title: &str,
     event_date: NaiveDate,
     category: &str,
-    times: Option<(chrono::NaiveTime, chrono::NaiveTime)>,
+    times: Option<(chrono::NaiveTime, Option<chrono::NaiveTime>)>,
     weeks: i32,
 ) -> Result<CalendarEvent, sqlx::Error> {
     let r = sqlx::query(
@@ -745,7 +751,7 @@ pub async fn create_calendar_event(
     .bind(user_id)
     .bind(title)
     .bind(event_date)
-    .bind(category).bind(times.map(|t|t.0)).bind(times.map(|t|t.1)).bind(weeks)
+    .bind(category).bind(times.map(|t|t.0)).bind(times.and_then(|t|t.1)).bind(weeks)
     .fetch_one(pool)
     .await?;
     Ok(CalendarEvent {
@@ -1000,7 +1006,7 @@ pub async fn update_preferences(
         WHERE user_id = $1
         RETURNING user_id, display_name, year_word, primary_color, secondary_color,
                   theme_mode, scene_preference, reduced_motion, timezone,
-                  onboarding_completed, notifications_enabled
+                  onboarding_completed, notifications_enabled, hidden_home
         "#,
     )
     .bind(user_id)
@@ -1025,6 +1031,7 @@ pub async fn update_preferences(
         scene_preference: r.get("scene_preference"),
         reduced_motion: r.get("reduced_motion"),
         timezone: r.get("timezone"),
+        hidden_home: r.get("hidden_home"),
         onboarding_completed: r.get("onboarding_completed"),
         notifications_enabled: r.get("notifications_enabled"),
     })
@@ -1045,7 +1052,10 @@ pub async fn update_task_completed(
             updated_at = NOW()
         WHERE id = $1 AND user_id = $2
         RETURNING id, user_id, title, notes, completed, priority, due_date,
-                  completed_at, sort_order, created_at
+                  completed_at, sort_order, created_at, recurrence, parent_id, category, tags,
+                  (SELECT coalesce(sum(f.actual_minutes),0)::bigint FROM focus_sessions f
+                   WHERE f.user_id=$2 AND f.task_id=$1 AND f.mode<>'break' AND f.actual_minutes>0
+                   AND f.ended_at BETWEEN f.started_at AND now()) AS focus_minutes
         "#,
     )
     .bind(task_id)
@@ -1063,6 +1073,11 @@ pub async fn update_task_completed(
         priority: r.get("priority"),
         due_date: r.get("due_date"),
         completed_at: r.get("completed_at"),
+        recurrence: r.get("recurrence"),
+        parent_id: r.get("parent_id"),
+        category: r.get("category"),
+        tags: r.get("tags"),
+        focus_minutes: r.get("focus_minutes"),
         sort_order: r.get("sort_order"),
         created_at: r.get("created_at"),
     }))
@@ -1076,13 +1091,20 @@ pub async fn list_habits(
 ) -> Result<Vec<yearcraft_shared::HabitItem>, sqlx::Error> {
     let rows = sqlx::query(
         r#"
-        SELECT id, user_id, name, icon, color, target_per_week, active, sort_order
-        FROM habits
+        SELECT id, user_id, name, icon, color, target_per_week, active, sort_order,routine,weekdays,prompt_at,quantity_target,unit,stats.quantity,stats.recorded_target,stats.recorded_unit,
+               strpos(weekdays,extract(isodow FROM $2::date)::int::text)>0 AS scheduled,
+               coalesce(stats.rest,false) AS rest,stats.skips,stats.done
+        FROM habits LEFT JOIN LATERAL (
+          SELECT max(quantity) FILTER(WHERE logged_on=$2) quantity,max(l.quantity_target) FILTER(WHERE logged_on=$2) recorded_target,max(l.unit) FILTER(WHERE logged_on=$2) recorded_unit,bool_or(skipped AND logged_on=$2) rest,count(*) FILTER(WHERE skipped) skips,
+                 count(*) FILTER(WHERE completed) done FROM habit_logs l
+          WHERE l.user_id=$1 AND l.habit_id=habits.id AND logged_on BETWEEN $2::date-27 AND $2
+        ) stats ON TRUE
         WHERE user_id = $1 AND active = TRUE
-        ORDER BY sort_order ASC, created_at ASC
+        ORDER BY routine,sort_order ASC, created_at ASC
         "#,
     )
     .bind(user_id)
+    .bind(today)
     .fetch_all(pool)
     .await?;
 
@@ -1134,6 +1156,18 @@ pub async fn list_habits(
                 .collect();
 
             yearcraft_shared::HabitItem {
+                quantity: r.get("quantity"),
+                quantity_target: r.get("quantity_target"),
+                unit: r.get("unit"),
+                recorded_target: r.get("recorded_target"),
+                recorded_unit: r.get("recorded_unit"),
+                prompt_at: r.get("prompt_at"),
+                routine: r.get("routine"),
+                weekdays: r.get("weekdays"),
+                scheduled_today: r.get("scheduled"),
+                skipped_today: r.get("rest"),
+                recent_skips: r.get("skips"),
+                recent_done: r.get("done"),
                 id: hid,
                 user_id: r.get("user_id"),
                 name: r.get("name"),
@@ -1833,7 +1867,7 @@ pub async fn create_goal_milestone(
         r#"
         INSERT INTO goal_milestones (user_id, goal_id, title)
         VALUES ($1, $2, $3)
-        RETURNING id, goal_id, title, completed, sort_order
+        RETURNING id, goal_id, title, completed, sort_order, completed_at
         "#,
     )
     .bind(user_id)
@@ -1842,6 +1876,7 @@ pub async fn create_goal_milestone(
     .fetch_one(pool)
     .await?;
     Ok(Some(GoalMilestone {
+        completed_at: r.get("completed_at"),
         id: r.get("id"),
         goal_id: r.get("goal_id"),
         title: r.get("title"),
@@ -1909,14 +1944,25 @@ pub async fn update_user_locale_prefs(
     currency: &str,
     planning_year: i16,
 ) -> Result<(), sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SELECT currency FROM user_preferences WHERE user_id=$1 FOR UPDATE")
+        .bind(user_id)
+        .fetch_one(&mut *tx)
+        .await?;
     sqlx::query(
-        "UPDATE user_preferences SET currency = $2, planning_year = $3, updated_at = NOW() WHERE user_id = $1",
+        "UPDATE user_preferences SET currency = $2, planning_year = $3, updated_at = NOW() WHERE user_id = $1
+         AND (currency=$2 OR NOT EXISTS (
+            SELECT FROM transactions WHERE user_id=$1 UNION ALL SELECT FROM budgets WHERE user_id=$1
+            UNION ALL SELECT FROM savings_goals WHERE user_id=$1 UNION ALL SELECT FROM cash_accounts WHERE user_id=$1
+            UNION ALL SELECT FROM cash_rules WHERE user_id=$1 UNION ALL SELECT FROM savings_entries WHERE user_id=$1
+         )) RETURNING user_id",
     )
     .bind(user_id)
     .bind(currency)
     .bind(planning_year.clamp(2024, 2035))
-    .execute(pool)
+    .fetch_one(&mut *tx)
     .await?;
+    tx.commit().await?;
     Ok(())
 }
 
@@ -2005,7 +2051,17 @@ pub async fn get_dashboard_snapshot(
     user_id: Uuid,
     today: NaiveDate,
 ) -> Result<yearcraft_shared::DashboardSnapshot, sqlx::Error> {
-    let (tasks, habits, events, goals, txs, health, journal, locale_prefs) = tokio::try_join!(
+    let (
+        tasks,
+        habits,
+        events,
+        goals,
+        txs,
+        health,
+        journal,
+        locale_prefs,
+        (hidden_home, onboarding_completed),
+    ) = tokio::try_join!(
         list_tasks(pool, user_id, None),
         list_habits(pool, user_id, today),
         list_calendar_events(pool, user_id),
@@ -2014,6 +2070,11 @@ pub async fn get_dashboard_snapshot(
         get_health_log(pool, user_id, today),
         get_journal_by_date(pool, user_id, today),
         get_user_locale_prefs(pool, user_id),
+        sqlx::query_as::<_, (Vec<String>, bool)>(
+            "SELECT hidden_home,onboarding_completed FROM user_preferences WHERE user_id=$1"
+        )
+        .bind(user_id)
+        .fetch_one(pool),
     )?;
 
     let open_tasks = tasks.iter().filter(|t| !t.completed).count() as i64;
@@ -2022,7 +2083,10 @@ pub async fn get_dashboard_snapshot(
         .filter(|t| t.completed && t.due_date == Some(today))
         .count() as i64;
 
-    let active_habits = habits.len() as i64;
+    let active_habits = habits
+        .iter()
+        .filter(|h| h.completed_today || h.needs_checkin())
+        .count() as i64;
     let habits_done_today = habits.iter().filter(|h| h.completed_today).count() as i64;
 
     let upcoming_events: Vec<CalendarEvent> = events
@@ -2065,7 +2129,10 @@ pub async fn get_dashboard_snapshot(
         water_today,
         steps_today,
         sleep_hours_today,
-        latest_journal_excerpt,
+        latest_journal_excerpt: latest_journal_excerpt
+            .filter(|_| !hidden_home.iter().any(|name| name == "Journal")),
+        hidden_home,
+        onboarding_completed,
         currency,
         planning_year,
     })

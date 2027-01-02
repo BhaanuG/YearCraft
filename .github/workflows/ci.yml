@@ -11,8 +11,48 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # Full DWARF for the SSR binary exceeds 32-bit debug section offsets.
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
 
 jobs:
+  security:
+    name: Rust advisories and redacted history scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - name: Check locked advisories against enabled dependencies
+        run: |
+          cargo tree --locked --workspace --all-features --target all --prefix none --format '{p}' > "$RUNNER_TEMP/graph"
+          grep -Fq 'sqlx-postgres v' "$RUNNER_TEMP/graph"
+          cargo audit --json > "$RUNNER_TEMP/audit.json" || test "$?" = 1
+          jq -e '.vulnerabilities.list | type=="array"' "$RUNNER_TEMP/audit.json"
+          jq -r '.warnings[][]? | .advisory.id+" "+.package.name' "$RUNNER_TEMP/audit.json"
+          jq -r '.vulnerabilities.list[] | [.advisory.id,.package.name,.package.version] | @tsv' "$RUNNER_TEMP/audit.json" > "$RUNNER_TEMP/findings"
+          fail=0
+          while read -r advisory crate version; do
+            if grep -Fq "$crate v$version" "$RUNNER_TEMP/graph"; then
+              echo "::error::$advisory affects enabled $crate $version"
+              fail=1
+            else
+              echo "::warning::$advisory in lockfile only ($crate $version)"
+            fi
+          done < "$RUNNER_TEMP/findings"
+          exit "$fail"
+      - name: Scan every fetched branch and tag without logging matches
+        if: always()
+        run: |
+          set -o pipefail
+          docker run --rm --network none -v "$PWD:/repo:ro" -w /repo \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo \
+            zricethezav/gitleaks:v8.24.3 git --redact=100 --log-opts="--all --full-history" --no-banner --verbose . 2>&1 |
+            awk '/RuleID:|File:|Commit:|Fingerprint:|commits scanned|leaks found|no leaks found/{print}'
   check:
     name: Format, Clippy & Tests
     runs-on: ubuntu-latest
@@ -31,6 +71,10 @@ jobs:
           components: rustfmt, clippy
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
+      - name: Upgrade populated schema and verify restored copy
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: bash tests/rehearse.sh
       - name: Check formatting
         run: cargo fmt --all -- --check
       - name: Check WASM hydrate target
@@ -43,6 +87,7 @@ jobs:
           DATABASE_URL: postgres://postgres:local_ci@localhost/postgres
         run: |
           cargo test -p yearcraft-server queue_recovery -- --ignored
+          cargo test -p yearcraft-server savings_prediction_lease_consent_and_deletion -- --ignored
           cargo test --workspace
       - name: Diff whitespace check
         run: git diff --check
@@ -52,14 +97,86 @@ jobs:
           tool: wasm-bindgen-cli@0.2.131
       - name: Insights browser journey
         env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
           DATABASE_URL: postgres://postgres:local_ci@localhost/postgres
         run: |
-          cargo build --locked -p yearcraft-web --target wasm32-unknown-unknown --no-default-features --features hydrate
-          wasm-bindgen target/wasm32-unknown-unknown/debug/yearcraft_web.wasm --target web --out-name yearcraft-web --out-dir target/site/pkg
+          cargo build --locked --profile wasm-release -p yearcraft-web --target wasm32-unknown-unknown --no-default-features --features hydrate
+          wasm-bindgen target/wasm32-unknown-unknown/wasm-release/yearcraft_web.wasm --target web --out-name yearcraft-web --out-dir target/site/pkg
           cargo build --locked -p yearcraft-server
-          npm install --prefix "$RUNNER_TEMP/browser" --no-audit --no-fund --ignore-scripts playwright-core@1.52.0
+          npm install --prefix "$RUNNER_TEMP/browser" --no-audit --no-fund --ignore-scripts playwright-core@1.52.0 axe-core@4.10.3
+          if APP_ENV=production APP_URL=http://localhost timeout 8 target/debug/yearcraft-server 2>"$RUNNER_TEMP/config-error"; then exit 1; fi
+          grep -q 'canonical HTTPS origin' "$RUNNER_TEMP/config-error"
+          # Verify explicit --migrate-only followed by least-privilege staging startup & private gate.
+          DATABASE_URL_UNPOOLED="$DATABASE_URL" target/debug/yearcraft-server --migrate-only
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='yearcraft_ci_app') THEN CREATE ROLE yearcraft_ci_app WITH LOGIN PASSWORD 'ci_app_pw'; END IF; END \$\$; GRANT CONNECT ON DATABASE postgres TO yearcraft_ci_app; GRANT USAGE ON SCHEMA public TO yearcraft_ci_app; REVOKE CREATE ON SCHEMA public FROM yearcraft_ci_app; GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO yearcraft_ci_app; GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO yearcraft_ci_app; REVOKE ALL PRIVILEGES ON TABLE _sqlx_migrations FROM yearcraft_ci_app; GRANT SELECT ON TABLE _sqlx_migrations TO yearcraft_ci_app;"
+          APP_ENV=staging APP_URL=https://staging.example.org COOKIE_SECURE=true RUN_MIGRATIONS_ON_STARTUP=false REGISTRATION_ENABLED=false STAGING_ACCESS_TOKEN=ci-gate-secret DATABASE_URL=postgres://yearcraft_ci_app:ci_app_pw@localhost/postgres DATABASE_URL_UNPOOLED="" target/debug/yearcraft-server &
+          gate_srv=$!
+          curl --retry 12 --retry-connrefused --retry-delay 1 --fail http://127.0.0.1:3000/readyz
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/Home.rs)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' -u 'staging:ci-gate-secret' -H 'Origin: https://staging.example.org' -H 'Content-Type: application/json' -d '{}' -X POST http://127.0.0.1:3000/api/auth/register)" = 403
+          kill "$gate_srv"
+          wait "$gate_srv" || true
           target/debug/yearcraft-server &
           server=$!
           trap 'kill "$server" || true' EXIT
           curl --retry 12 --retry-connrefused --retry-delay 1 --fail http://127.0.0.1:3000/healthz
+          curl --fail http://127.0.0.1:3000/readyz
           NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tests/insights.cjs
+          NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tests/pwa_autorig.cjs
+          cargo build --locked --example dialog_fixture --profile wasm-release -p yearcraft-web --target wasm32-unknown-unknown --no-default-features --features hydrate
+          wasm-bindgen target/wasm32-unknown-unknown/wasm-release/examples/dialog_fixture.wasm --target web --out-name dialog --out-dir target/dialog-test
+          NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tests/dialog.cjs
+          stat --format='Hydration WASM bytes %s' target/site/pkg/yearcraft-web_bg.wasm
+          gzip -c target/site/pkg/yearcraft-web_bg.wasm | wc -c
+          node tests/capacity.cjs "$server"
+          # Pause only this job's ephemeral database. Restore it before asserting.
+          docker pause "$PG_CONTAINER"
+          code=$(curl --max-time 6 -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/readyz || true)
+          docker unpause "$PG_CONTAINER"
+          test "$code" = 503
+          curl --fail --retry 5 http://127.0.0.1:3000/readyz
+          kill "$server"
+          wait "$server" || true
+          # Simulate a suspended instance whose claim expired three days ago.
+          owner=$(psql "$DATABASE_URL" -XAtq -v ON_ERROR_STOP=1 -c "UPDATE intelligence_jobs SET due_at=now()-interval '3 days', retry_at=now()-interval '3 days', lease=gen_random_uuid(),dirty=ARRAY['all'],last_success_at=NULL WHERE user_id=(SELECT user_id FROM intelligence_jobs ORDER BY user_id LIMIT 1) RETURNING user_id")
+          [[ $owner =~ ^[0-9a-f-]{36}$ ]]
+          target/debug/yearcraft-server &
+          server=$!
+          curl --fail --retry-connrefused --retry 8 http://127.0.0.1:3000/readyz
+          for attempt in {1..30}; do
+            done_count=$(psql "$DATABASE_URL" -XAtq -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM intelligence_jobs WHERE user_id='$owner' AND last_success_at IS NOT NULL AND lease IS NULL AND cardinality(dirty)=0")
+            if [[ $done_count == 1 ]]; then break; fi
+            sleep 1
+          done
+          test "$done_count" = 1
+          kill "$server"
+          wait "$server" || true
+          # Match the image layout without source files or a Cargo.toml.
+          root="$PWD"
+          cd "$RUNNER_TEMP"
+          APP_ENV=staging APP_URL=https://stage.example.test PORT=3011 LEPTOS_SITE_ROOT="$root/target/site" LEPTOS_OUTPUT_NAME=yearcraft-web "$root/target/debug/yearcraft-server" &
+          server=$!
+          curl --fail --retry-connrefused --retry 8 http://127.0.0.1:3011/readyz
+          for asset in yearcraft-web.js yearcraft-web_bg.wasm; do
+            curl -fsS http://127.0.0.1:3011/pkg/$asset | cmp - "$root/target/site/pkg/$asset"
+          done
+          node - <<'JS'
+          const assert=require('node:assert/strict');
+          (async()=>{
+            const response=await fetch('http://127.0.0.1:3011/api/auth/register',{
+              method:'POST',headers:{Origin:'https://stage.example.test','Content-Type':'application/json'},
+              body:JSON.stringify({email:'staging@example.test',password:require('crypto').randomUUID(),display_name:'Synthetic'})
+            });
+            assert(response.ok);
+            const flags=response.headers.get('set-cookie').split(';').slice(1).map(s=>s.trim());
+            for(const flag of ['HttpOnly','Secure','SameSite=Lax'])assert(flags.includes(flag));
+          })().catch(()=>{process.exitCode=1});
+          JS
+      - name: Keep synthetic browser verification screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: p3-browser
+          path: target/p3-browser/
+          retention-days: 5
+          if-no-files-found: warn

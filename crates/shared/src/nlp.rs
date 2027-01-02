@@ -219,6 +219,27 @@ pub fn parse_task_input(raw: &str, reference_date: NaiveDate) -> ParsedTaskInput
     }
 }
 
+pub fn capture_task(text: &str, today: NaiveDate, inbox: bool) -> crate::CreateTaskRequest {
+    let p = parse_task_input(text, today);
+    let recurrence = p
+        .recurrence
+        .as_deref()
+        .and_then(|rule| match rule {
+            "daily" => Some("daily"),
+            "monthly:last_day" => Some("month_end"),
+            s if s.starts_with("weekly:") => Some("weekly"),
+            _ => None,
+        })
+        .map(str::to_owned);
+    crate::CreateTaskRequest {
+        title: p.clean_title,
+        notes: None,
+        recurrence,
+        priority: Some(1),
+        due_date: p.due_date.or_else(|| (!inbox).then_some(today)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -6,7 +6,13 @@ edition.workspace = true
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[[example]]
+name = "dialog_fixture"
+crate-type = ["cdylib"]
+required-features = ["hydrate"]
+
 [dependencies]
+aes-gcm = { version="0.11.1", default-features=false, features=["aes","alloc"], optional=true }
 yearcraft-shared.workspace = true
 leptos.workspace = true
 leptos_meta.workspace = true
@@ -22,16 +28,22 @@ gloo-net = { version = "0.6", optional = true, features = ["http", "json"] }
 js-sys = { version = "0.3", optional = true }
 wasm-bindgen-futures = { version = "0.4", optional = true }
 web-sys = { version = "0.3", optional = true, features = [
-    "Window",
+    "Window","File","FileList","Crypto","Blob","HtmlInputElement",
     "Document",
     "Element",
     "HtmlElement",
     "HtmlInputElement",
+    "HtmlCanvasElement",
+    "HtmlImageElement",
+    "CanvasRenderingContext2d",
+    "ImageData",
+    "Event",
     "FileList",
     "File",
     "Blob",
     "FileReader",
     "DomRect",
+    "MediaQueryList",
     "CssStyleDeclaration",
     "RequestCredentials",
     "Storage",
@@ -51,6 +63,7 @@ hydrate = [
     "dep:console_error_panic_hook",
     "dep:gloo-net",
     "dep:js-sys",
+    "dep:aes-gcm",
     "dep:wasm-bindgen-futures",
     "dep:web-sys",
 ]

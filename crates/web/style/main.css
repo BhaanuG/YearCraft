@@ -2713,7 +2713,7 @@ fieldset.yc-palettes > legend {
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.07em;
-  color: var(--yc-ink-muted);
+  color: var(--yc-ink);
 }
 .yc-palettes button,
 .yc-shelf button {
@@ -3698,7 +3698,7 @@ label:has(> input[type="checkbox"]) {
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.07em;
-  color: var(--yc-ink-muted);
+  color: var(--yc-ink);
 }
 .yc-card fieldset:not(.yc-settings-fieldset) > label:not(:has(> input[type="checkbox"])),
 .yc-card details > label:not(:has(> input[type="checkbox"])) {
@@ -3974,4 +3974,72 @@ label:has(> input[type="checkbox"]) {
   margin-top: 10px;
   padding-top: 10px;
   border-top: 1px solid var(--yc-border);
+}
+
+/* ---- Production PWA: safe-area insets, touch comfort, offline & install banners ---- */
+html, body {
+  overscroll-behavior-y: contain;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-overflow-scrolling: touch;
+}
+.yc-shell {
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.yc-offline-pill {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top, 12px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1200;
+  max-width: calc(100vw - 24px);
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: var(--yc-warning);
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-align: center;
+  box-shadow: var(--yc-shadow-md);
+}
+.yc-pwa-banner {
+  position: fixed;
+  left: 50%;
+  bottom: max(14px, env(safe-area-inset-bottom, 14px));
+  transform: translateX(-50%);
+  z-index: 1100;
+  width: min(520px, calc(100vw - 24px));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--yc-surface);
+  color: var(--yc-ink);
+  border: 1px solid var(--yc-border-strong);
+  box-shadow: var(--yc-shadow-md);
+}
+
+/* ---- Local PNG Auto-Rig Limb Animation Engine ---- */
+.yc-autorig-canvas {
+  width: 150px;
+  height: 150px;
+  max-width: 100%;
+  display: block;
+  object-fit: contain;
+}
+.yc-autorig-panel {
+  border: 1px solid var(--yc-border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: var(--yc-surface-subtle);
+}
+.yc-fin-chip.active {
+  background: var(--yc-accent);
+  border-color: var(--yc-accent);
+  color: var(--yc-accent-text);
+  font-weight: 600;
 }

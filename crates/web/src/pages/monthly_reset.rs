@@ -76,18 +76,34 @@ pub fn MonthlyResetPage() -> impl IntoView {
 
     let picker_open = RwSignal::new(false);
     let month_names = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];
     let full_month_names = [
-        "January", "February", "March", "April", "May", "June",
-        "July", "August", "September", "October", "November", "December",
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
     ];
     let parse_ym = move || -> (i32, u32) {
         let s = month_key.get();
         let mut it = s.split('-');
-        let y = it.next().and_then(|v| v.parse::<i32>().ok()).unwrap_or(2026);
-        let m = it.next().and_then(|v| v.parse::<u32>().ok()).unwrap_or(1).clamp(1, 12);
+        let y = it
+            .next()
+            .and_then(|v| v.parse::<i32>().ok())
+            .unwrap_or(2026);
+        let m = it
+            .next()
+            .and_then(|v| v.parse::<u32>().ok())
+            .unwrap_or(1)
+            .clamp(1, 12);
         (y, m)
     };
     let picker_year = RwSignal::new(parse_ym().0);

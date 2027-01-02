@@ -1182,6 +1182,170 @@ pub fn SettingsPage() -> impl IntoView {
                         }
                     });
                     let preset_name = RwSignal::new(String::new());
+                    let auto_rig_joints = RwSignal::new({
+                        #[cfg(feature = "hydrate")]
+                        {
+                            web_sys::window()
+                                .and_then(|w| w.local_storage().ok().flatten())
+                                .and_then(|s| s.get_item("yc_wellness_autorig_v1").ok().flatten())
+                                .and_then(|raw| serde_json::from_str::<crate::auto_rig::RigJoints>(&raw).ok())
+                        }
+                        #[cfg(not(feature = "hydrate"))]
+                        {
+                            None::<crate::auto_rig::RigJoints>
+                        }
+                    });
+                    let rig_action = RwSignal::new({
+                        #[cfg(feature = "hydrate")]
+                        {
+                            let raw = web_sys::window()
+                                .and_then(|w| w.local_storage().ok().flatten())
+                                .and_then(|s| s.get_item("yc_wellness_rig_action").ok().flatten())
+                                .unwrap_or_else(|| "walk".to_string());
+                            crate::auto_rig::RigAction::from_str_lossy(&raw)
+                        }
+                        #[cfg(not(feature = "hydrate"))]
+                        {
+                            crate::auto_rig::RigAction::Walk
+                        }
+                    });
+                    let rig_enabled = RwSignal::new({
+                        #[cfg(feature = "hydrate")]
+                        {
+                            web_sys::window()
+                                .and_then(|w| w.local_storage().ok().flatten())
+                                .and_then(|s| s.get_item("yc_wellness_autorig_on").ok().flatten())
+                                .map(|v| v != "0")
+                                .unwrap_or(true)
+                        }
+                        #[cfg(not(feature = "hydrate"))]
+                        {
+                            true
+                        }
+                    });
+                    let rig_show_pins = RwSignal::new(true);
+                    let rig_canvas_ref = NodeRef::<leptos::html::Canvas>::new();
+                    let run_auto_rig = move |data_url: String, announce: bool| {
+                        #[cfg(feature = "hydrate")]
+                        {
+                            let is_gif = data_url.starts_with("data:image/gif");
+                            if is_gif {
+                                auto_rig_joints.set(None);
+                                return;
+                            }
+                            crate::auto_rig::analyze_image_data_url(data_url, move |detected| {
+                                if let Some(rig) = detected {
+                                    let top_action = crate::auto_rig::suggested_actions(&rig)
+                                        .first()
+                                        .map(|(a, _)| *a)
+                                        .unwrap_or(crate::auto_rig::RigAction::Idle);
+                                    let summary = rig.summary.clone();
+                                    auto_rig_joints.set(Some(rig.clone()));
+                                    rig_action.set(top_action);
+                                    if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                        if let Ok(json) = serde_json::to_string(&rig) {
+                                            let _ = s.set_item("yc_wellness_autorig_v1", &json);
+                                        }
+                                        let _ = s.set_item("yc_wellness_rig_action", top_action.as_str());
+                                    }
+                                    if announce {
+                                        auth.show_toast(summary);
+                                    }
+                                } else if announce {
+                                    auth.show_toast("Could not detect a clear silhouette — try a transparent or solid-background PNG.");
+                                }
+                            });
+                        }
+                        #[cfg(not(feature = "hydrate"))]
+                        {
+                            let _ = (data_url, announce);
+                        }
+                    };
+                    #[cfg(feature = "hydrate")]
+                    Effect::new(move |_| {
+                        if let Some(url) = custom_img_url.get() {
+                            if auto_rig_joints.get_untracked().is_none() && !url.starts_with("data:image/gif") {
+                                run_auto_rig(url, false);
+                            }
+                        }
+                    });
+                    #[cfg(feature = "hydrate")]
+                    {
+                        let img_cache = StoredValue::new_local(Option::<(String, web_sys::HtmlImageElement)>::None);
+                        let phase_val = StoredValue::new_local(0.0_f64);
+                        Effect::new(move |_| {
+                            let url_opt = custom_img_url.get();
+                            if let Some(url) = url_opt {
+                                let needs_load = img_cache
+                                    .try_get_value()
+                                    .flatten()
+                                    .map(|(u, _)| u != url)
+                                    .unwrap_or(true);
+                                if needs_load {
+                                    if let Ok(el) = web_sys::HtmlImageElement::new() {
+                                        el.set_src(&url);
+                                        img_cache.set_value(Some((url, el)));
+                                    }
+                                }
+                            } else {
+                                img_cache.set_value(None);
+                            }
+                        });
+                        Effect::new(move |_| {
+                            let _active = (
+                                companion_char.get(),
+                                rig_enabled.get(),
+                                rig_action.get(),
+                                rig_show_pins.get(),
+                                studio_playing.get(),
+                                studio_speed.get(),
+                                auto_rig_joints.get(),
+                            );
+                            let handle = set_interval_with_handle(
+                                move || {
+                                    let Some(canvas) = rig_canvas_ref.get_untracked() else {
+                                        return;
+                                    };
+                                    if companion_char.get_untracked() != "custom" || !rig_enabled.get_untracked() {
+                                        return;
+                                    }
+                                    let Some(rig) = auto_rig_joints.get_untracked() else {
+                                        return;
+                                    };
+                                    let Some((_, img)) = img_cache.try_get_value().flatten() else {
+                                        return;
+                                    };
+                                    if !img.complete() || img.natural_width() == 0 {
+                                        return;
+                                    }
+                                    let spd = studio_speed
+                                        .get_untracked()
+                                        .parse::<f64>()
+                                        .unwrap_or(1.0)
+                                        .clamp(0.4, 2.5);
+                                    let p = phase_val.try_get_value().unwrap_or(0.0);
+                                    if studio_playing.get_untracked() {
+                                        let next = (p + 0.085 * spd) % std::f64::consts::TAU;
+                                        phase_val.set_value(next);
+                                    }
+                                    crate::auto_rig::render_rigged_frame(
+                                        &canvas,
+                                        &img,
+                                        &rig,
+                                        rig_action.get_untracked(),
+                                        phase_val.try_get_value().unwrap_or(0.0),
+                                        rig_show_pins.get_untracked(),
+                                    );
+                                },
+                                std::time::Duration::from_millis(33),
+                            );
+                            on_cleanup(move || {
+                                if let Ok(h) = handle {
+                                    h.clear();
+                                }
+                            });
+                        });
+                    }
                     let saved_presets = RwSignal::new({
                         #[cfg(feature = "hydrate")]
                         {
@@ -1338,7 +1502,8 @@ pub fn SettingsPage() -> impl IntoView {
                                                                         {
                                                                             el.scroll_into_view();
                                                                         }
-                                                                        auth.show_toast("Image loaded! Now choose how it enters the screen.");
+                                                                        auth.show_toast("Image loaded! Analyzing limbs automatically...");
+                                                                        run_auto_rig(data_url, true);
                                                                     } else {
                                                                         auth.show_toast("Image too large for browser storage — try a smaller file.");
                                                                     }
@@ -1411,31 +1576,75 @@ pub fn SettingsPage() -> impl IntoView {
                                                 <strong style="font-size:0.9rem">"Freehand Screen Path Designer"</strong>
                                                 <p class="yc-subtle" style="font-size:0.78rem">
                                                     {move || if path_step.get() == 0 {
-                                                        "Click anywhere on the screen pad below to set the START point."
+                                                        "Tap anywhere on the pad to place START, then tap again for the CURVE peak."
                                                     } else {
-                                                        "Now click to set the MID-PATH curve point (the companion ends at bottom-right)."
+                                                        "Now tap where the curve should bend (companion lands at bottom-right)."
                                                     }}
                                                 </p>
                                             </div>
-                                            <button
-                                                type="button"
-                                                class="yc-btn yc-btn-sm yc-btn-ghost"
-                                                on:click=move |_| {
-                                                    path_start.set((12, 78));
-                                                    path_mid.set((48, 34));
-                                                    path_step.set(0);
-                                                    #[cfg(feature = "hydrate")]
-                                                    if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
-                                                        let _ = s.set_item("yc_wellness_custom_path", "-76vw,-12vh|-40vw,-56vh");
+                                            <div class="yc-row" style="gap:6px;flex-wrap:wrap">
+                                                <button
+                                                    type="button"
+                                                    class="yc-btn yc-btn-sm yc-btn-primary"
+                                                    on:click=move |_| {
+                                                        #[cfg(feature = "hydrate")]
+                                                        if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                            let (sx, sy) = path_start.get_untracked();
+                                                            let (mx, my) = path_mid.get_untracked();
+                                                            let raw = format!("{}vw,{}vh|{}vw,{}vh", sx - 88, sy - 86, mx - 88, my - 86);
+                                                            let _ = s.set_item("yc_wellness_custom_path", &raw);
+                                                            let _ = s.set_item("yc_wellness_entrance", "custom_path");
+                                                            let _ = s.set_item("yc_wellness_preview", "1");
+                                                        }
+                                                        auth.show_toast("Playing your custom path across the screen...");
                                                     }
-                                                }
-                                            >"Reset path"</button>
+                                                >"Preview on screen"</button>
+                                                <button
+                                                    type="button"
+                                                    class="yc-btn yc-btn-sm yc-btn-ghost"
+                                                    on:click=move |_| {
+                                                        path_start.set((12, 78));
+                                                        path_mid.set((48, 34));
+                                                        path_step.set(0);
+                                                        #[cfg(feature = "hydrate")]
+                                                        if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                            let _ = s.set_item("yc_wellness_custom_path", "-76vw,-8vh|-40vw,-52vh");
+                                                        }
+                                                    }
+                                                >"Reset path"</button>
+                                            </div>
+                                        </div>
+                                        <div class="yc-fin-chips yc-mt-2" role="group" aria-label="Quick path presets">
+                                            {[
+                                                ("Gentle arc", (12_i32, 78_i32), (48_i32, 34_i32)),
+                                                ("Top swoop", (14_i32, 14_i32), (58_i32, 22_i32)),
+                                                ("Wave bounce", (8_i32, 62_i32), (44_i32, 18_i32)),
+                                                ("Corner peek", (82_i32, 16_i32), (92_i32, 52_i32)),
+                                                ("Ground walk", (8_i32, 86_i32), (48_i32, 86_i32)),
+                                            ].into_iter().map(|(label, s_pt, m_pt)| view! {
+                                                <button
+                                                    type="button"
+                                                    class="yc-fin-chip"
+                                                    on:click=move |_| {
+                                                        path_start.set(s_pt);
+                                                        path_mid.set(m_pt);
+                                                        path_step.set(0);
+                                                        #[cfg(feature = "hydrate")]
+                                                        if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                            let raw = format!("{}vw,{}vh|{}vw,{}vh", s_pt.0 - 88, s_pt.1 - 86, m_pt.0 - 88, m_pt.1 - 86);
+                                                            let _ = s.set_item("yc_wellness_custom_path", &raw);
+                                                            let _ = s.set_item("yc_wellness_entrance", "custom_path");
+                                                        }
+                                                    }
+                                                >{label}</button>
+                                            }).collect_view()}
                                         </div>
                                         <div
                                             class="yc-path-pad yc-mt-2"
+                                            style="touch-action:none"
                                             role="application"
-                                            aria-label="Click to set companion start and curve point"
-                                            on:click=move |_ev: leptos::ev::MouseEvent| {
+                                            aria-label="Drag or click to draw companion start and curve point"
+                                            on:pointerdown=move |_ev: leptos::ev::PointerEvent| {
                                                 #[cfg(feature = "hydrate")]
                                                 {
                                                     use wasm_bindgen::JsCast;
@@ -1443,13 +1652,31 @@ pub fn SettingsPage() -> impl IntoView {
                                                     let rect = el.get_bounding_client_rect();
                                                     let px = (((_ev.client_x() as f64 - rect.left()) / rect.width().max(1.0)) * 100.0).round().clamp(4.0, 96.0) as i32;
                                                     let py = (((_ev.client_y() as f64 - rect.top()) / rect.height().max(1.0)) * 100.0).round().clamp(6.0, 94.0) as i32;
-                                                    if path_step.get_untracked() == 0 {
-                                                        path_start.set((px, py));
-                                                        path_step.set(1);
-                                                    } else {
-                                                        path_mid.set((px, py));
-                                                        path_step.set(0);
+                                                    path_start.set((px, py));
+                                                    path_step.set(1);
+                                                }
+                                            }
+                                            on:pointermove=move |_ev: leptos::ev::PointerEvent| {
+                                                #[cfg(feature = "hydrate")]
+                                                {
+                                                    if _ev.buttons() == 0 && _ev.pointer_type() == "mouse" {
+                                                        return;
                                                     }
+                                                    if path_step.get_untracked() != 1 {
+                                                        return;
+                                                    }
+                                                    use wasm_bindgen::JsCast;
+                                                    let Some(el) = _ev.current_target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()) else { return; };
+                                                    let rect = el.get_bounding_client_rect();
+                                                    let px = (((_ev.client_x() as f64 - rect.left()) / rect.width().max(1.0)) * 100.0).round().clamp(4.0, 96.0) as i32;
+                                                    let py = (((_ev.client_y() as f64 - rect.top()) / rect.height().max(1.0)) * 100.0).round().clamp(6.0, 94.0) as i32;
+                                                    path_mid.set((px, py));
+                                                }
+                                            }
+                                            on:pointerup=move |_ev: leptos::ev::PointerEvent| {
+                                                #[cfg(feature = "hydrate")]
+                                                {
+                                                    path_step.set(0);
                                                     let (sx, sy) = path_start.get_untracked();
                                                     let (mx, my) = path_mid.get_untracked();
                                                     let raw = format!("{}vw,{}vh|{}vw,{}vh", sx - 88, sy - 86, mx - 88, my - 86);
@@ -1462,6 +1689,7 @@ pub fn SettingsPage() -> impl IntoView {
                                         >
                                             <svg viewBox="0 0 100 100" preserveAspectRatio="none" class="yc-path-svg">
                                                 <path
+                                                    id="yc-preview-curve"
                                                     d=move || {
                                                         let (sx, sy) = path_start.get();
                                                         let (mx, my) = path_mid.get();
@@ -1469,14 +1697,32 @@ pub fn SettingsPage() -> impl IntoView {
                                                     }
                                                     fill="none"
                                                     stroke="var(--yc-accent)"
-                                                    stroke-width="1.6"
+                                                    stroke-width="1.8"
                                                     stroke-dasharray="3 2"
                                                 />
-                                                <circle cx=move || path_start.get().0 cy=move || path_start.get().1 r="3" fill="var(--yc-accent)"/>
-                                                <circle cx=move || path_mid.get().0 cy=move || path_mid.get().1 r="2.6" fill="var(--yc-ink-muted)"/>
-                                                <circle cx="88" cy="86" r="3.2" fill="var(--yc-ink)"/>
+                                                <circle cx=move || path_start.get().0 cy=move || path_start.get().1 r="3.4" fill="var(--yc-accent)"/>
+                                                <circle cx=move || path_mid.get().0 cy=move || path_mid.get().1 r="2.8" fill="var(--yc-ink-muted)"/>
+                                                <circle cx="88" cy="86" r="3.4" fill="var(--yc-ink)"/>
+                                                <circle r="4.2" fill="var(--yc-accent)" opacity="0.88">
+                                                    <animateMotion
+                                                        dur="2.4s"
+                                                        repeatCount="indefinite"
+                                                        path=move || {
+                                                            let (sx, sy) = path_start.get();
+                                                            let (mx, my) = path_mid.get();
+                                                            format!("M {sx} {sy} Q {mx} {my} 88 86")
+                                                        }
+                                                    />
+                                                </circle>
                                             </svg>
                                         </div>
+                                        <p class="yc-subtle yc-num yc-mt-1" style="font-size:0.74rem">
+                                            {move || {
+                                                let (sx, sy) = path_start.get();
+                                                let (mx, my) = path_mid.get();
+                                                format!("Start ({sx}%, {sy}%) → Curve ({mx}%, {my}%) → End (88%, 86%)")
+                                            }}
+                                        </p>
                                     </div>
                                 </Show>
 
@@ -1514,6 +1760,17 @@ pub fn SettingsPage() -> impl IntoView {
                                             <div class="yc-studio-actor">
                                                 {move || {
                                                     if companion_char.get() == "custom" {
+                                                        if rig_enabled.get() && auto_rig_joints.get().is_some() {
+                                                            return view! {
+                                                                <canvas
+                                                                    node_ref=rig_canvas_ref
+                                                                    width="180"
+                                                                    height="180"
+                                                                    class="yc-autorig-canvas"
+                                                                    aria-label="Auto-rigged companion limb animation preview"
+                                                                ></canvas>
+                                                            }.into_any();
+                                                        }
                                                         if let Some(url) = custom_img_url.get() {
                                                             return view! { <img src=url alt="Studio preview" class="yc-companion-custom-img"/> }.into_any();
                                                         }
@@ -1530,6 +1787,200 @@ pub fn SettingsPage() -> impl IntoView {
                                         </div>
 
                                         <div class="yc-stack" style="gap:12px;min-width:0">
+                                            <Show when=move || companion_char.get() == "custom" && custom_img_url.get().is_some()>
+                                                <div class="yc-autorig-panel">
+                                                    <div class="yc-row-between" style="flex-wrap:wrap;gap:6px">
+                                                        <div class="yc-eyebrow">"Auto-Rig Limb Engine (Local)"</div>
+                                                        <div class="yc-row" style="gap:6px;flex-wrap:wrap">
+                                                            <label class="yc-subtle" style="display:flex;align-items:center;gap:4px;font-size:0.76rem">
+                                                                <input
+                                                                    type="checkbox"
+                                                                    prop:checked=rig_enabled
+                                                                    on:change=move |ev| {
+                                                                        let checked = event_target_checked(&ev);
+                                                                        rig_enabled.set(checked);
+                                                                        #[cfg(feature = "hydrate")]
+                                                                        if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                                            let _ = s.set_item("yc_wellness_autorig_on", if checked { "1" } else { "0" });
+                                                                        }
+                                                                    }
+                                                                />
+                                                                "Limb rig"
+                                                            </label>
+                                                            <label class="yc-subtle" style="display:flex;align-items:center;gap:4px;font-size:0.76rem">
+                                                                <input
+                                                                    type="checkbox"
+                                                                    prop:checked=rig_show_pins
+                                                                    on:change=move |ev| rig_show_pins.set(event_target_checked(&ev))
+                                                                />
+                                                                "Show pins"
+                                                            </label>
+                                                            <button
+                                                                type="button"
+                                                                class="yc-btn yc-btn-sm yc-btn-ghost"
+                                                                style="font-size:0.74rem;padding:2px 8px"
+                                                                on:click=move |_| {
+                                                                    if let Some(url) = custom_img_url.get_untracked() {
+                                                                        run_auto_rig(url, true);
+                                                                    }
+                                                                }
+                                                            >"Re-analyze PNG"</button>
+                                                        </div>
+                                                    </div>
+                                                    {move || auto_rig_joints.get().map(|rig| {
+                                                        let summary = rig.summary.clone();
+                                                        let arch = rig.archetype.label();
+                                                        let conf = rig.confidence.clone();
+                                                        let bg_note = if rig.bg_keyed { " · flat background auto-removed" } else { "" };
+                                                        let suggested_acts: Vec<crate::auto_rig::RigAction> =
+                                                            crate::auto_rig::suggested_actions(&rig)
+                                                                .into_iter()
+                                                                .map(|(a, _)| a)
+                                                                .collect();
+                                                        view! {
+                                                            <div class="yc-subtle yc-mt-1" style="font-size:0.78rem">
+                                                                <strong>{arch}</strong>{format!(" ({conf} confidence{bg_note}) — {summary}")}
+                                                            </div>
+                                                            <div class="yc-eyebrow yc-mt-2">"Choose any action (you decide)"</div>
+                                                            <div class="yc-fin-chips yc-mt-1">
+                                                                {crate::auto_rig::RigAction::ALL.into_iter().map(|act| {
+                                                                    let is_rec = suggested_acts.contains(&act);
+                                                                    let lbl = if is_rec {
+                                                                        format!("★ {}", act.label())
+                                                                    } else {
+                                                                        act.label().to_string()
+                                                                    };
+                                                                    view! {
+                                                                        <button
+                                                                            type="button"
+                                                                            class=move || if rig_action.get() == act { "yc-fin-chip active" } else { "yc-fin-chip" }
+                                                                            on:click=move |_| {
+                                                                                rig_action.set(act);
+                                                                                #[cfg(feature = "hydrate")]
+                                                                                if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                                                    let _ = s.set_item("yc_wellness_rig_action", act.as_str());
+                                                                                }
+                                                                            }
+                                                                        >{lbl}</button>
+                                                                    }
+                                                                }).collect_view()}
+                                                            </div>
+                                                            <div class="yc-row yc-mt-2" style="gap:6px;flex-wrap:wrap;align-items:center">
+                                                                <span class="yc-eyebrow">"Speed"</span>
+                                                                {[("Slow", "0.7"), ("Normal", "1.0"), ("Fast", "1.6")].into_iter().map(|(label, val)| view! {
+                                                                    <button
+                                                                        type="button"
+                                                                        class=move || if studio_speed.get() == val { "yc-fin-chip active" } else { "yc-fin-chip" }
+                                                                        on:click=move |_| {
+                                                                            studio_speed.set(val.to_string());
+                                                                            #[cfg(feature = "hydrate")]
+                                                                            if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                                                let _ = s.set_item("yc_wellness_speed", val);
+                                                                            }
+                                                                        }
+                                                                    >{label}</button>
+                                                                }).collect_view()}
+                                                            </div>
+                                                            <details class="yc-mt-2">
+                                                                <summary style="font-size:0.78rem">"Fine-tune joint pins"</summary>
+                                                                <div class="yc-cash-grid yc-mt-1">
+                                                                    <label class="yc-field">
+                                                                        <span>{format!("Neck split ({:.0}%)", rig.neck_y * 100.0)}</span>
+                                                                        <input type="range" min="0.18" max="0.50" step="0.02"
+                                                                            prop:value=move || format!("{:.2}", auto_rig_joints.get().map(|r| r.neck_y).unwrap_or(0.36))
+                                                                            on:input=move |ev| {
+                                                                                if let Ok(v) = event_target_value(&ev).parse::<f32>() {
+                                                                                    auto_rig_joints.update(|opt| {
+                                                                                        if let Some(r) = opt {
+                                                                                            r.neck_y = v;
+                                                                                            r.shoulder_y = r.shoulder_y.max(v + 0.03);
+                                                                                            #[cfg(feature = "hydrate")]
+                                                                                            if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                                                                if let Ok(json) = serde_json::to_string(r) { let _ = s.set_item("yc_wellness_autorig_v1", &json); }
+                                                                                            }
+                                                                                        }
+                                                                                    });
+                                                                                }
+                                                                            }/>
+                                                                    </label>
+                                                                    <label class="yc-field">
+                                                                        <span>{format!("Hip split ({:.0}%)", rig.hip_y * 100.0)}</span>
+                                                                        <input type="range" min="0.52" max="0.86" step="0.02"
+                                                                            prop:value=move || format!("{:.2}", auto_rig_joints.get().map(|r| r.hip_y).unwrap_or(0.72))
+                                                                            on:input=move |ev| {
+                                                                                if let Ok(v) = event_target_value(&ev).parse::<f32>() {
+                                                                                    auto_rig_joints.update(|opt| {
+                                                                                        if let Some(r) = opt {
+                                                                                            r.hip_y = v;
+                                                                                            #[cfg(feature = "hydrate")]
+                                                                                            if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                                                                if let Ok(json) = serde_json::to_string(r) { let _ = s.set_item("yc_wellness_autorig_v1", &json); }
+                                                                                            }
+                                                                                        }
+                                                                                    });
+                                                                                }
+                                                                            }/>
+                                                                    </label>
+                                                                    <label class="yc-field">
+                                                                        <span>{format!("Arm spread ({:.0}%)", ((rig.arm_right_x - rig.arm_left_x) * 100.0))}</span>
+                                                                        <input type="range" min="0.20" max="0.72" step="0.02"
+                                                                            prop:value=move || format!("{:.2}", auto_rig_joints.get().map(|r| r.arm_right_x - r.arm_left_x).unwrap_or(0.44))
+                                                                            on:input=move |ev| {
+                                                                                if let Ok(spread) = event_target_value(&ev).parse::<f32>() {
+                                                                                    auto_rig_joints.update(|opt| {
+                                                                                        if let Some(r) = opt {
+                                                                                            let half = (spread * 0.5).clamp(0.10, 0.36);
+                                                                                            r.arm_left_x = (r.center_x - half).clamp(0.08, 0.44);
+                                                                                            r.arm_right_x = (r.center_x + half).clamp(0.56, 0.92);
+                                                                                            #[cfg(feature = "hydrate")]
+                                                                                            if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                                                                if let Ok(json) = serde_json::to_string(r) { let _ = s.set_item("yc_wellness_autorig_v1", &json); }
+                                                                                            }
+                                                                                        }
+                                                                                    });
+                                                                                }
+                                                                            }/>
+                                                                    </label>
+                                                                    <label class="yc-subtle" style="display:flex;align-items:center;gap:6px;font-size:0.78rem">
+                                                                        <input type="checkbox"
+                                                                            prop:checked=move || auto_rig_joints.get().map(|r| r.has_arms).unwrap_or(true)
+                                                                            on:change=move |ev| {
+                                                                                let c = event_target_checked(&ev);
+                                                                                auto_rig_joints.update(|opt| {
+                                                                                    if let Some(r) = opt {
+                                                                                        r.has_arms = c;
+                                                                                        #[cfg(feature = "hydrate")]
+                                                                                        if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                                                            if let Ok(json) = serde_json::to_string(r) { let _ = s.set_item("yc_wellness_autorig_v1", &json); }
+                                                                                        }
+                                                                                    }
+                                                                                });
+                                                                            }/>
+                                                                        "Animate arms / wings"
+                                                                    </label>
+                                                                    <label class="yc-subtle" style="display:flex;align-items:center;gap:6px;font-size:0.78rem">
+                                                                        <input type="checkbox"
+                                                                            prop:checked=move || auto_rig_joints.get().map(|r| r.has_legs).unwrap_or(true)
+                                                                            on:change=move |ev| {
+                                                                                let c = event_target_checked(&ev);
+                                                                                auto_rig_joints.update(|opt| {
+                                                                                    if let Some(r) = opt {
+                                                                                        r.has_legs = c;
+                                                                                        #[cfg(feature = "hydrate")]
+                                                                                        if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                                                            if let Ok(json) = serde_json::to_string(r) { let _ = s.set_item("yc_wellness_autorig_v1", &json); }
+                                                                                        }
+                                                                                    }
+                                                                                });
+                                                                            }/>
+                                                                        "Animate legs"
+                                                                    </label>
+                                                                </div>
+                                                            </details>
+                                                        }
+                                                    })}
+                                                </div>
+                                            </Show>
                                             <div>
                                                 <div class="yc-eyebrow">"Suggested for your companion"</div>
                                                 <div class="yc-fin-chips yc-mt-1">

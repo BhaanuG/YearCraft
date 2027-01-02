@@ -141,6 +141,13 @@ fn nav_icon(name: &'static str) -> impl IntoView {
 pub fn Sidebar() -> impl IntoView {
     let auth = expect_context::<AuthState>();
 
+    let visible = move |label: &str| {
+        let name = if label == "Health" { "Wellness" } else { label };
+        auth.user_id.get().is_none()
+            || auth
+                .hidden_modules
+                .with(|hidden| !hidden.iter().any(|s| s == name))
+    };
     let daily = [
         ("/Home.rs", "Home", "home"),
         ("/Today.rs", "Today", "today"),
@@ -243,7 +250,7 @@ pub fn Sidebar() -> impl IntoView {
 
             <div class="yc-nav-group">
                 <div class="yc-nav-group-label">"Daily"</div>
-                {daily.into_iter().map(|(href, label, icon)| view! {
+                {move || daily.into_iter().filter(|(_,name,_)|visible(name)).map(|(href, label, icon)| view! {
                     <A href=move || make_href(href) attr:class="yc-nav-link">
                         {nav_icon(icon)}
                         <span>{label}</span>
@@ -253,7 +260,7 @@ pub fn Sidebar() -> impl IntoView {
 
             <div class="yc-nav-group">
                 <div class="yc-nav-group-label">"Growth"</div>
-                {growth.into_iter().map(|(href, label, icon)| view! {
+                {move || growth.into_iter().filter(|(_,name,_)|visible(name)).map(|(href, label, icon)| view! {
                     <A href=move || make_href(href) attr:class="yc-nav-link">
                         {nav_icon(icon)}
                         <span>{label}</span>
@@ -263,7 +270,7 @@ pub fn Sidebar() -> impl IntoView {
 
             <div class="yc-nav-group">
                 <div class="yc-nav-group-label">"Life & Studio"</div>
-                {studio.into_iter().map(|(href, label, icon)| view! {
+                {move || studio.into_iter().filter(|(_,name,_)|visible(name)).map(|(href, label, icon)| view! {
                     <A href=move || make_href(href) attr:class="yc-nav-link">
                         {nav_icon(icon)}
                         <span>{label}</span>
@@ -332,6 +339,10 @@ struct AuthOk {
 #[component]
 pub fn AuthModal() -> impl IntoView {
     let auth = expect_context::<AuthState>();
+    let close_button = NodeRef::<leptos::html::Button>::new();
+    let submit_button = NodeRef::<leptos::html::Button>::new();
+    let password_field = NodeRef::<leptos::html::Input>::new();
+    let email_field = NodeRef::<leptos::html::Input>::new();
     let navigate = StoredValue::new_local(leptos_router::hooks::use_navigate());
     let (is_register, set_is_register) = signal(false);
     let (email, set_email) = signal(String::new());
@@ -339,6 +350,58 @@ pub fn AuthModal() -> impl IntoView {
     let (display_name, set_display_name) = signal(String::new());
     let (error_msg, set_error_msg) = signal(Option::<String>::None);
     let (submitting, set_submitting) = signal(false);
+
+    #[cfg(feature = "hydrate")]
+    {
+        use wasm_bindgen::JsCast;
+        let mut opener: Option<web_sys::HtmlElement> = None;
+        Effect::new(move |_| {
+            if !auth.auth_modal_open.get() {
+                if let Some(el) = opener.take() {
+                    let _ = el.focus();
+                }
+                set_password.set(String::new());
+                set_error_msg.set(None);
+            } else if let Some(field) = email_field.get() {
+                if opener.is_none() {
+                    opener = document().active_element().and_then(|e| e.dyn_into().ok());
+                    let _ = field.focus();
+                }
+            }
+        });
+    }
+    let dialog_keys = move |ev: leptos::ev::KeyboardEvent| {
+        if ev.key() == "Escape" {
+            ev.prevent_default();
+            auth.auth_modal_open.set(false);
+        }
+        #[cfg(feature = "hydrate")]
+        if ev.key() == "Tab" {
+            let Some(active) = document().active_element() else {
+                return;
+            };
+            let Some(first) = close_button.get() else {
+                return;
+            };
+            let Some(last) = submit_button.get() else {
+                return;
+            };
+            let Some(password) = password_field.get() else {
+                return;
+            };
+            let busy = submitting.get_untracked();
+            if ev.shift_key() && active.is_same_node(Some(&first)) {
+                ev.prevent_default();
+                let _ = if busy { password.focus() } else { last.focus() };
+            } else if !ev.shift_key()
+                && (active.is_same_node(Some(&last))
+                    || (busy && active.is_same_node(Some(&password))))
+            {
+                ev.prevent_default();
+                let _ = first.focus();
+            }
+        }
+    };
 
     let on_submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
@@ -394,11 +457,11 @@ pub fn AuthModal() -> impl IntoView {
 
     view! {
         <Show when=move || auth.auth_modal_open.get()>
-            <div class="yc-modal-backdrop" role="dialog" aria-modal="true" aria-label="Account sign in">
+            <div class="yc-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="account-dialog-title" on:keydown=dialog_keys>
                 <div class="yc-modal-card">
                     <div class="yc-row-between">
-                        <h2 class="yc-serif">{move || if is_register.get() { "Create your space" } else { "Sign in to YearCraft" }}</h2>
-                        <button type="button" class="yc-icon-btn" aria-label="Close" on:click=move |_| auth.auth_modal_open.set(false)>"×"</button>
+                        <h2 id="account-dialog-title" class="yc-serif">{move || if is_register.get() { "Create your space" } else { "Sign in to YearCraft" }}</h2>
+                        <button node_ref=close_button type="button" class="yc-icon-btn" aria-label="Close" on:click=move |_| auth.auth_modal_open.set(false)>"×"</button>
                     </div>
                     <p class="yc-muted yc-mt-1">
                         {move || if is_register.get() {
@@ -413,14 +476,14 @@ pub fn AuthModal() -> impl IntoView {
                     </div>
                     <form class="yc-stack yc-mt-2" on:submit=on_submit>
                         <Show when=move || is_register.get()>
-                            <input type="text" class="yc-input" placeholder="Your name" prop:value=display_name on:input=move |ev| set_display_name.set(event_target_value(&ev))/>
+                            <input aria-label="Your name" autocomplete="name" type="text" class="yc-input" placeholder="Your name" prop:value=display_name on:input=move |ev| set_display_name.set(event_target_value(&ev))/>
                         </Show>
-                        <input type="email" class="yc-input" placeholder="Email address" required prop:value=email on:input=move |ev| set_email.set(event_target_value(&ev))/>
-                        <input type="password" class="yc-input" placeholder="Password (10+ characters)" required prop:value=password on:input=move |ev| set_password.set(event_target_value(&ev))/>
+                        <input node_ref=email_field aria-label="Email address" autocomplete="username" type="email" class="yc-input" placeholder="Email address" required prop:value=email on:input=move |ev| set_email.set(event_target_value(&ev))/>
+                        <input node_ref=password_field aria-label="Password" autocomplete=move ||if is_register.get(){"new-password"}else{"current-password"} type="password" class="yc-input" placeholder="Password (10+ characters)" required prop:value=password on:input=move |ev| set_password.set(event_target_value(&ev))/>
                         <Show when=move || error_msg.get().is_some()>
                             <div class="yc-error-box" role="alert">{move || error_msg.get().unwrap_or_default()}</div>
                         </Show>
-                        <button type="submit" class="yc-btn yc-btn-primary yc-btn-full" disabled=submitting>
+                        <button node_ref=submit_button type="submit" class="yc-btn yc-btn-primary yc-btn-full" disabled=submitting>
                             {move || if submitting.get() { "Please wait..." } else if is_register.get() { "Create account" } else { "Continue" }}
                         </button>
                     </form>
@@ -606,6 +669,119 @@ pub fn WellnessCompanion() -> impl IntoView {
     let (anim_speed, set_anim_speed) = signal("1.0".to_string());
     #[allow(unused_variables)]
     let (anim_scale, set_anim_scale) = signal("1.0".to_string());
+    let rig_canvas_ref = NodeRef::<leptos::html::Canvas>::new();
+    #[allow(unused_variables)]
+    let (auto_rig, set_auto_rig) = signal(Option::<crate::auto_rig::RigJoints>::None);
+    #[allow(unused_variables)]
+    let (rig_enabled, set_rig_enabled) = signal(true);
+    #[allow(unused_variables)]
+    let (rig_action, set_rig_action) = signal(crate::auto_rig::RigAction::Wave);
+
+    #[cfg(feature = "hydrate")]
+    {
+        let img_cache = StoredValue::new_local(Option::<(String, web_sys::HtmlImageElement)>::None);
+        let phase_val = StoredValue::new_local(0.0_f64);
+        Effect::new(move |_| {
+            let is_vis = visible.get();
+            if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                let on = s
+                    .get_item("yc_wellness_autorig_on")
+                    .ok()
+                    .flatten()
+                    .map(|v| v != "0")
+                    .unwrap_or(true);
+                set_rig_enabled.set(on);
+                if let Ok(Some(raw)) = s.get_item("yc_wellness_autorig_v1") {
+                    set_auto_rig.set(serde_json::from_str(&raw).ok());
+                }
+                if let Ok(Some(act)) = s.get_item("yc_wellness_rig_action") {
+                    set_rig_action.set(crate::auto_rig::RigAction::from_str_lossy(&act));
+                }
+            }
+            if !is_vis {
+                return;
+            }
+            if let Some(url) = custom_img.get() {
+                let needs_load = img_cache
+                    .try_get_value()
+                    .flatten()
+                    .map(|(u, _)| u != url)
+                    .unwrap_or(true);
+                if needs_load {
+                    if let Ok(el) = web_sys::HtmlImageElement::new() {
+                        el.set_src(&url);
+                        img_cache.set_value(Some((url, el)));
+                    }
+                }
+            }
+            let handle = set_interval_with_handle(
+                move || {
+                    if !visible.get_untracked()
+                        || character.get_untracked() != "custom"
+                        || !rig_enabled.get_untracked()
+                    {
+                        return;
+                    }
+                    let Some(win) = web_sys::window() else {
+                        return;
+                    };
+                    if let Some(doc) = win.document() {
+                        if js_sys::Reflect::get(&doc, &"hidden".into())
+                            .ok()
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(false)
+                        {
+                            return;
+                        }
+                    }
+                    let reduced = win
+                        .match_media("(prefers-reduced-motion: reduce)")
+                        .ok()
+                        .flatten()
+                        .map(|m| m.matches())
+                        .unwrap_or(false);
+                    let Some(canvas) = rig_canvas_ref.get_untracked() else {
+                        return;
+                    };
+                    let Some(rig) = auto_rig.get_untracked() else {
+                        return;
+                    };
+                    let Some((_, img)) = img_cache.try_get_value().flatten() else {
+                        return;
+                    };
+                    if !img.complete() || img.natural_width() == 0 {
+                        return;
+                    }
+                    let spd = anim_speed
+                        .get_untracked()
+                        .parse::<f64>()
+                        .unwrap_or(1.0)
+                        .clamp(0.4, 2.5);
+                    let p = phase_val.try_get_value().unwrap_or(0.0);
+                    let next = if reduced {
+                        0.0
+                    } else {
+                        (p + 0.085 * spd) % std::f64::consts::TAU
+                    };
+                    phase_val.set_value(next);
+                    crate::auto_rig::render_rigged_frame(
+                        &canvas,
+                        &img,
+                        &rig,
+                        rig_action.get_untracked(),
+                        next,
+                        false,
+                    );
+                },
+                std::time::Duration::from_millis(33),
+            );
+            on_cleanup(move || {
+                if let Ok(h) = handle {
+                    h.clear();
+                }
+            });
+        });
+    }
 
     let prompts = [
         (
@@ -681,8 +857,18 @@ pub fn WellnessCompanion() -> impl IntoView {
                         if let Some(en) = s.get_item("yc_wellness_entrance").ok().flatten() {
                             set_entrance.set(en);
                         }
-                        set_custom_img.set(s.get_item("yc_wellness_custom_img").ok().flatten().filter(|v| !v.is_empty()));
-                        set_custom_path.set(s.get_item("yc_wellness_custom_path").ok().flatten().filter(|v| !v.is_empty()));
+                        set_custom_img.set(
+                            s.get_item("yc_wellness_custom_img")
+                                .ok()
+                                .flatten()
+                                .filter(|v| !v.is_empty()),
+                        );
+                        set_custom_path.set(
+                            s.get_item("yc_wellness_custom_path")
+                                .ok()
+                                .flatten()
+                                .filter(|v| !v.is_empty()),
+                        );
                         if let Some(m) = s.get_item("yc_wellness_3d").ok().flatten() {
                             set_motion_3d.set(m);
                         }
@@ -736,8 +922,18 @@ pub fn WellnessCompanion() -> impl IntoView {
                         if let Some(en) = s.get_item("yc_wellness_entrance").ok().flatten() {
                             set_entrance.set(en);
                         }
-                        set_custom_img.set(s.get_item("yc_wellness_custom_img").ok().flatten().filter(|v| !v.is_empty()));
-                        set_custom_path.set(s.get_item("yc_wellness_custom_path").ok().flatten().filter(|v| !v.is_empty()));
+                        set_custom_img.set(
+                            s.get_item("yc_wellness_custom_img")
+                                .ok()
+                                .flatten()
+                                .filter(|v| !v.is_empty()),
+                        );
+                        set_custom_path.set(
+                            s.get_item("yc_wellness_custom_path")
+                                .ok()
+                                .flatten()
+                                .filter(|v| !v.is_empty()),
+                        );
                         if let Some(m) = s.get_item("yc_wellness_3d").ok().flatten() {
                             set_motion_3d.set(m);
                         }
@@ -846,6 +1042,16 @@ pub fn WellnessCompanion() -> impl IntoView {
                 <div class="yc-companion-avatar" aria-hidden="true">
                     {move || {
                         if character.get() == "custom" {
+                            if rig_enabled.get() && auto_rig.get().is_some() {
+                                return view! {
+                                    <canvas
+                                        node_ref=rig_canvas_ref
+                                        width="96"
+                                        height="96"
+                                        style="width:56px;height:56px;display:block;object-fit:contain"
+                                    ></canvas>
+                                }.into_any();
+                            }
                             if let Some(url) = custom_img.get() {
                                 return view! {
                                     <img src=url alt="Custom companion" class="yc-companion-custom-img"/>
@@ -877,6 +1083,211 @@ pub fn WellnessCompanion() -> impl IntoView {
                     log_event("dismissed");
                     set_visible.set(false);
                 }>"×"</button>
+            </aside>
+        </Show>
+    }
+}
+
+/// Progressive Web App controls:
+/// - Offline status indicator (distinguishes cached/previously loaded views from live server data)
+/// - Non-disruptive Service Worker update banner (waits for explicit user click so timers/edits aren't lost)
+/// - Clean "Install YearCraft" prompt (native prompt on Chrome/Edge/Samsung + manual hint on iOS Safari;
+///   hidden when already installed or after the user declines)
+#[component]
+pub fn PwaBanner() -> impl IntoView {
+    let is_offline = RwSignal::new(false);
+    let update_ready = RwSignal::new(false);
+    let install_ready = RwSignal::new(false);
+    let ios_hint = RwSignal::new(false);
+    let dismissed = RwSignal::new(false);
+
+    #[cfg(feature = "hydrate")]
+    {
+        use wasm_bindgen::{closure::Closure, JsCast};
+        Effect::new(move |_| {
+            let Some(win) = web_sys::window() else {
+                return;
+            };
+            is_offline.set(!win.navigator().on_line());
+
+            // Respect user's previous decline.
+            let was_declined = win
+                .local_storage()
+                .ok()
+                .flatten()
+                .and_then(|s| s.get_item("yc_install_dismissed").ok().flatten())
+                .map(|v| v == "1")
+                .unwrap_or(false);
+            if was_declined {
+                dismissed.set(true);
+            }
+
+            // Detect already-installed standalone mode.
+            let standalone = win
+                .match_media("(display-mode: standalone)")
+                .ok()
+                .flatten()
+                .map(|m| m.matches())
+                .unwrap_or(false)
+                || js_sys::Reflect::get(&win.navigator(), &"standalone".into())
+                    .ok()
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+
+            if !standalone && !was_declined {
+                if let Ok(prompt) = js_sys::Reflect::get(&win, &"__ycInstallPrompt".into()) {
+                    if !prompt.is_null() && !prompt.is_undefined() {
+                        install_ready.set(true);
+                    }
+                }
+                let ua = win.navigator().user_agent().unwrap_or_default();
+                let is_ios = (ua.contains("iPhone") || ua.contains("iPad") || ua.contains("iPod"))
+                    && !ua.contains("CriOS")
+                    && !ua.contains("FxiOS");
+                if is_ios {
+                    ios_hint.set(true);
+                }
+            }
+
+            if let Ok(waiting) = js_sys::Reflect::get(&win, &"__ycSwWaiting".into()) {
+                if !waiting.is_null() && !waiting.is_undefined() {
+                    update_ready.set(true);
+                }
+            }
+
+            let on_offline = Closure::<dyn FnMut()>::new(move || is_offline.set(true));
+            let on_online = Closure::<dyn FnMut()>::new(move || is_offline.set(false));
+            let on_install_ready = Closure::<dyn FnMut()>::new(move || {
+                if !dismissed.get_untracked() {
+                    install_ready.set(true);
+                }
+            });
+            let on_installed = Closure::<dyn FnMut()>::new(move || {
+                install_ready.set(false);
+                ios_hint.set(false);
+            });
+            let on_sw_update = Closure::<dyn FnMut()>::new(move || update_ready.set(true));
+
+            let _ = win
+                .add_event_listener_with_callback("offline", on_offline.as_ref().unchecked_ref());
+            let _ =
+                win.add_event_listener_with_callback("online", on_online.as_ref().unchecked_ref());
+            let _ = win.add_event_listener_with_callback(
+                "yc-install-ready",
+                on_install_ready.as_ref().unchecked_ref(),
+            );
+            let _ = win.add_event_listener_with_callback(
+                "yc-installed",
+                on_installed.as_ref().unchecked_ref(),
+            );
+            let _ = win.add_event_listener_with_callback(
+                "yc-sw-update",
+                on_sw_update.as_ref().unchecked_ref(),
+            );
+            on_offline.forget();
+            on_online.forget();
+            on_install_ready.forget();
+            on_installed.forget();
+            on_sw_update.forget();
+        });
+    }
+
+    let trigger_install = move |_| {
+        #[cfg(feature = "hydrate")]
+        {
+            if let Some(win) = web_sys::window() {
+                if let Ok(prompt_val) = js_sys::Reflect::get(&win, &"__ycInstallPrompt".into()) {
+                    if let Ok(prompt_fn) = js_sys::Reflect::get(&prompt_val, &"prompt".into()) {
+                        if let Some(f) =
+                            wasm_bindgen::JsCast::dyn_ref::<js_sys::Function>(&prompt_fn)
+                        {
+                            let _ = f.call0(&prompt_val);
+                        }
+                    }
+                    let _ = js_sys::Reflect::set(
+                        &win,
+                        &"__ycInstallPrompt".into(),
+                        &wasm_bindgen::JsValue::NULL,
+                    );
+                }
+            }
+        }
+        install_ready.set(false);
+    };
+
+    let dismiss_install = move |_| {
+        dismissed.set(true);
+        install_ready.set(false);
+        ios_hint.set(false);
+        #[cfg(feature = "hydrate")]
+        if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+            let _ = s.set_item("yc_install_dismissed", "1");
+        }
+    };
+
+    let apply_update = move |_| {
+        #[cfg(feature = "hydrate")]
+        {
+            if let Some(win) = web_sys::window() {
+                if let Ok(waiting) = js_sys::Reflect::get(&win, &"__ycSwWaiting".into()) {
+                    if let Ok(post_msg) = js_sys::Reflect::get(&waiting, &"postMessage".into()) {
+                        if let Some(f) =
+                            wasm_bindgen::JsCast::dyn_ref::<js_sys::Function>(&post_msg)
+                        {
+                            let msg = js_sys::Object::new();
+                            let _ =
+                                js_sys::Reflect::set(&msg, &"type".into(), &"SKIP_WAITING".into());
+                            let _ = f.call1(&waiting, &msg);
+                        }
+                    }
+                }
+                let _ = win.location().reload();
+            }
+        }
+        update_ready.set(false);
+    };
+
+    view! {
+        <Show when=move || is_offline.get()>
+            <div class="yc-offline-pill" role="status" aria-live="polite">
+                "Offline — showing previously loaded data. Changes requiring sync wait until you reconnect."
+            </div>
+        </Show>
+
+        <Show when=move || update_ready.get()>
+            <aside class="yc-pwa-banner" role="status" aria-live="polite">
+                <div>
+                    <strong>"Update ready"</strong>
+                    <span class="yc-subtle">" — reload when you finish any active timer or unsaved edit."</span>
+                </div>
+                <div class="yc-row" style="gap:6px">
+                    <button type="button" class="yc-btn yc-btn-sm yc-btn-primary" on:click=apply_update>"Update now"</button>
+                    <button type="button" class="yc-btn yc-btn-sm yc-btn-ghost" on:click=move |_| update_ready.set(false)>"Later"</button>
+                </div>
+            </aside>
+        </Show>
+
+        <Show when=move || !dismissed.get() && (install_ready.get() || ios_hint.get())>
+            <aside class="yc-pwa-banner" role="region" aria-label="Install YearCraft">
+                <div class="yc-row" style="gap:10px;min-width:0">
+                    <img src="/icons/icon-192.png" alt="" width="32" height="32" style="border-radius:8px;flex-shrink:0"/>
+                    <div style="min-width:0">
+                        <strong>"Install YearCraft"</strong>
+                        <p class="yc-subtle" style="font-size:0.78rem">
+                            {move || if ios_hint.get() && !install_ready.get() {
+                                "On iOS Safari, tap Share → Add to Home Screen for full-screen launch."
+                            } else {
+                                "Launch directly from your home screen or desktop app launcher."
+                            }}
+                        </p>
+                    </div>
+                </div>
+                <div class="yc-row" style="gap:6px;flex-shrink:0">
+                    <Show when=move || install_ready.get()>
+                        <button type="button" class="yc-btn yc-btn-sm yc-btn-primary" on:click=trigger_install>"Install"</button>
+                    </Show>
+                    <button type="button" class="yc-btn yc-btn-sm yc-btn-ghost" on:click=dismiss_install>"Not now"</button>
+                </div>
             </aside>
         </Show>
     }

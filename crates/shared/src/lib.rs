@@ -1,10 +1,14 @@
 //! Shared domain models, DTOs, validation, and pure calculations for YearCraft.
 
+pub mod accuracy;
 pub mod calc;
 pub mod cash;
 pub mod planning;
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Project {
+    pub description: String,
+    pub deadline: Option<chrono::NaiveDate>,
+    pub work: Vec<ProjectWork>,
     pub id: uuid::Uuid,
     pub name: String,
     pub revision: i64,
@@ -15,12 +19,29 @@ pub struct Project {
     pub total: i64,
 }
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct ProjectWork {
+    pub id: uuid::Uuid,
+    pub title: String,
+    pub completed: bool,
+    pub blocked_by: Option<String>,
+    pub estimate: Option<i32>,
+    pub minutes: i64,
+    pub milestone: bool,
+    pub due: Option<chrono::NaiveDate>,
+    pub finished: Option<chrono::DateTime<chrono::Utc>>,
+}
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Portfolio {
     pub projects: Vec<Project>,
     pub tasks: Vec<(uuid::Uuid, String)>,
 }
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct ProjectEdit {
+    #[serde(default)]
+    pub description: String,
+    pub deadline: Option<chrono::NaiveDate>,
+    #[serde(default)]
+    pub markers: Vec<uuid::Uuid>,
     pub id: Option<uuid::Uuid>,
     pub revision: i64,
     pub name: String,
@@ -43,9 +64,12 @@ pub struct LinkChoices {
     pub habits: Vec<(uuid::Uuid, String)>,
     pub savings: Vec<(uuid::Uuid, String)>,
 }
+pub mod calendar_import;
 pub mod environment;
 pub mod intelligence;
 pub mod nlp;
+pub mod occasions;
+pub mod study;
 pub mod validation;
 pub mod wellness;
 
@@ -66,6 +90,7 @@ pub struct TaskPlan {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct PlanningData {
+    pub templates: Vec<(Uuid, String)>,
     pub hours: Option<Hours>,
     pub tasks: Vec<TaskPlan>,
 }
@@ -74,7 +99,21 @@ pub struct PlanningData {
 pub enum PlanningChange {
     Hours(Hours),
     Task(TaskPlan),
+    SaveTemplate(Uuid),
+    UseTemplate(Uuid),
+    DeleteTemplate(Uuid),
+    Organize { ids: Vec<Uuid>, edit: TaskEdit },
     Disable,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskEdit {
+    Parent(Option<Uuid>),
+    Tags(Vec<String>),
+    Category(String),
+    Priority(i16),
+    StopRepeating,
 }
 
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
@@ -257,6 +296,7 @@ pub struct UserPublic {
 /// User-level preferences collected during onboarding and editable in Settings.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UserPreferences {
+    pub hidden_home: Vec<String>,
     pub user_id: Uuid,
     pub display_name: String,
     pub year_word: String,
@@ -285,6 +325,11 @@ pub struct OnboardingRequest {
 /// A daily task item.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TaskItem {
+    pub parent_id: Option<Uuid>,
+    pub category: String,
+    pub tags: Vec<String>,
+    pub focus_minutes: i64,
+    pub recurrence: Option<String>,
     pub id: Uuid,
     pub user_id: Uuid,
     pub title: String,
@@ -299,6 +344,7 @@ pub struct TaskItem {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CreateTaskRequest {
+    pub recurrence: Option<String>,
     pub title: String,
     pub notes: Option<String>,
     pub priority: Option<i16>,
@@ -317,6 +363,18 @@ pub struct UpdateTaskRequest {
 /// A trackable daily habit.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HabitItem {
+    pub prompt_at: Option<NaiveTime>,
+    pub quantity_target: Option<i32>,
+    pub unit: Option<String>,
+    pub quantity: Option<i32>,
+    pub recorded_target: Option<i32>,
+    pub recorded_unit: Option<String>,
+    pub routine: String,
+    pub weekdays: String,
+    pub scheduled_today: bool,
+    pub skipped_today: bool,
+    pub recent_skips: i64,
+    pub recent_done: i64,
     pub id: Uuid,
     pub user_id: Uuid,
     pub name: String,
@@ -340,8 +398,33 @@ pub struct CreateHabitRequest {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToggleHabitRequest {
+    pub quantity: Option<i32>,
+    pub expected_target: Option<i32>,
+    pub expected_unit: Option<String>,
+    #[serde(default)]
+    pub skipped: bool,
     pub logged_on: NaiveDate,
     pub completed: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RoutinePlan {
+    pub prompt_at: Option<NaiveTime>,
+    pub quantity_target: Option<i32>,
+    pub unit: Option<String>,
+    pub routine: String,
+    pub weekdays: String,
+    pub position: i32,
+    pub target: i16,
+}
+
+impl HabitItem {
+    pub fn needs_checkin(&self) -> bool {
+        self.scheduled_today
+            && !self.skipped_today
+            && !self.completed_today
+            && self.week_dots.iter().filter(|d| **d).count() < self.target_per_week as usize
+    }
 }
 
 /// Daily mood log entry.
@@ -374,6 +457,7 @@ pub struct JournalEntry {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UpsertJournalRequest {
+    pub previous: Option<DateTime<Utc>>,
     pub entry_date: NaiveDate,
     pub title: String,
     pub content: String,
@@ -468,6 +552,8 @@ pub struct MealItem {
 /// Goal and milestone items.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GoalMilestone {
+    #[serde(default)]
+    pub completed_at: Option<DateTime<Utc>>,
     pub id: Uuid,
     pub goal_id: Uuid,
     pub title: String,
@@ -617,6 +703,8 @@ pub struct MonthlySummary {
 /// Real authenticated dashboard overview powering `/Home`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DashboardSnapshot {
+    pub hidden_home: Vec<String>,
+    pub onboarding_completed: bool,
     pub open_tasks: i64,
     pub completed_tasks_today: i64,
     pub active_habits: i64,
@@ -659,6 +747,12 @@ pub struct VisionBoardItem {
     pub pos_y: Decimal,
     pub width: i32,
     pub height: i32,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct VisionLink {
+    pub previous: Option<Uuid>,
+    pub goal: Option<Uuid>,
 }
 
 /// Guided monthly reflection.
@@ -729,6 +823,76 @@ pub struct BalanceWeek {
 pub struct BalanceLog {
     pub monday: chrono::NaiveDate,
     pub weeks: Vec<BalanceWeek>,
+}
+#[derive(Serialize, Deserialize)]
+pub struct SearchRequest {
+    pub term: String,
+    pub area: String,
+}
+impl SearchRequest {
+    pub const AREAS: [&'static str; 9] = [
+        "All", "Tasks", "Projects", "Goals", "Events", "Habits", "Finances", "Books", "Journal",
+    ];
+}
+#[derive(Clone, Serialize, Deserialize)]
+pub struct SearchResult {
+    pub area: String,
+    pub label: String,
+    pub details: String,
+    pub link: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LedgerRow {
+    pub date: NaiveDate,
+    pub category: String,
+    pub amount: Decimal,
+    pub income: bool,
+    pub description: String,
+    pub duplicate: bool,
+}
+#[derive(Serialize, Deserialize)]
+pub struct ImportRequest {
+    pub csv: String,
+    pub approved: Option<Vec<LedgerRow>>,
+}
+
+pub const HOME_SECTIONS: [&str; 14] = [
+    "Tasks",
+    "Habits",
+    "Finances",
+    "Goals",
+    "Calendar",
+    "Wellness",
+    "Journal",
+    "Insights",
+    "Focus",
+    "Library",
+    "Content",
+    "Vision",
+    "Year in Dots",
+    "Reset",
+];
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Notebook {
+    pub goals: Vec<(uuid::Uuid, String)>,
+    pub projects: Vec<(uuid::Uuid, String)>,
+    pub owner: uuid::Uuid,
+    pub key: [u8; 32],
+    pub notes: Vec<Note>,
+}
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq)]
+pub struct Note {
+    pub goal_id: Option<uuid::Uuid>,
+    pub project_id: Option<uuid::Uuid>,
+    pub id: uuid::Uuid,
+    pub title: String,
+    pub body: String,
+    pub collection: String,
+    pub pinned: bool,
+    pub favorite: bool,
+    pub archived: bool,
+    pub revision: i64,
 }
 #[cfg(test)]
 mod tests {

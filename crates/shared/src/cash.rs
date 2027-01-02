@@ -27,7 +27,24 @@ pub struct Budget {
     pub spent: Decimal,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Debt {
+    pub id: Uuid,
+    pub name: String,
+    pub outstanding: Decimal,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Movement {
+    pub source: String,
+    pub target: String,
+    pub amount: Decimal,
+    pub date: NaiveDate,
+    pub repayment: bool,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CashBook {
+    pub tracked_net: Decimal,
+    pub debts: Vec<Debt>,
+    pub recent: Vec<Movement>,
     pub today: NaiveDate,
     pub accounts: Vec<Account>,
     pub rules: Vec<Rule>,
@@ -37,6 +54,17 @@ pub struct CashBook {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CashChange {
+    Debt {
+        name: String,
+        outstanding: Decimal,
+    },
+    Move {
+        id: Uuid,
+        source: Uuid,
+        destination: Option<Uuid>,
+        debt: Option<Uuid>,
+        amount: Decimal,
+    },
     Account {
         name: String,
         balance: Decimal,
@@ -137,6 +165,27 @@ impl CashBook {
     }
 }
 #[test]
+fn leap_installment_boundaries() {
+    let day = |month, date| NaiveDate::from_ymd_opt(2028, month, date).unwrap();
+    let remaining = Decimal::from(100);
+    assert_eq!(
+        installment(day(1, 15), day(3, 31), remaining),
+        (3, Decimal::new(3334, 2))
+    );
+    assert_eq!(
+        installment(day(1, 15), day(2, 29), remaining),
+        (2, Decimal::from(50))
+    );
+    assert_eq!(
+        installment(day(1, 15), day(2, 28), remaining),
+        (1, remaining)
+    );
+    assert_eq!(
+        installment(day(2, 29), day(2, 28), remaining),
+        (0, Decimal::ZERO)
+    );
+}
+#[test]
 fn leap_payment_before_income() {
     let today = NaiveDate::from_ymd_opt(2028, 2, 1).unwrap();
     let rule = Rule {
@@ -148,6 +197,9 @@ fn leap_payment_before_income() {
         monthly: true,
     };
     let book = CashBook {
+        tracked_net: Decimal::from(110),
+        debts: vec![],
+        recent: vec![],
         today,
         accounts: vec![Account {
             id: Uuid::nil(),

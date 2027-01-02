@@ -79,7 +79,7 @@ async fn availability(
         .bind(id).bind(today).bind(&zone).bind(days).fetch_all(pool).await?;
     let events=sqlx::query_as::<_,(Uuid,NaiveDateTime,NaiveDateTime,Option<Uuid>)>("SELECT id,
         event_date+coalesce(start_time,time '00:00'),event_date+(all_day OR end_time IS NULL OR end_time<=start_time)::int+coalesce(end_time,time '00:00'),task_id
-        FROM calendar_events WHERE user_id=$1 AND event_date BETWEEN $2::date-1 AND $2::date+$3::int ORDER BY 2")
+        FROM calendar_events WHERE user_id=$1 AND category<>'reminder' AND event_date BETWEEN $2::date-1 AND $2::date+$3::int ORDER BY 2")
         .bind(id).bind(today).bind(days).fetch_all(pool).await?;
     let now = sqlx::query_scalar::<_, NaiveDateTime>("SELECT now() AT TIME ZONE $1")
         .bind(&zone)
@@ -97,7 +97,18 @@ async fn availability(
     }))
 }
 
-pub async fn room(pool: &PgPool, id: Uuid, today: NaiveDate) -> Result<Option<(i64, i64)>, Error> {
+pub struct Room {
+    pub today: i64,
+    pub week: i64,
+    pub opening: Option<Span>,
+}
+fn opening(free: &[Span], today: NaiveDate) -> Option<Span> {
+    let midnight = today.succ_opt()?.and_time(chrono::NaiveTime::MIN);
+    free.iter()
+        .map(|&(a, b)| (a, b.min(midnight)))
+        .find(|(a, b)| a.date() == today && (*b - *a).num_minutes() > 0)
+}
+pub async fn room(pool: &PgPool, id: Uuid, today: NaiveDate) -> Result<Option<Room>, Error> {
     Ok(availability(pool, id, today, 7).await?.map(|w| {
         let minutes = |days| {
             capacity(
@@ -106,7 +117,11 @@ pub async fn room(pool: &PgPool, id: Uuid, today: NaiveDate) -> Result<Option<(i
                 w.pause.into(),
             )
         };
-        (minutes(1), minutes(7))
+        Room {
+            today: minutes(1),
+            week: minutes(7),
+            opening: opening(&w.free, today),
+        }
     }))
 }
 
@@ -247,7 +262,7 @@ pub async fn suggestions(
         rec.supporting_data.push_str(&format!(
             " {total} minutes estimated from {}, {logged} focused, {booked} scheduled.",
             if learned {
-                "the median of at least three same-title completions over 180 days"
+                "recorded focus on at least three same-title completions over 180 days (median, or latest if three or more scored forecasts favor it). Unlogged work is unknown"
             } else {
                 "your entry"
             }
@@ -538,7 +553,7 @@ pub async fn linked(
  urgency:if risk{InsightUrgency::Attention}else{InsightUrgency::Info},title:format!("Plan for {}",g.title),
  observation:if risk{"Review the deadline or available resources before adding more work.".into()}else{"Check the linked work before choosing a next step.".into()},
  supporting_data:evidence.join(". "),reason:format!("{next}. A smaller checkpoint can make the remaining work easier to track."),
- assumptions:"Capacity excludes bookings and breaks. Linked bookings count toward estimates. This estimate assumes flexible tasks with dated work through the target or next 365 days counted first. Prerequisites run first. Only bookings after their completion count. Independent undated work is excluded. This is one possible order. Missing estimates use the median of at least three same-title completions over 180 days when personalization allows. Otherwise no date is projected.".into(),
+ assumptions:"Capacity excludes bookings and breaks. Linked bookings count toward estimates. This estimate assumes flexible tasks with dated work through the target or next 365 days counted first. Prerequisites run first. Only bookings after their completion count. Independent undated work is excluded. This is one possible order. Missing estimates use recorded focus on at least three same-title completions over 180 days (median, or latest if three or more scored forecasts favor it). Unlogged work is unknown when personalization allows. Otherwise no date is projected.".into(),
  suggested_action_label:"Create next-step task".into(),action:RecommendationAction::CreateTask{title:next,due_date:Some(today)},module_href:format!("/Goals/{}",g.id)});
     }
     Ok(out)
@@ -558,6 +573,9 @@ fn conflicts_and_overnight() {
     );
     assert!(conflict);
     assert_eq!(capacity(&free, t(240), 10), 130);
+    assert_eq!(opening(&free, a.date()), Some((a, t(30))));
+    assert_eq!(opening(&free[1..], a.date()), None);
+    assert_eq!(opening(&[(a, t(240))], a.date()), Some((a, t(120))));
     assert_eq!(slots(&free, 60, t(240)), ["2027-01-02T00:10"]);
     assert!(slots(&free, 60, t(120)).is_empty());
 }
