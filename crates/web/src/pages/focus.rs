@@ -27,6 +27,9 @@ struct ActiveFocus {
 
 #[cfg(feature = "hydrate")]
 fn save_active(a: Option<&ActiveFocus>) {
+    if api::local_mode() {
+        return;
+    }
     if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
         match a {
             Some(v) => {
@@ -46,6 +49,9 @@ fn save_active(_a: Option<&ActiveFocus>) {}
 
 #[cfg(feature = "hydrate")]
 fn load_active() -> Option<ActiveFocus> {
+    if api::local_mode() {
+        return None;
+    }
     let storage = web_sys::window().and_then(|w| w.local_storage().ok().flatten())?;
     let raw = storage.get_item(ACTIVE_KEY).ok().flatten()?;
     serde_json::from_str(&raw).ok()
@@ -112,7 +118,31 @@ pub fn FocusPage() -> impl IntoView {
     let (elapsed_secs, set_elapsed_secs) = signal(0i64);
 
     let saving = RwSignal::new(false);
-    // Load sessions & open tasks from Neon PostgreSQL.
+    let loading_timer = RwSignal::new(api::local_mode());
+    let checkpoint = move |timer: Option<ActiveFocus>| {
+        if !api::local_mode() {
+            save_active(timer.as_ref());
+            set_active.set(timer);
+            return;
+        }
+        if saving.get_untracked() || loading_timer.get_untracked() {
+            return;
+        }
+        let owner = auth.user_id.get_untracked();
+        let change = (active.get_untracked(), timer);
+        saving.set(true);
+        api::spawn(async move {
+            let result =
+                api::send_json::<_, serde_json::Value>("PUT", "/api/local/timer", &change).await;
+            if saving.try_set(false).is_none() && auth.user_id.get_untracked() == owner {
+                match result {
+                    Ok(_) => set_active.set(change.1),
+                    Err(e) => auth.show_toast(format!("Timer checkpoint failed. {e}")),
+                }
+            }
+        });
+    };
+    // Restore the current account's timer before accepting another start.
     Effect::new(move |_| {
         let owner = auth.user_id.get();
         set_active.set(load_active().filter(|a| {
@@ -127,6 +157,32 @@ pub fn FocusPage() -> impl IntoView {
         set_selected_task_id.set(None);
         if owner.is_some() {
             api::spawn(async move {
+                if api::local_mode() {
+                    let restored = api::get_json::<Option<ActiveFocus>>("/api/local/timer").await;
+                    if loading_timer.try_set(false).is_some()
+                        || auth.user_id.get_untracked() != owner
+                    {
+                        return;
+                    }
+                    match restored {
+                        Ok(Some(a))
+                            if Some(a.owner) == owner
+                                && (0.0..172800000.).contains(&(now_ms() - a.started_at_ms))
+                                && a.paused_ms >= 0.0
+                                && a.interruptions >= 0 =>
+                        {
+                            if matches!(active.try_get_untracked(), Some(None)) {
+                                set_active.set(Some(a));
+                            }
+                        }
+                        Ok(Some(a)) if Some(a.owner) == owner => {
+                            set_active.set(Some(a));
+                            auth.show_toast("Timer outside the recovery window. Review and discard it before starting another.");
+                        }
+                        Err(e) => auth.show_toast(e),
+                        _ => {}
+                    }
+                }
                 if let Ok(list) = api::get_json::<Vec<FocusSession>>("/api/focus-sessions").await {
                     if auth.user_id.get_untracked() != owner {
                         return;
@@ -192,18 +248,15 @@ pub fn FocusPage() -> impl IntoView {
             started_at_ms: now_ms(),
             task_id: selected_task_id.get(),
         };
-        save_active(Some(&a));
-        set_active.set(Some(a));
+        checkpoint(Some(a));
         set_elapsed_secs.set(0);
     };
 
     let toggle = move |_| {
-        set_active.update(|a| {
-            if let Some(t) = a {
-                t.toggle(now_ms());
-                save_active(Some(t))
-            }
-        })
+        if let Some(mut t) = active.get_untracked() {
+            t.toggle(now_ms());
+            checkpoint(Some(t))
+        }
     };
     let finish_and_save = move |_| {
         if saving.get_untracked() {
@@ -273,8 +326,7 @@ pub fn FocusPage() -> impl IntoView {
     };
 
     let cancel_session = move |_| {
-        save_active(None);
-        set_active.set(None);
+        checkpoint(None);
         set_elapsed_secs.set(0);
     };
 
@@ -388,7 +440,7 @@ pub fn FocusPage() -> impl IntoView {
                            <Show
                                when=move || active.get().is_some()
                                fallback=move || view! {
-                                   <button type="button" class="yc-btn yc-btn-primary yc-btn-lg" on:click=start_session>"Start session"</button>
+                                   <button type="button" class="yc-btn yc-btn-primary yc-btn-lg" disabled=move ||saving.get()||loading_timer.get() on:click=start_session>"Start session"</button>
                                }
                            >
                                <button type="button" class="yc-btn" disabled=move ||saving.get() on:click=toggle>{move ||if active.get().is_some_and(|a|a.paused_at.is_some()){"Resume"}else{"Pause"}}</button>

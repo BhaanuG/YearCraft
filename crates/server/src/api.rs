@@ -96,11 +96,11 @@ pub async fn register(
         }
     };
 
-    let user = match yearcraft_db::create_user_with_preferences(
+    let user = match yearcraft_db::create_account(
         pool,
         &email,
         &password_hash,
-        &display_name,
+        (!crate::security::auth_only_mode()).then_some(display_name.as_str()),
     )
     .await
     {
@@ -221,6 +221,9 @@ pub async fn me(State(state): State<AppState>, headers: HeaderMap) -> Response {
         Ok(u) => u,
         Err(r) => return r,
     };
+    if crate::security::auth_only_mode() {
+        return Json(json!({"user_id":user_id})).into_response();
+    }
     match yearcraft_db::get_preferences(pool, user_id).await {
         Ok(Some(prefs)) => (
             StatusCode::OK,
@@ -3617,7 +3620,7 @@ pub async fn notes(State(state): State<AppState>, headers: HeaderMap) -> Respons
                 [("cache-control", "private, no-store")],
                 Json(yearcraft_shared::Notebook {
                     owner,
-                    key,
+                    key: Some(key),
                     notes: rows,
                     goals,
                     projects,

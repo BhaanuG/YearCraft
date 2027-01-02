@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="yc-storage" content="local"><title>YearCraft · Offline</title>
+<link rel="stylesheet" href="/pkg/yearcraft-web.css">
+</head><body>
+<main class="yc-auth-gate"><h1>Open an encrypted vault</h1>
+<p>Offline on this device. Select a vault, then enter its passphrase. Account changes require a connection.</p>
+<div id="vaults"></div><p role="status">Looking for local vaults…</p></main>
+<script src="/vault-idb.js"></script>
+<script type="module">
+const status=document.querySelector('[role=status]');
+try {
+  const db=await new Promise((resolve,reject)=>{
+    const req=indexedDB.open('yearcraft-vault-v1',1);
+    req.onupgradeneeded=()=>req.transaction.abort();
+    req.onsuccess=()=>resolve(req.result);
+    req.onerror=reject;
+  });
+  const keys=await new Promise((resolve,reject)=>{
+    const req=db.transaction('headers').objectStore('headers').getAllKeys();
+    req.onsuccess=()=>resolve(req.result);
+    req.onerror=reject;
+  });
+  db.close();
+  const owners=keys.filter(k=>typeof k==='string' && /^[a-f0-9-]{36}$/.test(k));
+  status.textContent=owners.length?'':'No local vault found. Connect to set one up.';
+  for (const owner of owners) {
+    const button=document.createElement('button');
+    button.className='yc-btn';button.textContent='Vault ending '+owner.slice(-8);
+    button.onclick=async()=>{
+      try {
+        document.querySelectorAll('button').forEach(b=>b.disabled=true);
+        status.textContent='Opening the local app…';
+        const app=await import('/pkg/yearcraft-web.js');
+        await app.default();
+        document.documentElement.dataset.offlineVault=owner;
+        document.body.replaceChildren();
+        app.open_offline();
+      } catch {
+        document.body.textContent='Offline app unavailable. Reconnect and reload. Your vault was not changed.';
+      }
+    };
+    document.getElementById('vaults').append(button);
+  }
+} catch { status.textContent='Cannot open storage. Connect to set up a vault or check browser permissions.'; }
+</script></body></html>

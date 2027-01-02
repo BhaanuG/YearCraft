@@ -2,6 +2,33 @@
 
 use serde::{de::DeserializeOwned, Serialize};
 
+pub fn local_mode() -> bool {
+    #[cfg(feature = "hydrate")]
+    return web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.query_selector("meta[name=yc-storage]").ok().flatten())
+        .and_then(|m| m.get_attribute("content"))
+        .as_deref()
+        != Some("server");
+    #[cfg(not(feature = "hydrate"))]
+    false
+}
+
+#[cfg(feature = "hydrate")]
+pub fn offline_owner() -> Option<uuid::Uuid> {
+    web_sys::window()?
+        .document()?
+        .document_element()?
+        .get_attribute("data-offline-vault")?
+        .parse()
+        .ok()
+}
+#[cfg(feature = "hydrate")]
+fn personal(url: &str) -> bool {
+    offline_owner().is_some()
+        || (local_mode() && !url.starts_with("/api/auth/") && url != "/api/account")
+}
+
 #[cfg(feature = "hydrate")]
 use gloo_net::http::{Method, RequestBuilder};
 #[cfg(feature = "hydrate")]
@@ -24,12 +51,20 @@ async fn extract_error(resp: gloo_net::http::Response) -> String {
 
 #[cfg(feature = "hydrate")]
 pub async fn get_json<T: DeserializeOwned>(url: &str) -> Result<T, String> {
-    let resp = RequestBuilder::new(url)
-        .method(Method::GET)
-        .credentials(RequestCredentials::SameOrigin)
-        .send()
-        .await
-        .map_err(|e| format!("Network error: {e}"))?;
+    if personal(url) {
+        return crate::vault_store::execute("GET", url, serde_json::Value::Null).await;
+    }
+    let read = || {
+        RequestBuilder::new(url)
+            .method(Method::GET)
+            .credentials(RequestCredentials::SameOrigin)
+            .send()
+    };
+    let mut resp = read().await.map_err(|e| format!("Network error: {e}"))?;
+    // A concurrent publication can outlast the server's bounded wait after undo.
+    if url == "/api/intelligence/recommendations" && resp.status() == 503 && !personal(url) {
+        resp = read().await.map_err(|e| format!("Network error: {e}"))?;
+    }
     if !resp.ok() {
         return Err(extract_error(resp).await);
     }
@@ -49,6 +84,14 @@ pub async fn send_json<B: Serialize, T: DeserializeOwned>(
     url: &str,
     body: &B,
 ) -> Result<T, String> {
+    if personal(url) {
+        return crate::vault_store::execute(
+            method,
+            url,
+            serde_json::to_value(body).map_err(|_| "Invalid local request")?,
+        )
+        .await;
+    }
     let m = match method {
         "POST" => Method::POST,
         "PUT" => Method::PUT,
@@ -84,6 +127,9 @@ pub async fn send_json<B: Serialize, T: DeserializeOwned>(
 
 #[cfg(feature = "hydrate")]
 pub async fn send_empty(method: &str, url: &str) -> Result<(), String> {
+    if personal(url) {
+        return crate::vault_store::execute(method, url, serde_json::Value::Null).await;
+    }
     let m = match method {
         "DELETE" => Method::DELETE,
         "POST" => Method::POST,

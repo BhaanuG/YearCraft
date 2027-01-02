@@ -431,6 +431,70 @@ fn partial_uses_only_recorded_targets() {
     assert_eq!(remaining(Some(9), Some(8)), None);
 }
 
+pub type WeekdayPair = (
+    uuid::Uuid,
+    uuid::Uuid,
+    Option<Decimal>,
+    Option<Decimal>,
+    i16,
+    i16,
+    i32,
+    i32,
+);
+pub fn add_weekday_evidence(sleep: &mut Recommendation, pairs: &[WeekdayPair]) {
+    let mut comparisons = Vec::new();
+    for (name, values) in [
+        (
+            "sleep hours",
+            pairs.iter().map(|p| (p.2, p.3)).collect::<Vec<_>>(),
+        ),
+        (
+            "water glasses",
+            pairs
+                .iter()
+                .map(|p| (Some(p.4.into()), Some(p.5.into())))
+                .collect(),
+        ),
+        (
+            "steps",
+            pairs
+                .iter()
+                .map(|p| (Some(p.6.into()), Some(p.7.into())))
+                .collect(),
+        ),
+    ] {
+        if let Some(summary) = paired_summary(name, &values) {
+            comparisons.push(summary);
+        }
+    }
+    if !comparisons.is_empty() {
+        sleep.supporting_data.push_str(&format!(" Matched weekdays, previous week to latest seven days (medians): {}. Zero or absent entries excluded because default zeros can be ambiguous. No causal inference.",comparisons.join(", ")));
+        sleep.sources.extend(pairs.iter().flat_map(|p| [p.0, p.1]));
+        sleep.sources.sort_unstable();
+        sleep.sources.dedup();
+    }
+}
+pub fn paired_summary(name: &str, values: &[(Option<Decimal>, Option<Decimal>)]) -> Option<String> {
+    let (mut a, mut b): (Vec<_>, Vec<_>) = values
+        .iter()
+        .filter_map(|&(a, b)| Some((a?, b?)))
+        .filter(|&(a, b)| a > Decimal::ZERO && b > Decimal::ZERO)
+        .unzip();
+    let n = a.len();
+    if !(5..=7).contains(&n) {
+        return None;
+    }
+    let median = |v: &mut Vec<Decimal>| {
+        v.sort();
+        (v[(n - 1) / 2] + v[n / 2]) / Decimal::from(2)
+    };
+    Some(format!(
+        "{name} {} to {} ({n} pairs)",
+        median(&mut a),
+        median(&mut b)
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

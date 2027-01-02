@@ -50,19 +50,40 @@ pub fn HealthPage() -> impl IntoView {
     let (meals, set_meals) = signal(Vec::<MealItem>::new());
 
     let refresh = RwSignal::new(0u32);
+    let saved = RwSignal::new(None::<HealthLog>);
+    let pending = RwSignal::new(true);
+    let save_status = RwSignal::new(String::new());
     Effect::new(move |_| {
-        refresh.track();
+        let generation = refresh.get();
+        let owner = auth.user_id.get();
+        saved.set(None);
+        pending.set(owner.is_some());
+        save_status.set(String::new());
+        set_sleep_quality.set(4);
         set_sleep_hrs.set(String::new());
         set_water.set(0);
         set_steps.set(0);
         set_meals.set(Vec::new());
         set_workouts.set(Vec::new());
-        if auth.user_id.get().is_some() {
+        if owner.is_some() {
             api::spawn(async move {
-                if let Ok(Some(h)) =
+                let loaded =
                     api::get_json::<Option<HealthLog>>(&format!("/api/health-logs?date={today}"))
-                        .await
+                        .await;
+                if refresh.try_get_untracked() != Some(generation)
+                    || auth.user_id.get_untracked() != owner
                 {
+                    return;
+                }
+                match loaded {
+                    Ok(log) => {
+                        saved.set(log);
+                        pending.set(false);
+                    }
+                    Err(_) => save_status
+                        .set("Could not load daily measurements. Reload before editing.".into()),
+                }
+                if let Some(h) = saved.get_untracked() {
                     set_water.set(h.water_glasses);
                     set_steps.set(h.steps);
                     if let Some(sh) = h.sleep_hours {
@@ -73,31 +94,73 @@ pub fn HealthPage() -> impl IntoView {
                     }
                 }
                 if let Ok(w) = api::get_json::<Vec<WorkoutItem>>("/api/workouts").await {
-                    set_workouts.set(w);
+                    if refresh.try_get_untracked() == Some(generation)
+                        && auth.user_id.get_untracked() == owner
+                    {
+                        set_workouts.set(w);
+                    }
                 }
                 if let Ok(m) = api::get_json::<Vec<MealItem>>("/api/meals").await {
-                    set_meals.set(m);
+                    if refresh.try_get_untracked() == Some(generation)
+                        && auth.user_id.get_untracked() == owner
+                    {
+                        set_meals.set(m);
+                    }
                 }
             });
         }
     });
 
-    let persist = move |w: i16, s: i32, sh: String, sq: i16| {
-        if auth.user_id.get().is_none() {
+    let persist = move |w: i16, s: i32, sleep: bool| {
+        let owner = auth.user_id.get_untracked();
+        if owner.is_none() {
             auth.auth_modal_open.set(true);
             return;
         }
-        let parsed = Decimal::from_str_exact(sh.trim()).ok();
+        if pending.get_untracked() {
+            return;
+        }
+        let generation = refresh.get_untracked();
+        let old = saved.get_untracked();
+        let (hours, quality) = if sleep {
+            let Ok(hours) = Decimal::from_str_exact(sleep_hrs.get_untracked().trim()) else {
+                save_status.set("Check sleep hours.".into());
+                return;
+            };
+            (Some(hours), Some(sleep_quality.get_untracked().clamp(1, 5)))
+        } else {
+            (
+                old.as_ref().and_then(|h| h.sleep_hours),
+                old.as_ref().and_then(|h| h.sleep_quality),
+            )
+        };
+        pending.set(true);
+        save_status.set("Saving measurements…".into());
         api::spawn(async move {
             let body = UpsertHealthLogRequest {
                 logged_on: today,
                 water_glasses: w.clamp(0, 30),
-                sleep_hours: parsed,
-                sleep_quality: parsed.map(|_| sq.clamp(1, 5)),
+                sleep_hours: hours,
+                sleep_quality: quality,
                 steps: s.max(0),
-                notes: None,
+                notes: old.and_then(|h| h.notes),
             };
-            let _ = api::send_json::<_, HealthLog>("PUT", "/api/health-logs", &body).await;
+            let result = api::send_json::<_, HealthLog>("PUT", "/api/health-logs", &body).await;
+            if refresh.try_get_untracked() != Some(generation)
+                || auth.user_id.get_untracked() != owner
+            {
+                return;
+            }
+            pending.set(false);
+            match result {
+                Ok(h) => {
+                    set_water.set(h.water_glasses);
+                    set_steps.set(h.steps);
+                    saved.set(Some(h));
+                    save_status.set("Measurements saved.".into());
+                }
+                Err(e) => save_status.set(format!("Measurements not saved. {e}")),
+            }
         });
     };
 
@@ -173,6 +236,7 @@ pub fn HealthPage() -> impl IntoView {
             </div>
         </header>
 
+        <p role="status">{save_status}</p>
         <div class="yc-rings-grid">
             <Card class="yc-ring-card">
                 <ActivityRing
@@ -184,8 +248,8 @@ pub fn HealthPage() -> impl IntoView {
                     <h3>"Hydration"</h3>
                     <p class="yc-subtle">{move || format!("Daily goal: {} glasses", auth.targets.get().water_target_glasses)}</p>
                     <div class="yc-row yc-mt-1">
-                        <button type="button" class="yc-btn yc-btn-sm yc-btn-primary" on:click=move |_| { let max_g = auth.targets.get_untracked().water_target_glasses.max(1); let v = (water.get() + 1).min(max_g); set_water.set(v); persist(v, steps.get(), sleep_hrs.get(), sleep_quality.get()); }>"+1"</button>
-                        <button type="button" aria-label="Reset water" class="yc-btn yc-btn-sm" on:click=move |_| { set_water.set(0); persist(0, steps.get(), sleep_hrs.get(), sleep_quality.get()); }>"Reset"</button>
+                        <button type="button" disabled=pending class="yc-btn yc-btn-sm yc-btn-primary" on:click=move |_| { let max_g = auth.targets.get_untracked().water_target_glasses.max(1); let v = (water.get() + 1).min(max_g); persist(v, steps.get(), false); }>"+1"</button>
+                        <button type="button" disabled=pending aria-label="Reset water" class="yc-btn yc-btn-sm" on:click=move |_| { persist(0, steps.get(), false); }>"Reset"</button>
                     </div>
                 </div>
             </Card>
@@ -196,8 +260,8 @@ pub fn HealthPage() -> impl IntoView {
                     <h3>"Movement"</h3>
                     <p class="yc-subtle yc-num">{move || format!("{} / {} steps", steps.get(), auth.targets.get().steps_target)}</p>
                     <div class="yc-row yc-mt-1">
-                        <button type="button" class="yc-btn yc-btn-sm yc-btn-primary" on:click=move |_| { let s = steps.get() + 1000; set_steps.set(s); persist(water.get(), s, sleep_hrs.get(), sleep_quality.get()); }>"+1k"</button>
-                        <button type="button" aria-label="Reset steps" class="yc-btn yc-btn-sm" on:click=move |_| { set_steps.set(0); persist(water.get(), 0, sleep_hrs.get(), sleep_quality.get()); }>"Reset"</button>
+                        <button type="button" disabled=pending class="yc-btn yc-btn-sm yc-btn-primary" on:click=move |_| { persist(water.get(), steps.get().saturating_add(1000), false); }>"+1k"</button>
+                        <button type="button" disabled=pending aria-label="Reset steps" class="yc-btn yc-btn-sm" on:click=move |_| { persist(water.get(), 0, false); }>"Reset"</button>
                     </div>
                 </div>
             </Card>
@@ -210,11 +274,11 @@ pub fn HealthPage() -> impl IntoView {
                         class="yc-row yc-mt-1"
                         on:submit=move |ev: leptos::ev::SubmitEvent| {
                             ev.prevent_default();
-                            persist(water.get(), steps.get(), sleep_hrs.get(), sleep_quality.get());
+                            persist(water.get(), steps.get(), true);
                         }
                     >
                         <input aria-label="Sleep hours" type="number" min="0" max="24" step="0.01" required class="yc-input" style="width:68px;padding:4px 8px" prop:value=sleep_hrs on:input=move |ev| set_sleep_hrs.set(event_target_value(&ev))/>
-                        <button type="submit" class="yc-btn yc-btn-sm">"Save"</button>
+                        <button type="submit" disabled=pending class="yc-btn yc-btn-sm">"Save"</button>
                     </form>
                 </div>
             </Card>

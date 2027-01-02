@@ -222,3 +222,129 @@ fn leap_payment_before_income() {
     assert_eq!(f.low, Decimal::new(-1, 2));
     assert_eq!(f.end, Decimal::from(100));
 }
+
+use crate::{
+    format_money,
+    intelligence::{InsightCategory, InsightUrgency, Recommendation, RecommendationAction},
+};
+pub fn add_cash_evidence(rows: &mut Vec<Recommendation>, book: &CashBook, currency: &str) {
+    let forecast = book.forecast(Decimal::ZERO);
+    let debt: Decimal = book.debts.iter().map(|d| d.outstanding).sum();
+    let money = |v| format_money(v, currency);
+    for r in rows
+        .iter_mut()
+        .filter(|r| r.key.starts_with("fin:deadline:"))
+    {
+        if forecast.opening.is_some() {
+            r.supporting_data.push_str(&format!(
+                " The 30-day low after reserves and scheduled cash flows is {} before new savings.",
+                money(forecast.low)
+            ));
+        } else {
+            r.supporting_data
+                .push_str(" No account balance was recorded. Available cash is unknown.");
+        }
+        if debt > Decimal::ZERO {
+            r.supporting_data.push_str(&format!(" Outstanding principal is {}. Only separately scheduled payments enter the forecast.",money(debt)));
+        }
+        r.sources.extend(
+            book.accounts
+                .iter()
+                .map(|a| a.id)
+                .chain(book.debts.iter().map(|d| d.id))
+                .chain(book.rules.iter().map(|r| r.id)),
+        );
+    }
+    rows.extend(alerts(book, currency, forecast));
+}
+fn alerts(book: &CashBook, currency: &str, f: Forecast) -> Vec<Recommendation> {
+    let mut rows = vec![];
+    let money = |v| format_money(v, currency);
+    let mut add = |key: String,
+                   title: String,
+                   observation: String,
+                   supporting_data: String,
+                   date: NaiveDate,
+                   sources: Vec<Uuid>| {
+        rows.push(Recommendation{
+            key,sources,as_of:Some(book.today),routine_limit:None,category:InsightCategory::Finance,urgency:InsightUrgency::Attention,
+            title,observation,supporting_data,
+            reason:"Review payment dates and essential costs before making other plans. A reminder can help you check the balance in time.".into(),
+            suggested_action_label:"Set review date".into(),action:RecommendationAction::CashReview{date},
+            assumptions:"Only recorded entries are included. Expected cash flows are separate from posted transactions. Outflows precede income on the same date.".into(),
+            module_href:"/Finances".into()
+        })
+    };
+    for b in &book.budgets {
+        if b.spent > b.limit_amount {
+            add(
+                format!("budget:{}", b.id),
+                format!("Review the {} budget", b.category),
+                format!(
+                    "Spending is {} above this month's limit.",
+                    money(b.spent - b.limit_amount)
+                ),
+                format!(
+                    "{} recorded against {}.",
+                    money(b.spent),
+                    money(b.limit_amount)
+                ),
+                book.today,
+                vec![b.id],
+            );
+        }
+    }
+    let required: Decimal = book
+        .goals
+        .iter()
+        .filter(|g| g.current_amount < g.target_amount)
+        .filter_map(|g| {
+            Some(
+                installment(
+                    book.today,
+                    g.target_date?,
+                    g.target_amount - g.current_amount,
+                )
+                .1,
+            )
+        })
+        .sum();
+    if f.opening.is_some() && required > Decimal::ZERO && required > f.low {
+        add("cash:reserve".into(),"Check savings before setting money aside".into(),
+        format!("Reserving the next {} month-end total today would leave a low of {} over 30 days.",money(required),money(f.low-required)),
+        format!("Lowest projected balance after reserves is {}. Compare a smaller amount in Finances or review deadlines. Later deposits may have different timing.",money(f.low)),
+        book.today,book.goals.iter().map(|g|g.id).chain(book.accounts.iter().map(|a|a.id)).chain(book.rules.iter().map(|r|r.id)).collect());
+    }
+    if let Some(date) = f.pressure {
+        add(
+            format!("cash:{}", date),
+            "Check upcoming cash pressure".into(),
+            format!("Your planned balance after reserves falls below zero on {date}."),
+            format!("Lowest projected balance over 30 days: {}.", money(f.low)),
+            date,
+            book.accounts
+                .iter()
+                .map(|a| a.id)
+                .chain(book.rules.iter().map(|r| r.id))
+                .collect(),
+        );
+    }
+    for &(date, i) in &f.items {
+        let rule = &book.rules[i];
+        if rule.kind != "income" && (date - book.today).num_days() <= 7 {
+            add(
+                format!("payment:{}:{date}", rule.id),
+                format!("{} is coming up", rule.name),
+                format!("{} expected on {date}.", money(rule.amount)),
+                format!(
+                    "Recorded {} · {}",
+                    rule.kind,
+                    if rule.monthly { "monthly" } else { "one time" }
+                ),
+                date,
+                vec![rule.id],
+            );
+        }
+    }
+    rows
+}

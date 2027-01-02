@@ -4586,7 +4586,6 @@ dependencies = [
  "argon2",
  "axum",
  "chrono",
- "csv",
  "dotenvy",
  "hex",
  "leptos",
@@ -4615,12 +4614,17 @@ dependencies = [
 name = "yearcraft-shared"
 version = "0.1.0"
 dependencies = [
+ "aes-gcm",
+ "argon2",
  "chrono",
  "chrono-tz",
+ "csv",
  "rust_decimal",
  "serde",
+ "serde_json",
  "thiserror 2.0.27",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]
@@ -4629,6 +4633,7 @@ version = "0.1.0"
 dependencies = [
  "aes-gcm",
  "chrono",
+ "chrono-tz",
  "console_error_panic_hook",
  "gloo-net",
  "js-sys",

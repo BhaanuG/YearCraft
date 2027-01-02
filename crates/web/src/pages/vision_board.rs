@@ -13,6 +13,8 @@ pub fn VisionBoardPage() -> impl IntoView {
     let (title, set_title) = signal(String::new());
     let (note, set_note) = signal(String::new());
     let (img_url, set_img_url) = signal(String::new());
+    let image_input = NodeRef::<leptos::html::Input>::new();
+    let saving = RwSignal::new(false);
 
     Effect::new(move |_| {
         if auth.user_id.get().is_some() {
@@ -31,6 +33,9 @@ pub fn VisionBoardPage() -> impl IntoView {
 
     let add_card = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
+        if saving.get_untracked() {
+            return;
+        }
         if auth.user_id.get().is_none() {
             auth.auth_modal_open.set(true);
             return;
@@ -46,13 +51,48 @@ pub fn VisionBoardPage() -> impl IntoView {
         } else {
             Some(raw_url)
         };
+        #[cfg(feature = "hydrate")]
+        let stamp = crate::vault_store::epoch();
+        saving.set(true);
         api::spawn(async move {
+            #[cfg(feature = "hydrate")]
+            let img = if api::local_mode() {
+                let file = image_input
+                    .get_untracked()
+                    .and_then(|el| el.files())
+                    .and_then(|files| files.get(0));
+                let result = match file {
+                    Some(file) => crate::vault_store::vision_image(file)
+                        .await
+                        .map(|v| v.as_string()),
+                    None => Ok(None),
+                };
+                if stamp != crate::vault_store::epoch() || saving.try_get_untracked() != Some(true)
+                {
+                    return;
+                }
+                match result {
+                    Ok(image) => image,
+                    Err(_) => {
+                        saving.set(false);
+                        auth.show_toast("Choose a readable PNG, JPEG or WebP image up to 1.5 MB.");
+                        return;
+                    }
+                }
+            } else {
+                img
+            };
             let body = CreateVisionBody {
                 title: t,
                 note: n,
                 image_url: img,
             };
-            match api::send_json::<_, VisionBoardItem>("POST", "/api/vision-board", &body).await {
+            let result =
+                api::send_json::<_, VisionBoardItem>("POST", "/api/vision-board", &body).await;
+            if saving.try_set(false).is_some() {
+                return;
+            }
+            match result {
                 Ok(c) => {
                     set_cards.update(|l| l.insert(0, c));
                     set_title.set(String::new());
@@ -111,12 +151,16 @@ pub fn VisionBoardPage() -> impl IntoView {
                         <span>"Affirmation or note"</span>
                         <textarea class="yc-textarea" rows="2" placeholder="Why this matters to you..." prop:value=note on:input=move |ev| set_note.set(event_target_value(&ev))></textarea>
                     </label>
-                    <label class="yc-field">
+                    <Show when=api::local_mode fallback=move ||view!{<label class="yc-field">
                         <span>"Image URL (optional)"</span>
                         <input type="url" class="yc-input" placeholder="https://..." prop:value=img_url on:input=move |ev| set_img_url.set(event_target_value(&ev))/>
-                    </label>
+                    </label>}>
+                        <label class="yc-field"><span>"Image from device (optional)"</span>
+                            <input type="file" node_ref=image_input accept="image/png,image/jpeg,image/webp" disabled=saving/>
+                        </label>
+                    </Show>
                     <div class="yc-row" style="gap:8px">
-                        <button type="submit" class="yc-btn yc-btn-primary">"Pin to board"</button>
+                        <button type="submit" class="yc-btn yc-btn-primary" disabled=saving>"Pin to board"</button>
                         <button type="button" class="yc-btn yc-btn-ghost" on:click=move |_| set_composer_open.set(false)>"Cancel"</button>
                     </div>
                 </form>
@@ -144,7 +188,11 @@ pub fn VisionBoardPage() -> impl IntoView {
                 <For each=move || cards.get() key=|c| (c.id,c.goal_id) let:c>
                     <article class="yc-vision-card">
                         {if let Some(url) = c.image_url.clone().filter(|u| !u.is_empty()) {
-                            view! { <img referrerpolicy="no-referrer" src=url alt=c.title.clone() class="yc-vision-img"/> }.into_any()
+                            if api::local_mode() && !yearcraft_shared::validation::local_card_image(&url){
+                                view!{<span class="yc-subtle">"External image hidden for privacy."</span>}.into_any()
+                            }else{
+                                view! { <img referrerpolicy="no-referrer" src=url alt=c.title.clone() class="yc-vision-img"/> }.into_any()
+                            }
                         } else {
                             view! { <span></span> }.into_any()
                         }}

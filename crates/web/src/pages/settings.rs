@@ -23,9 +23,6 @@ pub fn SettingsPage() -> impl IntoView {
     Effect::new(move |_| {
         if auth.user_id.get().is_some() {
             api::spawn(async move {
-                if let Ok(list) = api::get_json::<Vec<SessionInfo>>("/api/auth/sessions").await {
-                    set_sessions.set(list);
-                }
                 if let Ok(ip) = api::get_json::<
                     yearcraft_shared::intelligence::IntelligencePreferences,
                 >("/api/intelligence/preferences")
@@ -88,6 +85,7 @@ pub fn SettingsPage() -> impl IntoView {
         #[cfg(feature = "hydrate")]
         {
             web_sys::window()
+                .filter(|_| !api::local_mode())
                 .and_then(|w| w.local_storage().ok().flatten())
                 .and_then(|s| s.get_item("yc_custom_targets_v1").ok().flatten())
                 .and_then(|raw| serde_json::from_str(&raw).ok())
@@ -99,6 +97,10 @@ pub fn SettingsPage() -> impl IntoView {
         }
     });
     let persist_custom_goals_local = move |_items: &Vec<(String, String, String)>| {
+        #[cfg(feature = "hydrate")]
+        if api::local_mode() {
+            return;
+        }
         #[cfg(feature = "hydrate")]
         if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
             if let Ok(raw) = serde_json::to_string(_items) {
@@ -175,6 +177,24 @@ pub fn SettingsPage() -> impl IntoView {
     ];
 
     let active_section = RwSignal::new("profile");
+    Effect::new(move |_| {
+        let owner = auth.user_id.get();
+        set_sessions.set(Vec::new());
+        if owner.is_some() && active_section.get() == "security" {
+            api::spawn(async move {
+                let result = api::get_json::<Vec<SessionInfo>>("/api/auth/sessions").await;
+                if auth.user_id.try_get_untracked() == Some(owner)
+                    && active_section.try_get_untracked() == Some("security")
+                {
+                    match result {
+                        Ok(list) => set_sessions.set(list),
+                        Err(_) => auth
+                            .show_toast("Could not load active sessions. Check your connection."),
+                    }
+                }
+            });
+        }
+    });
     let section_btn = move |id: &'static str, label: &'static str| {
         #[cfg(feature = "hydrate")]
         let slug = label.replace(' ', "-").replace('&', "And");
@@ -1060,8 +1080,7 @@ pub fn SettingsPage() -> impl IntoView {
                     let companion_char = RwSignal::new({
                         #[cfg(feature = "hydrate")]
                         {
-                            web_sys::window()
-                                .and_then(|w| w.local_storage().ok().flatten())
+                            crate::companion_store::storage()
                                 .and_then(|s| s.get_item("yc_wellness_character").ok().flatten())
                                 .unwrap_or_else(|| "sprout".to_string())
                         }
@@ -1073,8 +1092,7 @@ pub fn SettingsPage() -> impl IntoView {
                     let companion_enabled = RwSignal::new({
                         #[cfg(feature = "hydrate")]
                         {
-                            web_sys::window()
-                                .and_then(|w| w.local_storage().ok().flatten())
+                            crate::companion_store::storage()
                                 .and_then(|s| s.get_item("yc_wellness_enabled").ok().flatten())
                                 .map(|v| v != "false")
                                 .unwrap_or(true)
@@ -1087,8 +1105,7 @@ pub fn SettingsPage() -> impl IntoView {
                     let companion_interval = RwSignal::new({
                         #[cfg(feature = "hydrate")]
                         {
-                            web_sys::window()
-                                .and_then(|w| w.local_storage().ok().flatten())
+                            crate::companion_store::storage()
                                 .and_then(|s| s.get_item("yc_wellness_interval").ok().flatten())
                                 .unwrap_or_else(|| "30".to_string())
                         }
@@ -1100,8 +1117,7 @@ pub fn SettingsPage() -> impl IntoView {
                     let companion_entrance = RwSignal::new({
                         #[cfg(feature = "hydrate")]
                         {
-                            web_sys::window()
-                                .and_then(|w| w.local_storage().ok().flatten())
+                            crate::companion_store::storage()
                                 .and_then(|s| s.get_item("yc_wellness_entrance").ok().flatten())
                                 .unwrap_or_else(|| "walk_left".to_string())
                         }
@@ -1113,8 +1129,7 @@ pub fn SettingsPage() -> impl IntoView {
                     let custom_img_url = RwSignal::new({
                         #[cfg(feature = "hydrate")]
                         {
-                            web_sys::window()
-                                .and_then(|w| w.local_storage().ok().flatten())
+                            crate::companion_store::storage()
                                 .and_then(|s| s.get_item("yc_wellness_custom_img").ok().flatten())
                                 .filter(|v| !v.is_empty())
                         }
@@ -1126,8 +1141,7 @@ pub fn SettingsPage() -> impl IntoView {
                     let custom_name = RwSignal::new({
                         #[cfg(feature = "hydrate")]
                         {
-                            web_sys::window()
-                                .and_then(|w| w.local_storage().ok().flatten())
+                            crate::companion_store::storage()
                                 .and_then(|s| s.get_item("yc_wellness_custom_name").ok().flatten())
                                 .filter(|v| !v.trim().is_empty())
                                 .unwrap_or_else(|| "Custom".to_string())
@@ -1137,16 +1151,25 @@ pub fn SettingsPage() -> impl IntoView {
                             "Custom".to_string()
                         }
                     });
-                    let path_start = RwSignal::new((12_i32, 78_i32)); // % inside 100x100 pad
-                    let path_mid = RwSignal::new((48_i32, 34_i32));
+                    let default_path = [(12_i32,78_i32),(48_i32,34_i32)];
+                    #[cfg(feature = "hydrate")]
+                    let [start,mid] = crate::companion_store::storage()
+                        .and_then(|s| s.get_item("yc_wellness_custom_path").ok().flatten())
+                        .and_then(|s| crate::auto_rig::path_points(&s))
+                        .unwrap_or(default_path);
+                    #[cfg(not(feature = "hydrate"))]
+                    let [start,mid] = default_path;
+                    let path_start = RwSignal::new(start);
+                    let path_mid = RwSignal::new(mid);
                     let path_step = RwSignal::new(0_u8); // 0 = set start, 1 = set mid curve
                     let just_uploaded = RwSignal::new(false);
+                    #[cfg(feature = "hydrate")]
+                    let upload_generation = RwSignal::new(0u64);
                     let studio_playing = RwSignal::new(true);
                     let studio_3d = RwSignal::new({
                         #[cfg(feature = "hydrate")]
                         {
-                            web_sys::window()
-                                .and_then(|w| w.local_storage().ok().flatten())
+                            crate::companion_store::storage()
                                 .and_then(|s| s.get_item("yc_wellness_3d").ok().flatten())
                                 .unwrap_or_else(|| "tilt".to_string())
                         }
@@ -1158,8 +1181,7 @@ pub fn SettingsPage() -> impl IntoView {
                     let studio_speed = RwSignal::new({
                         #[cfg(feature = "hydrate")]
                         {
-                            web_sys::window()
-                                .and_then(|w| w.local_storage().ok().flatten())
+                            crate::companion_store::storage()
                                 .and_then(|s| s.get_item("yc_wellness_speed").ok().flatten())
                                 .unwrap_or_else(|| "1.0".to_string())
                         }
@@ -1171,8 +1193,7 @@ pub fn SettingsPage() -> impl IntoView {
                     let studio_scale = RwSignal::new({
                         #[cfg(feature = "hydrate")]
                         {
-                            web_sys::window()
-                                .and_then(|w| w.local_storage().ok().flatten())
+                            crate::companion_store::storage()
                                 .and_then(|s| s.get_item("yc_wellness_scale").ok().flatten())
                                 .unwrap_or_else(|| "1.0".to_string())
                         }
@@ -1185,8 +1206,7 @@ pub fn SettingsPage() -> impl IntoView {
                     let auto_rig_joints = RwSignal::new({
                         #[cfg(feature = "hydrate")]
                         {
-                            web_sys::window()
-                                .and_then(|w| w.local_storage().ok().flatten())
+                            crate::companion_store::storage()
                                 .and_then(|s| s.get_item("yc_wellness_autorig_v1").ok().flatten())
                                 .and_then(|raw| serde_json::from_str::<crate::auto_rig::RigJoints>(&raw).ok())
                         }
@@ -1198,8 +1218,7 @@ pub fn SettingsPage() -> impl IntoView {
                     let rig_action = RwSignal::new({
                         #[cfg(feature = "hydrate")]
                         {
-                            let raw = web_sys::window()
-                                .and_then(|w| w.local_storage().ok().flatten())
+                            let raw = crate::companion_store::storage()
                                 .and_then(|s| s.get_item("yc_wellness_rig_action").ok().flatten())
                                 .unwrap_or_else(|| "walk".to_string());
                             crate::auto_rig::RigAction::from_str_lossy(&raw)
@@ -1212,8 +1231,7 @@ pub fn SettingsPage() -> impl IntoView {
                     let rig_enabled = RwSignal::new({
                         #[cfg(feature = "hydrate")]
                         {
-                            web_sys::window()
-                                .and_then(|w| w.local_storage().ok().flatten())
+                            crate::companion_store::storage()
                                 .and_then(|s| s.get_item("yc_wellness_autorig_on").ok().flatten())
                                 .map(|v| v != "0")
                                 .unwrap_or(true)
@@ -1233,7 +1251,12 @@ pub fn SettingsPage() -> impl IntoView {
                                 auto_rig_joints.set(None);
                                 return;
                             }
+                            let epoch = crate::vault_store::epoch();
+                            let generation = upload_generation.get_untracked();
                             crate::auto_rig::analyze_image_data_url(data_url, move |detected| {
+                                if epoch != crate::vault_store::epoch() || upload_generation.try_get_untracked() != Some(generation) {
+                                    return;
+                                }
                                 if let Some(rig) = detected {
                                     let top_action = crate::auto_rig::suggested_actions(&rig)
                                         .first()
@@ -1242,7 +1265,7 @@ pub fn SettingsPage() -> impl IntoView {
                                     let summary = rig.summary.clone();
                                     auto_rig_joints.set(Some(rig.clone()));
                                     rig_action.set(top_action);
-                                    if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                    if let Some(s) = crate::companion_store::storage() {
                                         if let Ok(json) = serde_json::to_string(&rig) {
                                             let _ = s.set_item("yc_wellness_autorig_v1", &json);
                                         }
@@ -1264,7 +1287,7 @@ pub fn SettingsPage() -> impl IntoView {
                     #[cfg(feature = "hydrate")]
                     Effect::new(move |_| {
                         if let Some(url) = custom_img_url.get() {
-                            if auto_rig_joints.get_untracked().is_none() && !url.starts_with("data:image/gif") {
+                            if !just_uploaded.get_untracked() && auto_rig_joints.get_untracked().is_none() && !url.starts_with("data:image/gif") {
                                 run_auto_rig(url, false);
                             }
                         }
@@ -1349,8 +1372,7 @@ pub fn SettingsPage() -> impl IntoView {
                     let saved_presets = RwSignal::new({
                         #[cfg(feature = "hydrate")]
                         {
-                            web_sys::window()
-                                .and_then(|w| w.local_storage().ok().flatten())
+                            crate::companion_store::storage()
                                 .and_then(|s| s.get_item("yc_wellness_studio_presets_v1").ok().flatten())
                                 .and_then(|raw| serde_json::from_str::<Vec<(String, String, String, String, String, String)>>(&raw).ok())
                                 .unwrap_or_default()
@@ -1391,7 +1413,7 @@ pub fn SettingsPage() -> impl IntoView {
                                         class="yc-btn yc-btn-sm yc-btn-primary"
                                         on:click=move |_| {
                                             #[cfg(feature = "hydrate")]
-                                            if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                            if let Some(s) = crate::companion_store::storage() {
                                                 let _ = s.set_item("yc_wellness_character", &companion_char.get_untracked());
                                                 let _ = s.set_item("yc_wellness_entrance", &companion_entrance.get_untracked());
                                                 let _ = s.set_item("yc_wellness_preview", "1");
@@ -1421,7 +1443,7 @@ pub fn SettingsPage() -> impl IntoView {
                                                     companion_char.set(id.to_string());
                                                     companion_entrance.set(default_entrance.to_string());
                                                     #[cfg(feature = "hydrate")]
-                                                    if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                    if let Some(s) = crate::companion_store::storage() {
                                                         let _ = s.set_item("yc_wellness_character", id);
                                                         let _ = s.set_item("yc_wellness_entrance", default_entrance);
                                                     }
@@ -1481,18 +1503,26 @@ pub fn SettingsPage() -> impl IntoView {
                                                         .chars()
                                                         .take(24)
                                                         .collect::<String>();
-                                                    if !clean_name.is_empty() {
-                                                        custom_name.set(clean_name.clone());
-                                                    }
                                                     let Ok(reader) = web_sys::FileReader::new() else { return; };
+                                                    let epoch = crate::vault_store::epoch();
+                                                    let generation = upload_generation.get_untracked().wrapping_add(1);
+                                                    upload_generation.set(generation);
                                                     let reader_clone = reader.clone();
                                                     let onload = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(move || {
+                                                        if epoch != crate::vault_store::epoch() || upload_generation.try_get_untracked() != Some(generation) {
+                                                            return;
+                                                        }
                                                         if let Ok(res) = reader_clone.result() {
                                                             if let Some(data_url) = res.as_string() {
-                                                                custom_img_url.set(Some(data_url.clone()));
-                                                                companion_char.set("custom".to_string());
-                                                                if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                                if let Some(s) = crate::companion_store::storage() {
                                                                     if s.set_item("yc_wellness_custom_img", &data_url).is_ok() {
+                                                                        let _ = s.remove_item("yc_wellness_autorig_v1");
+                                                                        auto_rig_joints.set(None);
+                                                                        if !clean_name.is_empty() {
+                                                                            custom_name.set(clean_name.clone());
+                                                                        }
+                                                                        custom_img_url.set(Some(data_url.clone()));
+                                                                        companion_char.set("custom".to_string());
                                                                         let _ = s.set_item("yc_wellness_character", "custom");
                                                                         let _ = s.set_item("yc_wellness_custom_name", &custom_name.get_untracked());
                                                                         just_uploaded.set(true);
@@ -1532,7 +1562,7 @@ pub fn SettingsPage() -> impl IntoView {
                                                 class="yc-btn yc-btn-sm yc-btn-primary"
                                                 on:click=move |_| {
                                                     #[cfg(feature = "hydrate")]
-                                                    if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                    if let Some(s) = crate::companion_store::storage() {
                                                         let _ = s.set_item("yc_wellness_character", "custom");
                                                         let _ = s.set_item("yc_wellness_entrance", &companion_entrance.get_untracked());
                                                         let _ = s.set_item("yc_wellness_preview", "1");
@@ -1554,7 +1584,7 @@ pub fn SettingsPage() -> impl IntoView {
                                                 on:click=move |_| {
                                                     companion_entrance.set(id.to_string());
                                                     #[cfg(feature = "hydrate")]
-                                                    if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                    if let Some(s) = crate::companion_store::storage() {
                                                         let _ = s.set_item("yc_wellness_entrance", id);
                                                     }
                                                     auth.show_toast(format!("Entrance set to {name}."));
@@ -1588,7 +1618,7 @@ pub fn SettingsPage() -> impl IntoView {
                                                     class="yc-btn yc-btn-sm yc-btn-primary"
                                                     on:click=move |_| {
                                                         #[cfg(feature = "hydrate")]
-                                                        if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                        if let Some(s) = crate::companion_store::storage() {
                                                             let (sx, sy) = path_start.get_untracked();
                                                             let (mx, my) = path_mid.get_untracked();
                                                             let raw = format!("{}vw,{}vh|{}vw,{}vh", sx - 88, sy - 86, mx - 88, my - 86);
@@ -1607,7 +1637,7 @@ pub fn SettingsPage() -> impl IntoView {
                                                         path_mid.set((48, 34));
                                                         path_step.set(0);
                                                         #[cfg(feature = "hydrate")]
-                                                        if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                        if let Some(s) = crate::companion_store::storage() {
                                                             let _ = s.set_item("yc_wellness_custom_path", "-76vw,-8vh|-40vw,-52vh");
                                                         }
                                                     }
@@ -1630,7 +1660,7 @@ pub fn SettingsPage() -> impl IntoView {
                                                         path_mid.set(m_pt);
                                                         path_step.set(0);
                                                         #[cfg(feature = "hydrate")]
-                                                        if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                        if let Some(s) = crate::companion_store::storage() {
                                                             let raw = format!("{}vw,{}vh|{}vw,{}vh", s_pt.0 - 88, s_pt.1 - 86, m_pt.0 - 88, m_pt.1 - 86);
                                                             let _ = s.set_item("yc_wellness_custom_path", &raw);
                                                             let _ = s.set_item("yc_wellness_entrance", "custom_path");
@@ -1680,7 +1710,7 @@ pub fn SettingsPage() -> impl IntoView {
                                                     let (sx, sy) = path_start.get_untracked();
                                                     let (mx, my) = path_mid.get_untracked();
                                                     let raw = format!("{}vw,{}vh|{}vw,{}vh", sx - 88, sy - 86, mx - 88, my - 86);
-                                                    if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                    if let Some(s) = crate::companion_store::storage() {
                                                         let _ = s.set_item("yc_wellness_custom_path", &raw);
                                                         let _ = s.set_item("yc_wellness_entrance", "custom_path");
                                                     }
@@ -1738,7 +1768,7 @@ pub fn SettingsPage() -> impl IntoView {
                                             class="yc-btn yc-btn-sm yc-btn-primary"
                                             on:click=move |_| {
                                                 #[cfg(feature = "hydrate")]
-                                                if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                if let Some(s) = crate::companion_store::storage() {
                                                     let _ = s.set_item("yc_wellness_character", &companion_char.get_untracked());
                                                     let _ = s.set_item("yc_wellness_entrance", &companion_entrance.get_untracked());
                                                     let _ = s.set_item("yc_wellness_3d", &studio_3d.get_untracked());
@@ -1800,7 +1830,7 @@ pub fn SettingsPage() -> impl IntoView {
                                                                         let checked = event_target_checked(&ev);
                                                                         rig_enabled.set(checked);
                                                                         #[cfg(feature = "hydrate")]
-                                                                        if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                                        if let Some(s) = crate::companion_store::storage() {
                                                                             let _ = s.set_item("yc_wellness_autorig_on", if checked { "1" } else { "0" });
                                                                         }
                                                                     }
@@ -1857,7 +1887,7 @@ pub fn SettingsPage() -> impl IntoView {
                                                                             on:click=move |_| {
                                                                                 rig_action.set(act);
                                                                                 #[cfg(feature = "hydrate")]
-                                                                                if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                                                if let Some(s) = crate::companion_store::storage() {
                                                                                     let _ = s.set_item("yc_wellness_rig_action", act.as_str());
                                                                                 }
                                                                             }
@@ -1874,7 +1904,7 @@ pub fn SettingsPage() -> impl IntoView {
                                                                         on:click=move |_| {
                                                                             studio_speed.set(val.to_string());
                                                                             #[cfg(feature = "hydrate")]
-                                                                            if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                                            if let Some(s) = crate::companion_store::storage() {
                                                                                 let _ = s.set_item("yc_wellness_speed", val);
                                                                             }
                                                                         }
@@ -1895,7 +1925,7 @@ pub fn SettingsPage() -> impl IntoView {
                                                                                             r.neck_y = v;
                                                                                             r.shoulder_y = r.shoulder_y.max(v + 0.03);
                                                                                             #[cfg(feature = "hydrate")]
-                                                                                            if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                                                            if let Some(s) = crate::companion_store::storage() {
                                                                                                 if let Ok(json) = serde_json::to_string(r) { let _ = s.set_item("yc_wellness_autorig_v1", &json); }
                                                                                             }
                                                                                         }
@@ -1913,7 +1943,7 @@ pub fn SettingsPage() -> impl IntoView {
                                                                                         if let Some(r) = opt {
                                                                                             r.hip_y = v;
                                                                                             #[cfg(feature = "hydrate")]
-                                                                                            if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                                                            if let Some(s) = crate::companion_store::storage() {
                                                                                                 if let Ok(json) = serde_json::to_string(r) { let _ = s.set_item("yc_wellness_autorig_v1", &json); }
                                                                                             }
                                                                                         }
@@ -1933,7 +1963,7 @@ pub fn SettingsPage() -> impl IntoView {
                                                                                             r.arm_left_x = (r.center_x - half).clamp(0.08, 0.44);
                                                                                             r.arm_right_x = (r.center_x + half).clamp(0.56, 0.92);
                                                                                             #[cfg(feature = "hydrate")]
-                                                                                            if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                                                            if let Some(s) = crate::companion_store::storage() {
                                                                                                 if let Ok(json) = serde_json::to_string(r) { let _ = s.set_item("yc_wellness_autorig_v1", &json); }
                                                                                             }
                                                                                         }
@@ -1950,7 +1980,7 @@ pub fn SettingsPage() -> impl IntoView {
                                                                                     if let Some(r) = opt {
                                                                                         r.has_arms = c;
                                                                                         #[cfg(feature = "hydrate")]
-                                                                                        if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                                                        if let Some(s) = crate::companion_store::storage() {
                                                                                             if let Ok(json) = serde_json::to_string(r) { let _ = s.set_item("yc_wellness_autorig_v1", &json); }
                                                                                         }
                                                                                     }
@@ -1967,7 +1997,7 @@ pub fn SettingsPage() -> impl IntoView {
                                                                                     if let Some(r) = opt {
                                                                                         r.has_legs = c;
                                                                                         #[cfg(feature = "hydrate")]
-                                                                                        if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                                                        if let Some(s) = crate::companion_store::storage() {
                                                                                             if let Ok(json) = serde_json::to_string(r) { let _ = s.set_item("yc_wellness_autorig_v1", &json); }
                                                                                         }
                                                                                     }
@@ -2023,7 +2053,7 @@ pub fn SettingsPage() -> impl IntoView {
                                                                     studio_3d.set(m3d.to_string());
                                                                     studio_speed.set(spd.to_string());
                                                                     #[cfg(feature = "hydrate")]
-                                                                    if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                                    if let Some(s) = crate::companion_store::storage() {
                                                                         let _ = s.set_item("yc_wellness_entrance", ent);
                                                                         let _ = s.set_item("yc_wellness_3d", m3d);
                                                                         let _ = s.set_item("yc_wellness_speed", spd);
@@ -2046,7 +2076,7 @@ pub fn SettingsPage() -> impl IntoView {
                                                             let v = event_target_value(&ev);
                                                             studio_3d.set(v.clone());
                                                             #[cfg(feature = "hydrate")]
-                                                            if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                            if let Some(s) = crate::companion_store::storage() {
                                                                 let _ = s.set_item("yc_wellness_3d", &v);
                                                             }
                                                         }
@@ -2071,7 +2101,7 @@ pub fn SettingsPage() -> impl IntoView {
                                                             let v = event_target_value(&ev);
                                                             studio_speed.set(v.clone());
                                                             #[cfg(feature = "hydrate")]
-                                                            if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                            if let Some(s) = crate::companion_store::storage() {
                                                                 let _ = s.set_item("yc_wellness_speed", &v);
                                                             }
                                                         }
@@ -2089,7 +2119,7 @@ pub fn SettingsPage() -> impl IntoView {
                                                             let v = event_target_value(&ev);
                                                             studio_scale.set(v.clone());
                                                             #[cfg(feature = "hydrate")]
-                                                            if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                            if let Some(s) = crate::companion_store::storage() {
                                                                 let _ = s.set_item("yc_wellness_scale", &v);
                                                             }
                                                         }
@@ -2125,7 +2155,7 @@ pub fn SettingsPage() -> impl IntoView {
                                                             list.insert(0, entry);
                                                             list.truncate(12);
                                                             #[cfg(feature = "hydrate")]
-                                                            if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                            if let Some(s) = crate::companion_store::storage() {
                                                                 if let Ok(json) = serde_json::to_string(list) {
                                                                     let _ = s.set_item("yc_wellness_studio_presets_v1", &json);
                                                                 }
@@ -2162,7 +2192,7 @@ pub fn SettingsPage() -> impl IntoView {
                                                                     studio_speed.set(spd_c.clone());
                                                                     studio_scale.set(sc_c.clone());
                                                                     #[cfg(feature = "hydrate")]
-                                                                    if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                                    if let Some(s) = crate::companion_store::storage() {
                                                                         let _ = s.set_item("yc_wellness_character", &ch_c);
                                                                         let _ = s.set_item("yc_wellness_entrance", &ent_c);
                                                                         let _ = s.set_item("yc_wellness_3d", &m3d_c);
@@ -2182,7 +2212,7 @@ pub fn SettingsPage() -> impl IntoView {
                                                                             list.remove(idx);
                                                                         }
                                                                         #[cfg(feature = "hydrate")]
-                                                                        if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                                        if let Some(s) = crate::companion_store::storage() {
                                                                             if let Ok(json) = serde_json::to_string(list) {
                                                                                 let _ = s.set_item("yc_wellness_studio_presets_v1", &json);
                                                                             }
@@ -2200,26 +2230,25 @@ pub fn SettingsPage() -> impl IntoView {
 
                                 <div class="yc-cash-grid yc-mt-3">
                                     <div class="yc-field">
-                                        <label>"Reminder frequency"</label>
+                                        <label for="companion-frequency">"Reminder frequency"</label>
                                         <select
+                                            id="companion-frequency"
                                             class="yc-select"
-                                            prop:value=companion_interval
                                             on:change=move |ev| {
                                                 let val = event_target_value(&ev);
                                                 companion_interval.set(val.clone());
                                                 #[cfg(feature = "hydrate")]
-                                                if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                if let Some(s) = crate::companion_store::storage() {
                                                     let _ = s.set_item("yc_wellness_interval", &val);
                                                 }
                                                 auth.show_toast("Reminder interval updated.");
                                             }
                                         >
-                                            <option value="15">"Every 15 minutes"</option>
-                                            <option value="30">"Every 30 minutes"</option>
-                                            <option value="45">"Every 45 minutes"</option>
-                                            <option value="60">"Every 60 minutes"</option>
-                                            <option value="90">"Every 90 minutes"</option>
-                                            <option value="120">"Every 2 hours"</option>
+                                            {["15","30","45","60","90","120"].into_iter().map(|minutes|view!{
+                                                <option value=minutes selected=move ||companion_interval.get()==minutes>
+                                                    {if minutes=="120" {"Every 2 hours".to_string()} else {format!("Every {minutes} minutes")}}
+                                                </option>
+                                            }).collect_view()}
                                         </select>
                                     </div>
                                     <div class="yc-field" style="justify-content:center">
@@ -2231,7 +2260,7 @@ pub fn SettingsPage() -> impl IntoView {
                                                     let checked = event_target_checked(&ev);
                                                     companion_enabled.set(checked);
                                                     #[cfg(feature = "hydrate")]
-                                                    if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                                    if let Some(s) = crate::companion_store::storage() {
                                                         let _ = s.set_item("yc_wellness_enabled", if checked { "true" } else { "false" });
                                                     }
                                                     auth.show_toast(if checked { "Companion reminders enabled." } else { "Companion reminders paused." });
@@ -2242,7 +2271,9 @@ pub fn SettingsPage() -> impl IntoView {
                                     </div>
                                 </div>
                                 <p class="yc-subtle yc-mt-3" style="font-size:0.8rem;line-height:1.5">
-                                    "Your local custom poses folder (" <code>"desktop/src/animations/custom/"</code> ") stays private on your computer and is loaded automatically by the Windows desktop companion app — it is not uploaded to the web app."
+                                    <Show when=api::local_mode fallback=||view!{
+                                        "Your local custom poses folder (" <code>"desktop/src/animations/custom/"</code> ") stays private on your computer and is loaded automatically by the Windows desktop companion app — it is not uploaded to the web app."
+                                    }>"These preferences stay in your browser vault. The Windows desktop companion cannot connect to this vault."</Show>
                                 </p>
                             </div>
                         </Card>
@@ -2256,14 +2287,17 @@ pub fn SettingsPage() -> impl IntoView {
                     view! {
                         <Card>
                             <div id="account" class="yc-settings-section">
+                                <crate::vault_panel::LocalVaultPanel/>
                                 <h2>"Data & Account"</h2>
                                 <p class="yc-subtle yc-mt-1">"Own your data completely: export a full portable copy, clear browser cache, or permanently remove your account."</p>
 
+                                <Show when=move || !api::local_mode()>
                                 <div class="yc-eyebrow yc-mt-3">"Portable export"</div>
                                 <p class="yc-subtle yc-mt-1">"Downloads all tasks, habits, goals, finances, health logs, journal entries, and intelligence history as JSON."</p>
                                 <div class="yc-row yc-mt-2">
                                     <a href="/api/account/export" class="yc-btn yc-btn-sm yc-btn-primary" download="yearcraft-export.json">"Export data (JSON)"</a>
                                 </div>
+                                </Show>
 
                                 <div class="yc-eyebrow yc-mt-3">"Browser cache"</div>
                                 <p class="yc-subtle yc-mt-1">"Clears cached weather, local artwork visibility fallback, and custom goal drafts stored in this browser. Your PostgreSQL account data stays untouched."</p>

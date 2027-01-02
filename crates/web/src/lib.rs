@@ -4,9 +4,13 @@
 
 pub mod api;
 pub mod auto_rig;
+#[cfg(feature = "hydrate")]
+mod companion_store;
 pub mod components;
 pub mod environment;
 pub mod pages;
+pub mod vault_panel;
+pub mod vault_store;
 
 use components::{
     AtmosphericBackdrop, AuthGate, AuthModal, Card, PublicHeader, PwaBanner, Sidebar,
@@ -161,15 +165,23 @@ impl Default for AuthState {
 #[derive(Deserialize)]
 struct MeResponse {
     user_id: Uuid,
-    preferences: UserPreferences,
+    preferences: Option<UserPreferences>,
 }
 
 pub fn shell(options: LeptosOptions) -> impl IntoView {
+    let storage = if std::env::var("AUTH_ONLY_MODE")
+        .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes"))
+    {
+        "local"
+    } else {
+        "server"
+    };
     view! {
         <!DOCTYPE html>
         <html lang="en">
             <head>
                 <meta charset="utf-8"/>
+                <meta name="yc-storage" content=storage/>
                 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
                 <meta name="theme-color" content="#2d5a43"/>
                 <meta name="mobile-web-app-capable" content="yes"/>
@@ -180,6 +192,7 @@ pub fn shell(options: LeptosOptions) -> impl IntoView {
                 <link rel="icon" type="image/svg+xml" href="/favicon.svg"/>
                 <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png"/>
                 <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png"/>
+                <script>{include_str!("vault_idb.js")}</script>
                 <script>
                     "window.__ycInstallPrompt=null;window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();window.__ycInstallPrompt=e;window.dispatchEvent(new Event('yc-install-ready'));});window.addEventListener('appinstalled',()=>{window.__ycInstallPrompt=null;window.dispatchEvent(new Event('yc-installed'));});if('serviceWorker' in navigator){navigator.serviceWorker.register('/sw.js',{scope:'/'}).then(reg=>{const notify=()=>{if(reg.waiting&&navigator.serviceWorker.controller){window.__ycSwWaiting=reg.waiting;window.dispatchEvent(new Event('yc-sw-update'));}};notify();reg.addEventListener('updatefound',()=>{const nw=reg.installing;if(nw)nw.addEventListener('statechange',()=>{if(nw.state==='installed')notify();});});}).catch(()=>{});}"
                 </script>
@@ -198,17 +211,30 @@ pub fn shell(options: LeptosOptions) -> impl IntoView {
 pub fn App() -> impl IntoView {
     provide_meta_context();
     let auth = AuthState::new();
+    let vault = vault_store::VaultContext::new();
+    let local_ready = RwSignal::new(false);
+    #[cfg(feature = "hydrate")]
+    if let Some(owner) = api::offline_owner() {
+        auth.user_id.set(Some(owner));
+        auth.auth_checked.set(true);
+    }
+    #[cfg(feature = "hydrate")]
+    vault.listen();
     Effect::new(move |previous: Option<Option<Uuid>>| {
         let current = auth.user_id.get();
         if previous.flatten().is_some() && previous.flatten() != current {
             #[cfg(feature = "hydrate")]
             pages::draft::clear();
-            pages::focus::clear_timer()
+            pages::focus::clear_timer();
+        }
+        if vault.active_user.get_untracked() != current {
+            vault.reset_for_account(current);
         }
         current
     });
     let env_ctx = environment::EnvironmentContext::new();
     provide_context(auth);
+    provide_context(vault);
     provide_context(env_ctx);
 
     // Keep circadian environment smoothly synchronized (recomputes every 30s without refresh).
@@ -238,11 +264,20 @@ pub fn App() -> impl IntoView {
     // Check active HttpOnly session on client load and hydrate persisted environment preferences.
     #[cfg(feature = "hydrate")]
     Effect::new(move |_| {
+        if api::offline_owner().is_some() {
+            return;
+        }
         api::spawn(async move {
             match api::get_json::<MeResponse>("/api/auth/me").await {
                 Ok(me) => {
                     auth.user_id.set(Some(me.user_id));
-                    auth.apply_prefs(me.preferences);
+                    if api::local_mode() {
+                        auth.auth_checked.set(true);
+                        return;
+                    }
+                    if let Some(prefs) = me.preferences {
+                        auth.apply_prefs(prefs);
+                    }
                     // Load environment & personal targets in parallel (zero extra waterfall latency).
                     api::spawn(async move {
                         let prior = env_ctx.prefs.get_untracked();
@@ -277,6 +312,60 @@ pub fn App() -> impl IntoView {
         });
     });
 
+    #[cfg(feature = "hydrate")]
+    Effect::new(move |_| {
+        if !api::local_mode() {
+            return;
+        }
+        if !vault.unlocked.get() {
+            local_ready.set(false);
+            companion_store::clear();
+            auth.display_name.set(String::new());
+            auth.year_word.set(String::new());
+            auth.hidden_modules.set(vec![]);
+            auth.targets.set(PersonalTargets::default());
+            auth.toast.set(None);
+            env_ctx.apply_preferences(Default::default());
+            return;
+        }
+        let stamp = vault_store::epoch();
+        api::spawn(async move {
+            if let Err(error) = companion_store::load(auth, vault, stamp).await {
+                if vault.current(stamp) {
+                    auth.show_toast(error);
+                }
+            }
+            if !vault.current(stamp) {
+                return;
+            }
+            local_ready.set(true);
+            if let Err(e) =
+                api::send_json::<_, serde_json::Value>("PUT", "/api/local/checkpoint", &()).await
+            {
+                if vault.current(stamp) {
+                    auth.show_toast(e);
+                }
+            }
+            if let Ok(Some(p)) = api::get_json::<Option<UserPreferences>>("/api/preferences").await
+            {
+                if !vault.current(stamp) {
+                    return;
+                }
+                auth.apply_prefs(p);
+            }
+            if let Ok(p) = api::get_json("/api/preferences/environment").await {
+                if !vault.current(stamp) {
+                    return;
+                }
+                env_ctx.apply_preferences(p);
+            }
+            if let Ok(t) = api::get_json("/api/preferences/targets").await {
+                if vault.current(stamp) {
+                    auth.targets.set(t);
+                }
+            }
+        });
+    });
     // Keep DOM theme attributes synchronized with reactive signals.
     #[cfg(feature = "hydrate")]
     Effect::new(move |_| {
@@ -316,6 +405,8 @@ pub fn App() -> impl IntoView {
                                 >"×"</button>
                             </div>
                         </Show>
+                        <Show when=move || !api::local_mode() || auth.user_id.get().is_none() || (vault.unlocked.get() && local_ready.get() && vault.recovery.get().is_none())
+                            fallback=move ||view!{<Card><h1>"Unlock this device"</h1><vault_panel::LocalVaultPanel/></Card>}>
                         <Routes fallback=|| view! { <Card><h2>"Page not found"</h2><p class="yc-muted">"Use the standard .rs page URLs from the navigation."</p></Card> }>
                             // Single canonical .rs standard routes (no duplicates or legacy aliases)
                             <Route path=StaticSegment("") view=HomePage/>
@@ -356,6 +447,7 @@ pub fn App() -> impl IntoView {
                             <Route path=(StaticSegment("Monthly-Reset"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=move || if auth.user_id.get().is_some() { view! { <MonthlyResetPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
                             <Route path=(StaticSegment("Settings"), ParamSegment("username"), ParamSegment("year"), ParamSegment("month"), ParamSegment("day")) view=move || if auth.user_id.get().is_some() { view! { <SettingsPage/> }.into_any() } else { view! { <AuthGate/> }.into_any() }/>
                         </Routes>
+                        </Show>
                     </div>
                 </main>
                 <Show when=move || auth.auth_checked.get() && auth.user_id.get().is_none()>
@@ -371,7 +463,7 @@ pub fn App() -> impl IntoView {
                 </Show>
             </div>
             <AuthModal/>
-            <WellnessCompanion/>
+            <Show when=move || !api::local_mode() || (local_ready.get() && vault.unlocked.get())><WellnessCompanion/></Show>
             <PwaBanner/>
         </Router>
     }
@@ -419,4 +511,12 @@ fn PageTitle() -> impl IntoView {
 pub fn hydrate() {
     console_error_panic_hook::set_once();
     leptos::mount::hydrate_body(App);
+}
+
+#[cfg(feature = "hydrate")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn open_offline() {
+    if api::local_mode() && api::offline_owner().is_some() {
+        leptos::mount::mount_to_body(App);
+    }
 }

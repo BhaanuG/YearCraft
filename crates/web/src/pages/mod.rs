@@ -93,6 +93,7 @@ pub(crate) struct CreateVisionBody {
 
 #[derive(Serialize)]
 pub(crate) struct UpsertMonthlyResetBody {
+    pub(crate) previous: Option<chrono::DateTime<chrono::Utc>>,
     pub(crate) month_year: String,
     pub(crate) achievements: String,
     pub(crate) challenges: String,
@@ -121,7 +122,7 @@ pub(crate) struct CreatedId {
 #[derive(Deserialize)]
 pub(crate) struct AuthMePayload {
     pub(crate) user_id: Uuid,
-    pub(crate) preferences: yearcraft_shared::UserPreferences,
+    pub(crate) preferences: Option<yearcraft_shared::UserPreferences>,
 }
 
 #[derive(Deserialize)]

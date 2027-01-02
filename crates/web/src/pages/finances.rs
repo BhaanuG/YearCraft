@@ -225,7 +225,17 @@ pub fn FinancesPage() -> impl IntoView {
             <h1>"Finances"</h1>
         </div>
         <div class="yc-row">
-            <a href="/api/finances/export.csv" class="yc-btn yc-btn-sm" download="yearcraft-finances.csv">"Export CSV"</a>
+            <Show when=api::local_mode fallback=||view!{<a href="/api/finances/export.csv" class="yc-btn yc-btn-sm" download="yearcraft-finances.csv">"Export CSV"</a>}>
+                <button type="button" class="yc-btn yc-btn-sm" on:click=move |_|{
+                    #[cfg(feature="hydrate")]
+                    api::spawn(async move {
+                        match api::get_json::<String>("/api/finances/export.csv").await{
+                            Ok(csv)=>crate::vault_store::download_ledger(&csv),
+                            Err(e)=>auth.show_toast(e)
+                        }
+                    })
+                }>"Export CSV"</button>
+            </Show>
             <select
                 class="yc-select"
                 aria-label="Display currency" disabled=move ||plan_year.get().is_none()||saving_locale.get()

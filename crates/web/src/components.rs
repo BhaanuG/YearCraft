@@ -326,7 +326,7 @@ pub fn Sidebar() -> impl IntoView {
 #[derive(Deserialize)]
 struct MePayload {
     user_id: Uuid,
-    preferences: UserPreferences,
+    preferences: Option<UserPreferences>,
 }
 
 #[derive(Deserialize)]
@@ -438,7 +438,9 @@ pub fn AuthModal() -> impl IntoView {
                 Ok(_) => {
                     if let Ok(me) = api::get_json::<MePayload>("/api/auth/me").await {
                         auth.user_id.set(Some(me.user_id));
-                        auth.apply_prefs(me.preferences);
+                        if let Some(prefs) = me.preferences {
+                            auth.apply_prefs(prefs);
+                        }
                     }
                     set_password.set(String::new());
                     auth.auth_modal_open.set(false);
@@ -683,7 +685,7 @@ pub fn WellnessCompanion() -> impl IntoView {
         let phase_val = StoredValue::new_local(0.0_f64);
         Effect::new(move |_| {
             let is_vis = visible.get();
-            if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+            if let Some(s) = crate::companion_store::storage() {
                 let on = s
                     .get_item("yc_wellness_autorig_on")
                     .ok()
@@ -828,7 +830,7 @@ pub fn WellnessCompanion() -> impl IntoView {
                 if auth.user_id.get_untracked().is_none() {
                     return;
                 }
-                let storage = web_sys::window().and_then(|w| w.local_storage().ok().flatten());
+                let storage = crate::companion_store::storage();
                 let enabled = storage
                     .as_ref()
                     .and_then(|s| s.get_item("yc_wellness_enabled").ok().flatten())
@@ -913,7 +915,7 @@ pub fn WellnessCompanion() -> impl IntoView {
     Effect::new(move |_| {
         set_interval(
             move || {
-                if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                if let Some(s) = crate::companion_store::storage() {
                     if s.get_item("yc_wellness_preview").ok().flatten().as_deref() == Some("1") {
                         let _ = s.remove_item("yc_wellness_preview");
                         if let Some(ch) = s.get_item("yc_wellness_character").ok().flatten() {
@@ -1022,17 +1024,8 @@ pub fn WellnessCompanion() -> impl IntoView {
                         2.0 / anim_speed.get().parse::<f32>().unwrap_or(1.0).clamp(0.4, 2.5),
                         anim_scale.get().parse::<f32>().unwrap_or(1.0).clamp(0.75, 1.5),
                     );
-                    if let Some(raw) = custom_path.get() {
-                        let mut parts = raw.split('|');
-                        let p1 = parts.next().unwrap_or("-70vw,0vh");
-                        let p2 = parts.next().unwrap_or("-28vw,-12vh");
-                        let mut c1 = p1.split(',');
-                        let mut c2 = p2.split(',');
-                        let x1 = c1.next().unwrap_or("-70vw");
-                        let y1 = c1.next().unwrap_or("0vh");
-                        let x2 = c2.next().unwrap_or("-28vw");
-                        let y2 = c2.next().unwrap_or("-12vh");
-                        css.push_str(&format!("--yc-path-x1:{x1};--yc-path-y1:{y1};--yc-path-x2:{x2};--yc-path-y2:{y2};"));
+                    if let Some([(sx,sy),(mx,my)]) = custom_path.get().as_deref().and_then(crate::auto_rig::path_points) {
+                        css.push_str(&format!("--yc-path-x1:{}vw;--yc-path-y1:{}vh;--yc-path-x2:{}vw;--yc-path-y2:{}vh;",sx-88,sy-86,mx-88,my-86));
                     }
                     css
                 }
